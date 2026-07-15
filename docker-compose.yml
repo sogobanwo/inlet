@@ -1,0 +1,67 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args: { SERVICE: api }
+    ports:
+      - "${HTTP_PORT:-8080}:8080"
+    env_file: [.env]
+    environment:
+      POSTGRES_HOST: postgres
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: unless-stopped
+    networks: [wsp-network]
+
+  ingester:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args: { SERVICE: ingester }
+    env_file: [.env]
+    environment:
+      POSTGRES_HOST: postgres
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: unless-stopped
+    networks: [wsp-network]
+
+  dispatcher:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args: { SERVICE: dispatcher }
+    env_file: [.env]
+    environment:
+      POSTGRES_HOST: postgres
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: unless-stopped
+    networks: [wsp-network]
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+    networks: [wsp-network]
+
+volumes:
+  postgres_data:
+
+networks:
+  wsp-network:
+    driver: bridge

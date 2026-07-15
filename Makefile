@@ -1,0 +1,84 @@
+-include .env
+export
+
+.PHONY: build run-api run-ingester run-dispatcher test test-all lint fmt tidy \
+        compose-up compose-down compose-logs compose-fresh \
+        migrate-up migrate-down migrate-version db-migrate smoke \
+        sdk-build sdk-test help
+
+# ── build ────────────────────────────────────────────────
+build:
+	go build -v -o bin/api ./cmd/api
+	go build -v -o bin/ingester ./cmd/ingester
+	go build -v -o bin/dispatcher ./cmd/dispatcher
+
+run-api:
+	go run ./cmd/api
+
+run-ingester:
+	go run ./cmd/ingester
+
+run-dispatcher:
+	go run ./cmd/dispatcher
+
+# ── test ─────────────────────────────────────────────────
+test:
+	go test ./internal/usecase/... -race -count=1
+
+test-all:
+	go test ./... -race -count=1 -timeout 60s
+
+# ── quality ──────────────────────────────────────────────
+lint:
+	golangci-lint run ./...
+
+fmt:
+	gofmt -w .
+
+tidy:
+	go mod tidy
+
+# ── docker ───────────────────────────────────────────────
+compose-up:
+	docker compose up --build -d
+
+compose-down:
+	docker compose down
+
+compose-logs:
+	docker compose logs -f api ingester dispatcher
+
+compose-fresh:
+	docker compose down -v
+	docker compose up --build -d
+
+# ── migrations ───────────────────────────────────────────
+# The api binary applies pending migrations at boot (internal/app/migrate.go).
+# These targets exist for manual control and golang-migrate CLI parity.
+db-migrate:
+	psql "postgres://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@$(POSTGRES_HOST):$(POSTGRES_PORT)/$(POSTGRES_DB)?sslmode=$(POSTGRES_SSLMODE)" \
+		-v ON_ERROR_STOP=1 -f migrations/000001_baseline.up.sql
+
+migrate-up:
+	migrate -path migrations -database "postgres://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@$(POSTGRES_HOST):$(POSTGRES_PORT)/$(POSTGRES_DB)?sslmode=$(POSTGRES_SSLMODE)" up
+
+migrate-down:
+	migrate -path migrations -database "postgres://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@$(POSTGRES_HOST):$(POSTGRES_PORT)/$(POSTGRES_DB)?sslmode=$(POSTGRES_SSLMODE)" down 1
+
+migrate-version:
+	migrate -path migrations -database "postgres://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@$(POSTGRES_HOST):$(POSTGRES_PORT)/$(POSTGRES_DB)?sslmode=$(POSTGRES_SSLMODE)" version
+
+# ── schema gate ──────────────────────────────────────────
+smoke:
+	DATABASE_URL="postgres://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@$(POSTGRES_HOST):$(POSTGRES_PORT)/$(POSTGRES_DB)?sslmode=$(POSTGRES_SSLMODE)" \
+		bash scripts/smoke.sh
+
+# ── typescript sdk ───────────────────────────────────────
+sdk-build:
+	cd sdk/typescript && npm install --no-audit --no-fund && npm run build
+
+sdk-test:
+	cd sdk/typescript && npm install --no-audit --no-fund && npm test
+
+help:
+	@grep -E '^[a-zA-Z_-]+:' Makefile | cut -d: -f1 | sort -u

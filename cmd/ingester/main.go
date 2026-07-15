@@ -1,0 +1,60 @@
+// The ingester scaffold: wire the adapter's Blocks stream through
+// usecase.Ingest per IMPLEMENTATION.md §4 (one DB transaction per block:
+// transfers + cursor — FR-ING-9).
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/jes-labs/wsp/config"
+	"github.com/jes-labs/wsp/internal/adapters/stellar"
+	"github.com/jes-labs/wsp/internal/app"
+	"github.com/jes-labs/wsp/internal/repo"
+	"github.com/jes-labs/wsp/internal/usecase"
+	"github.com/jes-labs/wsp/pkg/logger"
+)
+
+func main() {
+	cfg, err := config.New()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "config:", err)
+		os.Exit(1)
+	}
+	l := logger.New(cfg.Log.Level, cfg.App.Name+"-ingester", cfg.App.Version, cfg.App.Env)
+
+	db, err := app.OpenDB(cfg.Postgres.DSN())
+	if err != nil {
+		l.Error("db", "err", err)
+		os.Exit(1)
+	}
+	defer db.Close()
+
+	store := repo.NewPostgres(db)
+	routes := repo.NewLoggingRoutes(store, l)
+	ing := usecase.NewIngest(routes, l)
+	adapter := stellar.New("https://horizon.stellar.org")
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	l.Info("ingester scaffold running — implement the block loop (§4)",
+		"adapter_finality_depth", adapter.FinalityDepth())
+	_ = ing // wire: for block := range adapter.Blocks(ctx, cursor) { ... }
+
+	ticker := time.NewTicker(30 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			l.Info("ingester stopped")
+			return
+		case <-ticker.C:
+			l.Debug("heartbeat")
+		}
+	}
+}

@@ -1,0 +1,68 @@
+// Package entity holds domain types mirroring migrations/000001_baseline.up.sql.
+// The schema is authoritative; keep these in sync with it, not the reverse.
+package entity
+
+import "time"
+
+// Transfer is one value-movement event (FR-ING-1): an ERC-20 log, a Stellar
+// payment operation, a Solana instruction — never a whole transaction.
+type Transfer struct {
+	ID                 string
+	ChainID            string
+	MonitoredAccountID string  // physical fact: always set (FR-ING-2)
+	DepositRouteID     *string // nil = unrouted -> reconciliation queue
+	AssetID            string
+	TxHash             string
+	EventIndex         int
+	OuterTxHash        *string // fee-bump / envelope hash (FR-ING-7)
+	From, To           string
+	MemoType, Memo     *string // as delivered on-chain (FR-ING-6)
+	AmountRaw          string  // base units as decimal string (uint256-safe)
+	Status             string  // pending | confirmed | failed | orphaned
+	BlockHeight        *int64
+	BlockHash          *string
+	Confirmations      int
+	CreatedAt          time.Time
+}
+
+// DepositRoute is a wallet's claim on funds arriving at a monitored account.
+type DepositRoute struct {
+	ID                 string
+	MonitoredAccountID string
+	ChainID            string
+	WalletID           string
+	MemoType, Memo     *string // both nil = whole-account route
+	Active             bool
+}
+
+// MonitoredAccount is one on-chain address the ingester scans.
+type MonitoredAccount struct {
+	ID      string
+	ChainID string
+	Address string
+	Active  bool
+}
+
+// Chain is a row of the chain registry.
+type Chain struct {
+	ID                    string
+	Name                  string
+	ChainType             string
+	RPCEndpoint           string
+	ConfirmationsRequired int
+	SupportsMemo          bool
+	Active                bool
+}
+
+// WebhookEvent is one delivery attempt record (payload snapshotted at enqueue).
+type WebhookEvent struct {
+	ID             string
+	EndpointID     string
+	TransactionID  *string
+	MerkleBatchID  *string
+	EventType      string
+	Payload        []byte
+	DeliveryStatus string
+	RetryCount     int
+	NextRetryAt    *time.Time
+}

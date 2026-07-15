@@ -1,0 +1,99 @@
+// Package config loads configuration from the environment using the same
+// struct-tag style as cleanenv (env / env-default / env-required) via a
+// small reflect-based loader, keeping the starter's ergonomics with zero
+// dependencies.
+package config
+
+import (
+	"fmt"
+	"os"
+	"reflect"
+	"strconv"
+)
+
+type Config struct {
+	App       AppConfig
+	HTTP      HTTPConfig
+	Postgres  PostgresConfig
+	Log       LogConfig
+	RateLimit RateLimitConfig
+}
+
+type AppConfig struct {
+	Name    string `env:"APP_NAME"    env-default:"wsp"`
+	Version string `env:"APP_VERSION" env-default:"0.1.0"`
+	Env     string `env:"APP_ENV"     env-default:"development"`
+}
+
+type HTTPConfig struct {
+	Port string `env:"HTTP_PORT" env-default:"8080"`
+}
+
+type PostgresConfig struct {
+	Host     string `env:"POSTGRES_HOST"     env-default:"localhost"`
+	Port     string `env:"POSTGRES_PORT"     env-default:"5432"`
+	User     string `env:"POSTGRES_USER"     env-required:"true"`
+	Password string `env:"POSTGRES_PASSWORD" env-required:"true"`
+	DBName   string `env:"POSTGRES_DB"       env-required:"true"`
+	SSLMode  string `env:"POSTGRES_SSLMODE"  env-default:"disable"`
+}
+
+// DSN renders a lib/pq connection string.
+func (p PostgresConfig) DSN() string {
+	return fmt.Sprintf("postgres://%s:%s@%s:%s/%s?sslmode=%s",
+		p.User, p.Password, p.Host, p.Port, p.DBName, p.SSLMode)
+}
+
+type LogConfig struct {
+	Level string `env:"LOG_LEVEL" env-default:"info"`
+}
+
+type RateLimitConfig struct {
+	PerMinute int `env:"RATE_LIMIT_PER_MIN" env-default:"100"`
+}
+
+// New loads configuration from the environment.
+func New() (*Config, error) {
+	cfg := &Config{}
+	if err := load(reflect.ValueOf(cfg).Elem()); err != nil {
+		return nil, err
+	}
+	return cfg, nil
+}
+
+func load(v reflect.Value) error {
+	t := v.Type()
+	for i := 0; i < t.NumField(); i++ {
+		f, fv := t.Field(i), v.Field(i)
+		if fv.Kind() == reflect.Struct {
+			if err := load(fv); err != nil {
+				return err
+			}
+			continue
+		}
+		key := f.Tag.Get("env")
+		if key == "" {
+			continue
+		}
+		val, ok := os.LookupEnv(key)
+		if !ok || val == "" {
+			if f.Tag.Get("env-required") == "true" {
+				return fmt.Errorf("config: %s is required", key)
+			}
+			val = f.Tag.Get("env-default")
+		}
+		switch fv.Kind() {
+		case reflect.String:
+			fv.SetString(val)
+		case reflect.Int:
+			n, err := strconv.Atoi(val)
+			if err != nil {
+				return fmt.Errorf("config: %s must be an integer: %w", key, err)
+			}
+			fv.SetInt(int64(n))
+		default:
+			return fmt.Errorf("config: unsupported field kind %s for %s", fv.Kind(), key)
+		}
+	}
+	return nil
+}
