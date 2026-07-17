@@ -53,7 +53,7 @@ restart-api:
 
 restart-api-ingester:
 	docker compose restart api ingester dispatcher
-	
+
 compose-fresh:
 	docker compose down -v
 	docker compose up --build -d

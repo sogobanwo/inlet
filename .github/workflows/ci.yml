@@ -83,8 +83,7 @@ jobs:
           sudo curl -fsSL -o /usr/local/bin/dbmate https://github.com/amacneil/dbmate/releases/latest/download/dbmate-linux-amd64
           sudo chmod +x /usr/local/bin/dbmate
 
-          # Run migrations using the environment variable
-          dbmate -e DATABASE_URL up
+          dbmate -d ./migrations -e DATABASE_URL up
 
       - name: Run schema smoke suite
         run: bash scripts/smoke.sh
