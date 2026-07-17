@@ -73,26 +73,28 @@ jobs:
       DATABASE_URL: postgres://wsp:wsp@localhost:5432/wspdb?sslmode=disable
     steps:
       - uses: actions/checkout@v4
+
       - name: Install Postgres client
         run: sudo apt-get update && sudo apt-get install -y postgresql-client
+
       - name: Apply migrations
         run: |
-          set -euo pipefail
-          shopt -s nullglob
-          for f in migrations/*.up.sql; do
-            echo "Applying $f"
-            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f "$f"
-          done
+          # Download and install dbmate
+          sudo curl -fsSL -o /usr/local/bin/dbmate https://github.com/amacneil/dbmate/releases/latest/download/dbmate-linux-amd64
+          sudo chmod +x /usr/local/bin/dbmate
+
+          dbmate -d ./migrations -e DATABASE_URL up
+
       - name: Run schema smoke suite
         run: bash scripts/smoke.sh
 
   sdk:
-      name: SDK (cross-language fixtures)
-      runs-on: ubuntu-latest
-      steps:
-        - uses: actions/checkout@v4
-        - uses: actions/setup-node@v4
-          with:
-            node-version: 22
-        - name: Run SDK test suite
-          run: make sdk-test
+    name: SDK (cross-language fixtures)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run SDK test suite
+        run: make sdk-test
