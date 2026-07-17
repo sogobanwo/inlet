@@ -11,7 +11,7 @@ services:
       POSTGRES_HOST: postgres
       POSTGRES_PORT: "5432"
     depends_on:
-      postgres: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
     restart: unless-stopped
     networks: [wsp-network]
 
@@ -25,7 +25,7 @@ services:
       POSTGRES_HOST: postgres
       POSTGRES_PORT: "5432"
     depends_on:
-      postgres: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
     restart: unless-stopped
     networks: [wsp-network]
 
@@ -39,9 +39,20 @@ services:
       POSTGRES_HOST: postgres
       POSTGRES_PORT: "5432"
     depends_on:
-      postgres: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
     restart: unless-stopped
     networks: [wsp-network]
+
+  migrate:
+    image: amacneil/dbmate:2
+    volumes:
+      - ./migrations:/db/migrations
+    environment:
+      - DATABASE_URL=postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?sslmode=disable
+    depends_on:
+      postgres: { condition: service_healthy }
+    networks: [wsp-network]
+    command: ["up"]
 
   postgres:
     image: postgres:16-alpine
@@ -54,7 +65,7 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 10s
       timeout: 5s
       retries: 5

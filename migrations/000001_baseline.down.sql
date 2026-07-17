@@ -1,3 +1,5 @@
+-- migrate:up
+-- migrate:down
 -- Reverse of 000001_baseline.up.sql. Destructive by definition.
 DROP VIEW IF EXISTS admin_v_daily_volume;
 DROP VIEW IF EXISTS admin_v_webhook_health;

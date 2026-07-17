@@ -1,3 +1,4 @@
+-- migrate:up
 -- Chain-Agnostic Wallet Service Provider — DB Schema v3 (Postgres 15+)
 --
 -- Change history:
@@ -544,3 +545,10 @@ JOIN chains c ON c.id = t.chain_id
 JOIN assets a ON a.id = t.asset_id
 WHERE t.status = 'confirmed' AND t.created_at > now() - interval '24 hours'
 GROUP BY c.name, a.symbol;
+
+-- Seed: Stellar as the first supported chain (memo-capable)
+INSERT INTO chains (name, chain_type, rpc_endpoint, confirmations_required, supports_memo)
+VALUES ('stellar', 'classic-ledger', 'https://horizon.stellar.org');
+
+-- migrate:down
+-- 
