@@ -9,6 +9,7 @@ import (
 	"os"
 	"reflect"
 	"strconv"
+	"strings"
 )
 
 type Config struct {
@@ -17,6 +18,7 @@ type Config struct {
 	Postgres  PostgresConfig
 	Log       LogConfig
 	RateLimit RateLimitConfig
+	Stellar   StellarConfig
 }
 
 type AppConfig struct {
@@ -50,6 +52,11 @@ type LogConfig struct {
 
 type RateLimitConfig struct {
 	PerMinute int `env:"RATE_LIMIT_PER_MIN" env-default:"100"`
+}
+
+type StellarConfig struct {
+	HorizonURLs []string `env:"STELLAR_HORIZON_URLS" env-required:"true"`
+	Network     string   `env:"STELLAR_NETWORK"      env-default:"testnet"`
 }
 
 // New loads configuration from the environment.
@@ -91,6 +98,20 @@ func load(v reflect.Value) error {
 				return fmt.Errorf("config: %s must be an integer: %w", key, err)
 			}
 			fv.SetInt(int64(n))
+		case reflect.Slice:
+			if fv.Type().Elem().Kind() == reflect.String {
+				rawElements := strings.Split(val, ",")
+				var elements []string
+				for _, el := range rawElements {
+					trimmed := strings.TrimSpace(el)
+					if trimmed != "" {
+						elements = append(elements, trimmed)
+					}
+				}
+				fv.Set(reflect.ValueOf(elements))
+			} else {
+				return fmt.Errorf("config: unsupported slice element kind %s for %s", fv.Type().Elem().Kind(), key)
+			}
 		default:
 			return fmt.Errorf("config: unsupported field kind %s for %s", fv.Kind(), key)
 		}

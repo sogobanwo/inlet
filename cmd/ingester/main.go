@@ -37,13 +37,16 @@ func main() {
 	store := repo.NewPostgres(db)
 	routes := repo.NewLoggingRoutes(store, l)
 	ing := usecase.NewIngest(routes, l)
-	adapter := stellar.New("https://horizon.stellar.org")
+
+	// Dynamically load the configured slice array instead of a single string
+	adapter := stellar.New(cfg.Stellar.HorizonURLs)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
 	l.Info("ingester scaffold running — implement the block loop (§4)",
-		"adapter_finality_depth", adapter.FinalityDepth())
+		"adapter_finality_depth", adapter.FinalityDepth(),
+		"configured_providers", len(cfg.Stellar.HorizonURLs))
 	_ = ing // wire: for block := range adapter.Blocks(ctx, cursor) { ... }
 
 	ticker := time.NewTicker(30 * time.Second)
