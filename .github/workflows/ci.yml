@@ -87,24 +87,12 @@ jobs:
         run: bash scripts/smoke.sh
 
   sdk:
-    name: SDK (cross-language fixtures)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: npm
-          cache-dependency-path: sdk/ts/package-lock.json
-      - name: Go SDK fixture tests
-        run: go test ./sdk/... -v -race -count=1
-      - name: TS SDK install
-        working-directory: sdk/ts
-        run: npm ci
-      - name: TS SDK fixture tests
-        working-directory: sdk/ts
-        run: npm test
+      name: SDK (cross-language fixtures)
+      runs-on: ubuntu-latest
+      steps:
+        - uses: actions/checkout@v4
+        - uses: actions/setup-node@v4
+          with:
+            node-version: 22
+        - name: Run SDK test suite
+          run: make sdk-test
