@@ -5,7 +5,6 @@ package stellar
 import (
 	"context"
 	"encoding/base64"
-	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/jes-labs/wsp/internal/adapters"
 	"github.com/stellar/go/clients/horizonclient"
+	"github.com/stellar/go/protocols/horizon"
 )
 
 type Adapter struct {
@@ -58,8 +58,8 @@ func (a *Adapter) executeWithFailover(ctx context.Context, action func(client *h
 	return fmt.Errorf("all configured Horizon providers failed. Last error: %w", lastErr)
 }
 
-func (a *Adapter) Blocks(_ context.Context, _ int64) (<-chan adapters.Block, error) {
-	return nil, errors.New("stellar adapter: Blocks not implemented — see IMPLEMENTATION.md §4")
+func (a *Adapter) Blocks(ctx context.Context, startHeight int64) (<-chan adapters.Block, error) {
+	return a.StreamBlocks(ctx, startHeight)
 }
 
 // NormalizeAddress: strkeys are case-sensitive — identity, never fold (T10).
@@ -88,6 +88,55 @@ func (a *Adapter) CanonicalizeMemo(memoType, memo string) (string, string, error
 	default:
 		return "", "", fmt.Errorf("stellar: unknown memo type %q", memoType)
 	}
+}
+
+func (a *Adapter) StreamBlocks(ctx context.Context, startHeight int64) (<-chan adapters.Block, error) {
+	blockChan := make(chan adapters.Block)
+
+	go func() {
+		defer close(blockChan)
+
+		cursor := strconv.FormatInt(startHeight, 10)
+
+		for {
+			// Use the first client for streaming
+			client := a.clients[0]
+
+			streamCtx, cancel := context.WithCancel(ctx)
+			streamReq := horizonclient.LedgerRequest{
+				Cursor: cursor,
+				Order:  horizonclient.OrderAsc,
+			}
+
+			// StreamLedgers handles the persistent connection
+			err := client.StreamLedgers(streamCtx, streamReq, func(ledger horizon.Ledger) {
+				block := adapters.Block{
+					// Explicitly cast int32 to int64
+					Height: int64(ledger.Sequence),
+					Hash:   ledger.Hash,
+					Parent: ledger.PrevHash,
+				}
+				blockChan <- block
+
+				// Invoke the PagingToken() method
+				cursor = ledger.PagingToken()
+			})
+
+			cancel()
+			if ctx.Err() != nil {
+				return // Shutdown requested
+			}
+
+			if err != nil {
+				// We log the error; the loop will retry after the sleep
+				fmt.Printf("[WARN] Stellar stream error: %v. Reconnecting in 5s...\n", err)
+			}
+
+			time.Sleep(5 * time.Second)
+		}
+	}()
+
+	return blockChan, nil
 }
 
 // FinalityDepth: Stellar ledgers are final on close.
