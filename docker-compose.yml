@@ -3,55 +3,83 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-      args: { SERVICE: api }
+      args:
+        SERVICE: api
     ports:
       - "${HTTP_PORT:-8080}:8080"
     env_file: [.env]
     environment:
       POSTGRES_HOST: postgres
       POSTGRES_PORT: "5432"
+      # Overriding master credentials with the isolated API role
+      POSTGRES_USER: svc_api
+      POSTGRES_PASSWORD: api_secret_change_me
     depends_on:
-      migrate: { condition: service_completed_successfully }
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     restart: unless-stopped
-    networks: [wsp-network]
+    networks:
+      - wsp-network
 
   ingester:
     build:
       context: .
       dockerfile: Dockerfile
-      args: { SERVICE: ingester }
+      args:
+        SERVICE: ingester
     env_file: [.env]
     environment:
       POSTGRES_HOST: postgres
       POSTGRES_PORT: "5432"
+      # Overriding master credentials with the isolated ingester role
+      POSTGRES_USER: svc_ingester
+      POSTGRES_PASSWORD: ingester_secret_change_me
     depends_on:
-      migrate: { condition: service_completed_successfully }
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     restart: unless-stopped
-    networks: [wsp-network]
+    networks:
+      - wsp-network
 
   dispatcher:
     build:
       context: .
       dockerfile: Dockerfile
-      args: { SERVICE: dispatcher }
+      args:
+        SERVICE: dispatcher
     env_file: [.env]
     environment:
       POSTGRES_HOST: postgres
       POSTGRES_PORT: "5432"
+      # Overriding master credentials with the isolated webhook/dispatcher role
+      POSTGRES_USER: svc_webhook
+      POSTGRES_PASSWORD: webhook_secret_change_me
     depends_on:
-      migrate: { condition: service_completed_successfully }
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     restart: unless-stopped
-    networks: [wsp-network]
+    networks:
+      - wsp-network
 
   migrate:
     image: amacneil/dbmate:2
     volumes:
       - ./migrations:/db/migrations
     environment:
+      # Keeps using the administrative user to manage migrations and own the schema tables
       - DATABASE_URL=postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?sslmode=disable
+      - DBMATE_MIGRATIONS_DIR=/db/migrations
     depends_on:
-      postgres: { condition: service_healthy }
-    networks: [wsp-network]
+      postgres:
+        condition: service_healthy
+    networks:
+      - wsp-network
     command: ["up"]
 
   postgres:
@@ -65,13 +93,14 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 10s
       timeout: 5s
       retries: 5
       start_period: 10s
     restart: unless-stopped
-    networks: [wsp-network]
+    networks:
+      - wsp-network
 
 volumes:
   postgres_data:

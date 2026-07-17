@@ -48,6 +48,12 @@ compose-down:
 compose-logs:
 	docker compose logs -f api ingester dispatcher
 
+restart-api:
+	docker compose restart api
+
+restart-api-ingester:
+	docker compose restart api ingester dispatcher
+	
 compose-fresh:
 	docker compose down -v
 	docker compose up --build -d

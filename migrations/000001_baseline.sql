@@ -28,7 +28,37 @@
 -- noted at the assets table.
 
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
+-- ============================================================== 1. SERVICE ROLES
+-- Note: If these roles might already exist across environment resets, 
+-- we use an anonymous block to avoid 'role already exists' errors.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'svc_ingester') THEN
+        CREATE ROLE svc_ingester WITH LOGIN PASSWORD 'use_a_secure_vault_secret_ingester';
+    END IF;
+    IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'svc_api') THEN
+        CREATE ROLE svc_api WITH LOGIN PASSWORD 'use_a_secure_vault_secret_api';
+    END IF;
+    IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'svc_admin') THEN
+        CREATE ROLE svc_admin WITH LOGIN PASSWORD 'use_a_secure_vault_secret_admin';
+    END IF;
+    IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'svc_webhook') THEN
+        CREATE ROLE svc_webhook WITH LOGIN PASSWORD 'use_a_secure_vault_secret_webhook';
+    END IF;
+END
+$$;
 
+-- ============================================================== 2. DEFENSIVE BASELINE
+REVOKE ALL ON SCHEMA public FROM PUBLIC;
+GRANT USAGE ON SCHEMA public TO svc_ingester, svc_api, svc_admin, svc_webhook;
+
+-- ============================================================== 3. DEFAULT PRIVILEGES
+-- These guarantee that any future table or sequence created by dbmate 
+-- automatically gets these access controls attached to them.
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE ON TABLES TO svc_ingester;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO svc_api, svc_webhook;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO svc_admin;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO svc_ingester, svc_admin;
 -- ============================================================== users
 
 CREATE TABLE users (
@@ -389,7 +419,8 @@ CREATE TRIGGER trg_transactions_chain_rules
 
 -- Seed: Stellar as the first supported chain (memo-capable)
 INSERT INTO chains (name, chain_type, rpc_endpoint, confirmations_required, supports_memo)
-VALUES ('stellar', 'classic-ledger', 'https://horizon.stellar.org', 1, true);
+VALUES ('stellar', 'classic-ledger', 'https://horizon.stellar.org', 1, true)
+ON CONFLICT (name) DO NOTHING; -- Assumes 'name' or another field has a UNIQUE constraint
 
 -- =====================================================================
 -- ============================ ADMIN / OPS (v3.1) =====================
@@ -546,9 +577,36 @@ JOIN assets a ON a.id = t.asset_id
 WHERE t.status = 'confirmed' AND t.created_at > now() - interval '24 hours'
 GROUP BY c.name, a.symbol;
 
--- Seed: Stellar as the first supported chain (memo-capable)
-INSERT INTO chains (name, chain_type, rpc_endpoint, confirmations_required, supports_memo)
-VALUES ('stellar', 'classic-ledger', 'https://horizon.stellar.org');
+-- ============================================================== 7. VIEW PRIVILEGES
+-- Explicitly grant SELECT on existing tables and these newly created operational views 
+-- to your runtime service accounts before finalizing the migration up block.
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO svc_api, svc_admin, svc_webhook;
+GRANT SELECT ON admin_v_reconciliation_queue, admin_v_chain_health, admin_v_webhook_health, admin_v_daily_volume TO svc_api, svc_admin;
 
 -- migrate:down
--- 
+DROP VIEW IF EXISTS admin_v_daily_volume;
+DROP VIEW IF EXISTS admin_v_webhook_health;
+DROP VIEW IF EXISTS admin_v_chain_health;
+DROP VIEW IF EXISTS admin_v_reconciliation_queue;
+
+DROP TABLE IF EXISTS chain_sync_status;
+DROP TABLE IF EXISTS reconciliation_cases;
+DROP TABLE IF EXISTS admin_audit_log;
+DROP TABLE IF EXISTS admin_users;
+DROP TABLE IF EXISTS webhook_events;
+DROP TABLE IF EXISTS webhook_endpoints;
+DROP TABLE IF EXISTS merkle_proofs;
+DROP TABLE IF EXISTS transactions;
+DROP TABLE IF EXISTS merkle_batches;
+DROP TABLE IF EXISTS deposit_routes;
+DROP TABLE IF EXISTS monitored_accounts;
+DROP TABLE IF EXISTS wallets;
+DROP TABLE IF EXISTS assets;
+DROP TABLE IF EXISTS chains;
+DROP TABLE IF EXISTS api_keys;
+DROP TABLE IF EXISTS users;
+
+DROP FUNCTION IF EXISTS enforce_chain_rules();
+DROP FUNCTION IF EXISTS set_updated_at();
+DROP FUNCTION IF EXISTS forbid_audit_mutation();
+
