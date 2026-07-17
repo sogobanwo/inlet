@@ -9,6 +9,7 @@ services:
     env_file: [.env]
     environment:
       POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
     depends_on:
       postgres: { condition: service_healthy }
     restart: unless-stopped
@@ -22,6 +23,7 @@ services:
     env_file: [.env]
     environment:
       POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
     depends_on:
       postgres: { condition: service_healthy }
     restart: unless-stopped
@@ -35,6 +37,7 @@ services:
     env_file: [.env]
     environment:
       POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
     depends_on:
       postgres: { condition: service_healthy }
     restart: unless-stopped
