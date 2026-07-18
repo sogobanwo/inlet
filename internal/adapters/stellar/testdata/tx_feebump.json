@@ -1,0 +1,25 @@
+{
+  "transaction": {
+    "hash": "outerhash456",
+    "successful": true,
+    "fee_bump_transaction": { "hash": "outerhash456", "signatures": [] },
+    "inner_transaction": {
+      "hash": "innerhash123",
+      "signatures": [],
+      "max_fee": "1000"
+    }
+  },
+  "operations": [
+    {
+      "type": "payment",
+      "type_i": 1,
+      "id": "1",
+      "paging_token": "1",
+      "source_account": "GASOURCE000000000000000000000000000000000000000000000000",
+      "from": "GASOURCE000000000000000000000000000000000000000000000000",
+      "to": "GBDEST0000000000000000000000000000000000000000000000000",
+      "amount": "10.0000000",
+      "asset_type": "native"
+    }
+  ]
+}
