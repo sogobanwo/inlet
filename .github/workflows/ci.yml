@@ -86,7 +86,6 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
-
   env:
     DATABASE_URL: postgres://wsp:wsp@localhost:5432/wspdb?sslmode=disable
   steps:

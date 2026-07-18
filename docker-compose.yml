@@ -82,6 +82,26 @@ services:
       - wsp-network
     command: ["up"]
 
+  postgres-test:
+    image: postgres:16-alpine
+    profiles: ["test"]
+    environment:
+      POSTGRES_USER: wsp
+      POSTGRES_PASSWORD: wsp
+      POSTGRES_DB: wspdb
+    ports:
+      - "${POSTGRES_TEST_PORT:-5439}:5432"
+    tmpfs:
+      - /var/lib/postgresql/data # always fresh; nothing persists across runs
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U wsp -d wspdb"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    networks:
+      - wsp-network
+
   postgres:
     image: postgres:16-alpine
     environment:
