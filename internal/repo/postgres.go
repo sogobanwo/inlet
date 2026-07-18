@@ -166,28 +166,6 @@ func (p *Postgres) RoutesForAccount(ctx context.Context, accountID string) ([]en
 	return out, rows.Err()
 }
 
-// ResolveRouteSQL is the ingest hot path: FR-ING-3 precedence in one query.
-// ORDER BY (memo IS NULL) sorts the exact pair (false) before the wildcard.
-// Passing NULL memo params NULL-filters the pair branch, leaving only the
-// whole-account route eligible — correct by construction.
-func (p *Postgres) ResolveRouteSQL(ctx context.Context, accountID string, memoType, memo *string) (*string, error) {
-	var id string
-	err := p.db.QueryRowContext(ctx, `
-		SELECT id
-		FROM deposit_routes
-		WHERE monitored_account_id = $1 AND active
-		  AND (memo IS NULL OR (memo_type = $2 AND memo = $3))
-		ORDER BY (memo IS NULL)
-		LIMIT 1`, accountID, toNull(memoType), toNull(memo)).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil // unrouted: record anyway (FR-ING-2)
-	}
-	if err != nil {
-		return nil, err
-	}
-	return &id, nil
-}
-
 // InsertTransfer is idempotent against (chain_id, tx_hash, event_index)
 // (FR-ING-1): re-processing a block is safe; conflicts report inserted=false.
 func (p *Postgres) InsertTransfer(ctx context.Context, t entity.Transfer) (bool, error) {
