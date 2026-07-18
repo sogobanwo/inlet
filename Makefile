@@ -4,7 +4,7 @@ export
 .PHONY: build run-api run-ingester run-dispatcher test test-all lint fmt tidy \
         compose-up compose-down compose-logs compose-fresh \
         migrate-up migrate-down migrate-version db-migrate smoke \
-        sdk-build sdk-test help
+        sdk-build sdk-test help test-integration
 
 # ── build ────────────────────────────────────────────────
 build:
@@ -57,6 +57,13 @@ restart-api-ingester:
 compose-fresh:
 	docker compose down -v
 	docker compose up --build -d
+
+test-integration-no-db:
+	go test -tags=integration ./...
+
+test-integration:
+	DATABASE_URL="postgres://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@$(POSTGRES_HOST):$(POSTGRES_PORT)/$(POSTGRES_DB)?sslmode=$(POSTGRES_SSLMODE)" \
+		go test -tags=integration ./internal/repo/... -v -race -count=1 -timeout 120s
 
 # ── migrations ───────────────────────────────────────────
 # The api binary applies pending migrations at boot (internal/app/migrate.go).

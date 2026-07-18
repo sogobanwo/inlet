@@ -29,7 +29,7 @@ func NextRetry(retryCount int) (delay time.Duration, terminal bool) {
 // Sign computes HMAC-SHA256(secret, "<ts>." + body), hex-encoded.
 func Sign(secret string, ts int64, body []byte) string {
 	mac := hmac.New(sha256.New, []byte(secret))
-	fmt.Fprintf(mac, "%d.", ts)
+	_, _ = fmt.Fprintf(mac, "%d.", ts)
 	mac.Write(body)
 	return hex.EncodeToString(mac.Sum(nil))
 }

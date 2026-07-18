@@ -20,7 +20,8 @@ func RunMigrations(dsn, dir string, l *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	defer db.Close()
+
+	defer func() { _ = db.Close() }()
 
 	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
 		version    TEXT PRIMARY KEY,

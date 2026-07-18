@@ -2,35 +2,28 @@ package usecase
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 
 	"github.com/jes-labs/wsp/internal/entity"
 )
 
-// Ingest owns route resolution and (eventually) the per-block processing loop.
 type Ingest struct {
 	routes RouteReader
+	txs    BlockTxBeginner
 	log    *slog.Logger
 }
 
-func NewIngest(routes RouteReader, log *slog.Logger) *Ingest {
-	return &Ingest{routes: routes, log: log}
+func NewIngest(routes RouteReader, txs BlockTxBeginner, log *slog.Logger) *Ingest {
+	return &Ingest{routes: routes, txs: txs, log: log}
 }
 
-// ResolveRoute implements FR-ING-3 precedence:
-//
-//	exact (memo_type, memo) match  >  whole-account route  >  nil (unrouted).
-//
-// Matching is byte-exact and never case-folded (FR-RTE-4): memo bytes are the
-// identity on-chain. A nil return is NOT an error — the transfer must still be
-// recorded (FR-ING-2) and will appear in the reconciliation queue.
+// ResolveRoute — unchanged, still the reference/contract-test implementation.
 func (in *Ingest) ResolveRoute(ctx context.Context, accountID string, memoType, memo *string) (*string, error) {
 	routes, err := in.routes.RoutesForAccount(ctx, accountID)
 	if err != nil {
 		return nil, err
 	}
-
-	// Pass 1: exact pair.
 	if memoType != nil && memo != nil {
 		for _, r := range routes {
 			if !r.Active || r.MemoType == nil || r.Memo == nil {
@@ -42,23 +35,60 @@ func (in *Ingest) ResolveRoute(ctx context.Context, accountID string, memoType, 
 			}
 		}
 	}
-
-	// Pass 2: whole-account route.
 	for _, r := range routes {
 		if r.Active && r.Memo == nil && r.MemoType == nil {
 			id := r.ID
 			return &id, nil
 		}
 	}
-
 	return nil, nil
 }
 
-// ProcessBlock is the skeleton of IMPLEMENTATION.md §4: for each transfer in
-// the block, resolve a route, insert idempotently, then advance the cursor —
-// all inside ONE database transaction supplied by the caller (FR-ING-9).
-func (in *Ingest) ProcessBlock(ctx context.Context, chainID string, transfers []entity.Transfer) error {
-	in.log.Info("ProcessBlock scaffold — wire adapter stream + tx boundary here",
-		"chain_id", chainID, "transfers", len(transfers))
+// ProcessBlock implements IMPLEMENTATION.md §4 / ING-4: resolve a route and
+// insert each transfer, then advance the cursor — all in ONE DB transaction
+// (FR-ING-9). The cursor advances even when transfers is empty (most blocks
+// on most chains carry no monitored activity, but sync must still progress).
+//
+// Crash-safety: any error here — including a mid-loop crash via kill -9 —
+// leaves the transaction uncommitted, so Postgres rolls it back and the
+// cursor stays at its last committed value. The next call reprocesses the
+// same block; InsertTransfer's ON CONFLICT DO NOTHING makes every re-insert
+// a no-op, so replay produces zero duplicates.
+func (in *Ingest) ProcessBlock(ctx context.Context, chainID string, blockHeight int64, blockHash string, transfers []entity.Transfer) error {
+	btx, err := in.txs.BeginBlockTx(ctx)
+	if err != nil {
+		return fmt.Errorf("begin block tx (chain %s height %d): %w", chainID, blockHeight, err)
+	}
+	// If we return before Commit, this rolls back. Rollback after a
+	// successful Commit returns sql.ErrTxDone, which we discard — it's not
+	// an error in this position, just Go's DB/SQL package telling us the
+	// transaction is already finished.
+	defer func() { _ = btx.Rollback() }()
+
+	for _, t := range transfers {
+		routeID, err := btx.ResolveRoute(ctx, t.MonitoredAccountID, t.MemoType, t.Memo)
+		if err != nil {
+			return fmt.Errorf("resolve route for %s#%d: %w", t.TxHash, t.EventIndex, err)
+		}
+		// routeID == nil here is the expected "unrouted" outcome (FR-ING-2)
+		// — the transfer is still recorded, just lands in the
+		// reconciliation queue via a NULL deposit_route_id.
+		t.DepositRouteID = routeID
+		if t.Status == "" {
+			t.Status = "pending"
+		}
+
+		if _, err := btx.InsertTransfer(ctx, t); err != nil {
+			return fmt.Errorf("insert transfer %s#%d: %w", t.TxHash, t.EventIndex, err)
+		}
+	}
+
+	if err := btx.AdvanceCursor(ctx, chainID, blockHeight, blockHash); err != nil {
+		return fmt.Errorf("advance cursor to height %d: %w", blockHeight, err)
+	}
+
+	if err := btx.Commit(); err != nil {
+		return fmt.Errorf("commit block %d: %w", blockHeight, err)
+	}
 	return nil
 }

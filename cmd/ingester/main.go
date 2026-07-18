@@ -32,11 +32,13 @@ func main() {
 		l.Error("db", "err", err)
 		os.Exit(1)
 	}
-	defer db.Close()
+
+	defer func() { _ = db.Close() }()
 
 	store := repo.NewPostgres(db)
 	routes := repo.NewLoggingRoutes(store, l)
-	ing := usecase.NewIngest(routes, l)
+	txs := repo.NewLoggingBlockTxBeginner(store, l)
+	ing := usecase.NewIngest(routes, txs, l)
 
 	// Dynamically load the configured slice array instead of a single string
 	adapter := stellar.New(cfg.Stellar.HorizonURLs)
