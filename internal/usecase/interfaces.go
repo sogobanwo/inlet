@@ -6,10 +6,12 @@ import (
 	"github.com/jes-labs/wsp/internal/entity"
 )
 
-// RouteReader supplies candidate routes for an account. The Postgres
-// implementation also exposes an optimized single-query resolver
-// (repo.Postgres.ResolveRouteSQL) used on the ingest hot path; Ingest.
-// ResolveRoute below is the reference implementation and contract-test target.
+// RouteReader supplies candidate routes for an account. This is the
+// reference implementation and contract-test target (Ingest.ResolveRoute).
+// The ingest hot path resolves routes transactionally instead, via
+// BlockTx.ResolveRoute (see interfaces.go / repo.postgresBlockTx) — a
+// single query run inside the block's own transaction (FR-ING-9), not
+// through this interface.
 type RouteReader interface {
 	RoutesForAccount(ctx context.Context, accountID string) ([]entity.DepositRoute, error)
 }
