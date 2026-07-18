@@ -35,6 +35,8 @@ func New(urls []string) *Adapter {
 }
 
 // executeWithFailover rotates through configured Horizon providers sequentially if an action fails.
+//
+//nolint:unused
 func (a *Adapter) executeWithFailover(ctx context.Context, action func(client *horizonclient.Client) error) error {
 	var lastErr error
 

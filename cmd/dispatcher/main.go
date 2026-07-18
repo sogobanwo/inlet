@@ -31,7 +31,8 @@ func main() {
 		l.Error("db", "err", err)
 		os.Exit(1)
 	}
-	defer db.Close()
+
+	defer func() { _ = db.Close() }()
 
 	store := repo.NewPostgres(db)
 	_ = store // wire: tx := db.Begin(); store.ClaimDueWebhooks(ctx, tx, 50); ...

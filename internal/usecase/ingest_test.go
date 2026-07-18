@@ -7,22 +7,18 @@ import (
 	"testing"
 
 	"github.com/jes-labs/wsp/internal/entity"
-	"github.com/jes-labs/wsp/internal/repo"
 )
 
 func s(v string) *string { return &v }
 
-// TestResolveRoutePrecedence encodes FR-ING-3 as an executable contract.
 func TestResolveRoutePrecedence(t *testing.T) {
 	const acct = "acct-1"
 	wildcard := entity.DepositRoute{ID: "route-wildcard", MonitoredAccountID: acct, Active: true}
 	exact := entity.DepositRoute{ID: "route-1001", MonitoredAccountID: acct, MemoType: s("id"), Memo: s("1001"), Active: true}
 	inactive := entity.DepositRoute{ID: "route-dead", MonitoredAccountID: acct, MemoType: s("id"), Memo: s("2002"), Active: false}
-
-	mem := &repo.MemoryRoutes{Routes: []entity.DepositRoute{wildcard, exact, inactive}}
-	in := NewIngest(mem, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	mem := &memoryRoutes{Routes: []entity.DepositRoute{wildcard, exact, inactive}}
+	in := NewIngest(mem, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	ctx := context.Background()
-
 	cases := []struct {
 		name           string
 		memoType, memo *string
@@ -47,13 +43,11 @@ func TestResolveRoutePrecedence(t *testing.T) {
 	}
 }
 
-// TestResolveRouteUnrouted proves nil-without-error: record-first (FR-ING-2).
 func TestResolveRouteUnrouted(t *testing.T) {
-	mem := &repo.MemoryRoutes{Routes: []entity.DepositRoute{
+	mem := &memoryRoutes{Routes: []entity.DepositRoute{
 		{ID: "route-1001", MonitoredAccountID: "acct-1", MemoType: s("id"), Memo: s("1001"), Active: true},
 	}}
-	in := NewIngest(mem, slog.New(slog.NewTextHandler(io.Discard, nil)))
-
+	in := NewIngest(mem, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	got, err := in.ResolveRoute(context.Background(), "acct-1", s("id"), s("8888"))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)

@@ -61,7 +61,7 @@ func TestStreamBlocks_Integration(t *testing.T) {
 
 		// Simulate a ledger response in SSE format
 		// Horizon expects 'data: <json>' followed by two newlines
-		fmt.Fprintf(w, "data: {\"sequence\": 100, \"paging_token\": \"100\", \"hash\": \"deadbeef\", \"prev_hash\": \"feedface\"}\n\n")
+		_, _ = fmt.Fprintf(w, "data: {\"sequence\": 100, \"paging_token\": \"100\", \"hash\": \"deadbeef\", \"prev_hash\": \"feedface\"}\n\n")
 
 		// Keep the connection open for a short moment
 		time.Sleep(100 * time.Millisecond)

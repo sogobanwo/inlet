@@ -4,7 +4,7 @@ export
 .PHONY: build run-api run-ingester run-dispatcher test test-all lint fmt tidy \
         compose-up compose-down compose-logs compose-fresh \
         migrate-up migrate-down migrate-version db-migrate smoke \
-        sdk-build sdk-test help
+        sdk-build sdk-test help test-integration
 
 # ── build ────────────────────────────────────────────────
 build:
@@ -58,12 +58,29 @@ compose-fresh:
 	docker compose down -v
 	docker compose up --build -d
 
+test-integration-no-db:
+	go test -tags=integration ./...
+
+TEST_DATABASE_URL ?= postgres://wsp:wsp@localhost:$(or $(POSTGRES_TEST_PORT),5439)/wspdb?sslmode=disable
+
+test-integration:
+	docker compose --profile test up -d postgres-test
+	@echo "waiting for postgres-test..."
+	@until docker compose exec -T postgres-test pg_isready -U wsp -d wspdb > /dev/null 2>&1; do sleep 1; done
+	docker run --rm \
+		-v $(CURDIR)/migrations:/db/migrations \
+		-e DATABASE_URL="postgres://wsp:wsp@host.docker.internal:$(or $(POSTGRES_TEST_PORT),5439)/wspdb?sslmode=disable" \
+		amacneil/dbmate:2 up
+	DATABASE_URL="$(TEST_DATABASE_URL)" \
+		go test -tags=integration ./internal/repo/... -v -race -count=1 -timeout 120s
+	docker compose --profile test down -v postgres-test
+
 # ── migrations ───────────────────────────────────────────
 # The api binary applies pending migrations at boot (internal/app/migrate.go).
 # These targets exist for manual control and golang-migrate CLI parity.
 db-migrate:
 	psql "postgres://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@$(POSTGRES_HOST):$(POSTGRES_PORT)/$(POSTGRES_DB)?sslmode=$(POSTGRES_SSLMODE)" \
-		-v ON_ERROR_STOP=1 -f migrations/000001_baseline.up.sql
+		-v ON_ERROR_STOP=1 -f migrations/000001_baseline.sql
 
 migrate-up:
 	migrate -path migrations -database "postgres://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@$(POSTGRES_HOST):$(POSTGRES_PORT)/$(POSTGRES_DB)?sslmode=$(POSTGRES_SSLMODE)" up

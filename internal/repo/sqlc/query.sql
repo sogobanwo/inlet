@@ -18,7 +18,7 @@ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
 ON CONFLICT (chain_id, tx_hash, event_index) DO NOTHING
 RETURNING id;
 
--- name: AdvanceCursor :exec
+-- name: AdvanceCursor :execrows
 UPDATE chain_sync_status
 SET last_processed_height = $2,
     last_processed_block_hash = $3,

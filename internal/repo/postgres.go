@@ -6,15 +6,142 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 
+	"github.com/google/uuid"
 	"github.com/jes-labs/wsp/internal/entity"
+	"github.com/jes-labs/wsp/internal/repo/sqlcgen"
+	"github.com/jes-labs/wsp/internal/usecase"
 )
 
-type Postgres struct{ db *sql.DB }
+// Postgres additionally holds a base sqlcgen.Queries for non-transactional
+// reads; BeginBlockTx rebinds queries to a *sql.Tx for the atomic path.
+type Postgres struct {
+	db      *sql.DB
+	queries *sqlcgen.Queries
+}
 
-func NewPostgres(db *sql.DB) *Postgres { return &Postgres{db: db} }
+func NewPostgres(db *sql.DB) *Postgres {
+	return &Postgres{db: db, queries: sqlcgen.New(db)}
+}
 
-// RoutesForAccount feeds usecase.Ingest.ResolveRoute (reference path).
+func (p *Postgres) BeginBlockTx(ctx context.Context) (usecase.BlockTx, error) {
+	tx, err := p.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	return &postgresBlockTx{tx: tx, q: p.queries.WithTx(tx)}, nil
+}
+
+type postgresBlockTx struct {
+	tx *sql.Tx
+	q  *sqlcgen.Queries
+}
+
+func (b *postgresBlockTx) ResolveRoute(ctx context.Context, accountID string, memoType, memo *string) (*string, error) {
+	acctID, err := uuid.Parse(accountID)
+	if err != nil {
+		return nil, fmt.Errorf("invalid account id %q: %w", accountID, err)
+	}
+	id, err := b.q.ResolveRoute(ctx, sqlcgen.ResolveRouteParams{
+		MonitoredAccountID: acctID,
+		MemoType:           toNull(memoType),
+		Memo:               toNull(memo),
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil // no match — expected, not an error (FR-ING-2)
+	}
+	if err != nil {
+		return nil, err
+	}
+	s := id.String()
+	return &s, nil
+}
+
+func (b *postgresBlockTx) InsertTransfer(ctx context.Context, t entity.Transfer) (bool, error) {
+	chainID, err := uuid.Parse(t.ChainID)
+	if err != nil {
+		return false, fmt.Errorf("invalid chain id %q: %w", t.ChainID, err)
+	}
+	acctID, err := uuid.Parse(t.MonitoredAccountID)
+	if err != nil {
+		return false, fmt.Errorf("invalid monitored_account_id %q: %w", t.MonitoredAccountID, err)
+	}
+	assetID, err := uuid.Parse(t.AssetID)
+	if err != nil {
+		return false, fmt.Errorf("invalid asset id %q: %w", t.AssetID, err)
+	}
+	routeID, err := toNullUUID(t.DepositRouteID)
+	if err != nil {
+		return false, fmt.Errorf("invalid deposit_route_id: %w", err)
+	}
+
+	id, err := b.q.InsertTransfer(ctx, sqlcgen.InsertTransferParams{
+		ChainID:            chainID,
+		MonitoredAccountID: acctID,
+		DepositRouteID:     routeID,
+		AssetID:            assetID,
+		TxHash:             t.TxHash,
+		EventIndex:         int32(t.EventIndex),
+		OuterTxHash:        toNull(t.OuterTxHash),
+		FromAddress:        t.From,
+		ToAddress:          t.To,
+		MemoType:           toNull(t.MemoType),
+		Memo:               toNull(t.Memo),
+		AmountRaw:          t.AmountRaw,
+		Status:             t.Status,
+		BlockHeight:        toNullI64(t.BlockHeight),
+		BlockHash:          toNull(t.BlockHash),
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil // ON CONFLICT DO NOTHING — idempotent replay (FR-ING-1)
+	}
+	if err != nil {
+		return false, err
+	}
+	_ = id
+	return true, nil
+}
+
+func (b *postgresBlockTx) AdvanceCursor(ctx context.Context, chainID string, height int64, blockHash string) error {
+	id, err := uuid.Parse(chainID)
+	if err != nil {
+		return fmt.Errorf("invalid chain id %q: %w", chainID, err)
+	}
+	n, err := b.q.AdvanceCursor(ctx, sqlcgen.AdvanceCursorParams{
+		ChainID:                id,
+		LastProcessedHeight:    height,
+		LastProcessedBlockHash: nullIfEmpty(blockHash),
+	})
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return fmt.Errorf("advance cursor: no chain_sync_status row for chain %s (missing seed row?)", chainID)
+	}
+	return nil
+}
+
+func (b *postgresBlockTx) Commit() error   { return b.tx.Commit() }
+func (b *postgresBlockTx) Rollback() error { return b.tx.Rollback() }
+
+func toNullUUID(s *string) (uuid.NullUUID, error) {
+	if s == nil {
+		return uuid.NullUUID{}, nil
+	}
+	id, err := uuid.Parse(*s)
+	if err != nil {
+		return uuid.NullUUID{}, err
+	}
+	return uuid.NullUUID{UUID: id, Valid: true}, nil
+}
+
+func nullIfEmpty(s string) sql.NullString {
+	if s == "" {
+		return sql.NullString{}
+	}
+	return sql.NullString{String: s, Valid: true}
+} // RoutesForAccount feeds usecase.Ingest.ResolveRoute (reference path).
 func (p *Postgres) RoutesForAccount(ctx context.Context, accountID string) ([]entity.DepositRoute, error) {
 	rows, err := p.db.QueryContext(ctx, `
 		SELECT id, monitored_account_id, chain_id, wallet_id, memo_type, memo, active
@@ -23,7 +150,8 @@ func (p *Postgres) RoutesForAccount(ctx context.Context, accountID string) ([]en
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+
+	defer func() { _ = rows.Close() }()
 
 	var out []entity.DepositRoute
 	for rows.Next() {
@@ -114,7 +242,8 @@ func (p *Postgres) ClaimDueWebhooks(ctx context.Context, tx *sql.Tx, limit int) 
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+
+	defer func() { _ = rows.Close() }()
 
 	var out []entity.WebhookEvent
 	for rows.Next() {

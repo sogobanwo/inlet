@@ -29,7 +29,8 @@ func Run(cfg *config.Config, l *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	defer db.Close()
+
+	defer func() { _ = db.Close() }()
 
 	store := repo.NewPostgres(db)
 	handlers := &ctrl.Handlers{Store: store}
