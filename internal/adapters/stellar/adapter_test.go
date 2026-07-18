@@ -163,3 +163,37 @@ func TestCanonicalizeMemo(t *testing.T) {
 		})
 	}
 }
+
+func TestAmountToStroops(t *testing.T) {
+	tests := []struct {
+		name    string
+		amount  string
+		want    string // decimal string, compared via big.Int.String()
+		wantErr bool
+	}{
+		{"standard 7-decimal", "10.0000000", "100000000", false},
+		{"whole number, no decimal point", "100", "1000000000", false},
+		{"short fraction, needs padding", "10.5", "105000000", false},
+		{"single fractional digit", "1.1", "11000000", false},
+		{"zero", "0", "0", false},
+		{"zero with decimals", "0.0000001", "1", false},
+		{"large amount", "922337203685.4775807", "9223372036854775807", false},
+		{"too much precision", "1.23456789", "", true},
+		{"non-numeric junk", "abc.def", "", true},
+		{"empty string", "", "", true},
+		{"trailing dot", "10.", "100000000", false},
+		{"no leading digit before decimal", ".5", "", true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := amountToStroops(tt.amount)
+			if tt.wantErr {
+				assert.Error(t, err)
+				return
+			}
+			assert.NoError(t, err)
+			assert.Equal(t, tt.want, got.String())
+		})
+	}
+}

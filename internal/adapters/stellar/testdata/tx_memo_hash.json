@@ -1,0 +1,22 @@
+{
+  "transaction": {
+    "hash": "memohashhash00000000000000000000000000000000000000000000000",
+    "successful": true,
+    "source_account": "GASOURCE000000000000000000000000000000000000000000000000",
+    "memo_type": "hash",
+    "memo": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+  },
+  "operations": [
+    {
+      "type": "payment",
+      "type_i": 1,
+      "id": "1",
+      "paging_token": "1",
+      "source_account": "GASOURCE000000000000000000000000000000000000000000000000",
+      "from": "GASOURCE000000000000000000000000000000000000000000000000",
+      "to": "GBDEST0000000000000000000000000000000000000000000000000",
+      "amount": "1.0000000",
+      "asset_type": "native"
+    }
+  ]
+}
