@@ -21,7 +21,7 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
     networks:
-      - wsp-network
+      - inlet-network
 
   ingester:
     build:
@@ -43,7 +43,7 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
     networks:
-      - wsp-network
+      - inlet-network
 
   dispatcher:
     build:
@@ -65,7 +65,7 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
     networks:
-      - wsp-network
+      - inlet-network
 
   migrate:
     image: amacneil/dbmate:2
@@ -79,7 +79,7 @@ services:
       postgres:
         condition: service_healthy
     networks:
-      - wsp-network
+      - inlet-network
     command: ["up"]
 
   poller:
@@ -101,27 +101,27 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
     networks:
-      - wsp-network
+      - inlet-network
 
   postgres-test:
     image: postgres:16-alpine
     profiles: ["test"]
     environment:
-      POSTGRES_USER: wsp
-      POSTGRES_PASSWORD: wsp
-      POSTGRES_DB: wspdb
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
     ports:
       - "${POSTGRES_TEST_PORT:-5439}:5432"
     tmpfs:
       - /var/lib/postgresql/data # always fresh; nothing persists across runs
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U wsp -d wspdb"]
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 5s
       timeout: 3s
       retries: 5
       start_period: 5s
     networks:
-      - wsp-network
+      - inlet-network
 
   postgres:
     image: postgres:16-alpine
@@ -141,11 +141,11 @@ services:
       start_period: 10s
     restart: unless-stopped
     networks:
-      - wsp-network
+      - inlet-network
 
 volumes:
   postgres_data:
 
 networks:
-  wsp-network:
+  inlet-network:
     driver: bridge

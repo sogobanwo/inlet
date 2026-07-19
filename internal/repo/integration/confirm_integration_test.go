@@ -40,10 +40,8 @@ func seedConfirmationFixture(t *testing.T, db *sql.DB, confirmationsRequired int
 	if err != nil {
 		t.Fatalf("seed chain: %v", err)
 	}
-
-	if _, err := db.Exec(`INSERT INTO chain_sync_status (chain_id, last_processed_height) VALUES ($1, 0)`, chainID); err != nil {
-		t.Fatalf("seed chain_sync_status: %v", err)
-	}
+	// chain_sync_status is auto-created by trg_chains_seed_sync_status
+	// (migration 000004) no manual insert needed here anymore.
 
 	var acctID string
 	err = db.QueryRow(`INSERT INTO monitored_accounts (chain_id, address) VALUES ($1,$2) RETURNING id`,

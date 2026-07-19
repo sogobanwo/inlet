@@ -1,12 +1,12 @@
 /** Error returned for non-2xx API responses. */
-export class WspApiError extends Error {
+export class InletApiError extends Error {
   readonly status: number;
   readonly requestId?: string;
   readonly body?: unknown;
 
   constructor(status: number, message: string, requestId?: string, body?: unknown) {
     super(message);
-    this.name = "WspApiError";
+    this.name = "InletApiError";
     this.status = status;
     this.requestId = requestId;
     this.body = body;

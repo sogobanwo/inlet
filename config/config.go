@@ -22,7 +22,7 @@ type Config struct {
 }
 
 type AppConfig struct {
-	Name    string `env:"APP_NAME"    env-default:"wsp"`
+	Name    string `env:"APP_NAME"    env-default:"inlet"`
 	Version string `env:"APP_VERSION" env-default:"0.1.0"`
 	Env     string `env:"APP_ENV"     env-default:"development"`
 }

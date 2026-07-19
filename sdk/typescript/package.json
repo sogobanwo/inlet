@@ -1,7 +1,7 @@
 {
-  "name": "@wsp/sdk",
+  "name": "@inlet/sdk",
   "version": "0.1.0",
-  "description": "TypeScript SDK for the WSP deposit-monitoring platform: API client, webhook signature verification, Merkle proof verification, base-unit amount helpers.",
+  "description": "TypeScript SDK for the Inlet deposit-monitoring platform: API client, webhook signature verification, Merkle proof verification, base-unit amount helpers.",
   "license": "MIT",
   "type": "module",
   "main": "./dist/src/index.js",

@@ -11,7 +11,7 @@ import (
 
 func TestRoleTruncateRestrictions(t *testing.T) {
 	// Connect using the restricted administrative role
-	db, err := sql.Open("postgres", "postgres://svc_admin:use_a_secure_vault_secret_admin@localhost:5432/wspdb?sslmode=disable")
+	db, err := sql.Open("postgres", "postgres://svc_admin:use_a_secure_vault_secret_admin@localhost:5432/inletdb?sslmode=disable")
 	if err != nil {
 		t.Fatalf("failed to connect to database: %v", err)
 	}
