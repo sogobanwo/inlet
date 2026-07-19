@@ -24,7 +24,7 @@ type AuditWriter interface {
 
 // AdminAudit wraps admin mutating handlers so an unaudited admin write is
 // structurally impossible. IMPORTANT: the production implementation must
-// write the audit row in the SAME database transaction as the mutation —
+// write the audit row in the SAME database transaction as the mutation 
 // inject the tx via context in your handler wiring (IMPLEMENTATION.md §9).
 func AdminAudit(w AuditWriter, action string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {

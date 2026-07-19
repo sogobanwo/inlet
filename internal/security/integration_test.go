@@ -17,7 +17,7 @@ func TestRoleTruncateRestrictions(t *testing.T) {
 	}
 	defer db.Close()
 
-	// Try to truncate the audit log—this MUST fail by spec
+	// Try to truncate the audit logthis MUST fail by spec
 	_, err = db.Exec("TRUNCATE TABLE admin_audit_log;")
 	if err == nil {
 		t.Fatal("Security Regression: Expected TRUNCATE to fail for svc_admin (lack of ownership), but it succeeded!")

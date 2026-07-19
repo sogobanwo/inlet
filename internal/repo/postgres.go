@@ -5,8 +5,10 @@ package repo
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jes-labs/wsp/internal/entity"
@@ -49,7 +51,7 @@ func (b *postgresBlockTx) ResolveRoute(ctx context.Context, accountID string, me
 		Memo:               toNull(memo),
 	})
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil // no match — expected, not an error (FR-ING-2)
+		return nil, nil // no match  expected, not an error (FR-ING-2)
 	}
 	if err != nil {
 		return nil, err
@@ -94,7 +96,7 @@ func (b *postgresBlockTx) InsertTransfer(ctx context.Context, t entity.Transfer)
 		BlockHash:          toNull(t.BlockHash),
 	})
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil // ON CONFLICT DO NOTHING — idempotent replay (FR-ING-1)
+		return false, nil // ON CONFLICT DO NOTHING  idempotent replay (FR-ING-1)
 	}
 	if err != nil {
 		return false, err
@@ -254,4 +256,211 @@ func fromNull(ns sql.NullString) *string {
 	}
 	s := ns.String
 	return &s
+}
+
+// TipHeight implements usecase.ChainTipReader  see that interface's doc
+// for why this reads the ingester's own cursor rather than a live RPC call.
+func (p *Postgres) TipHeight(ctx context.Context, chainID string) (int64, error) {
+	id, err := uuid.Parse(chainID)
+	if err != nil {
+		return 0, fmt.Errorf("invalid chain id %q: %w", chainID, err)
+	}
+	height, err := p.queries.ChainTipHeight(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, fmt.Errorf("no chain_sync_status row for chain %s (missing seed row?)", chainID)
+	}
+	if err != nil {
+		return 0, err
+	}
+	return height, nil
+}
+
+func (p *Postgres) BeginConfirmationTx(ctx context.Context) (usecase.ConfirmationTx, error) {
+	tx, err := p.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	return &postgresConfirmationTx{tx: tx, q: p.queries.WithTx(tx)}, nil
+}
+
+type postgresConfirmationTx struct {
+	tx *sql.Tx
+	q  *sqlcgen.Queries
+}
+
+// PollChain implements usecase.ConfirmationTx. Every row PollConfirmations
+// returns WAS status='pending' immediately before this statement ran (that's
+// the WHERE clause), so status=='confirmed' in the result set IS
+// "just confirmed" by construction no race window, see the SQL comment.
+func (b *postgresConfirmationTx) PollChain(ctx context.Context, chainID string, tip int64, confirmationsRequired int) ([]string, error) {
+	id, err := uuid.Parse(chainID)
+	if err != nil {
+		return nil, fmt.Errorf("invalid chain id %q: %w", chainID, err)
+	}
+
+	rows, err := b.q.PollConfirmations(ctx, sqlcgen.PollConfirmationsParams{
+		Tip:                   tip,
+		ConfirmationsRequired: int32(confirmationsRequired),
+		ChainID:               id,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	var justConfirmed []string
+	for _, row := range rows {
+		if row.Status != "confirmed" {
+			continue // recomputed, still below threshold
+		}
+		justConfirmed = append(justConfirmed, row.ID.String())
+
+		if !row.DepositRouteID.Valid {
+			// Unrouted: status flip is unconditional (audit trail per
+			// FR-ING-2's record-first philosophy), but there is no wallet
+			// to notify deliberately no webhook. See ING-6 design notes:
+			// ingestion is permissive, notification is strict.
+			continue
+		}
+		if err := b.enqueueConfirmedWebhook(ctx, row); err != nil {
+			return nil, fmt.Errorf("enqueue webhook for transfer %s: %w", row.ID, err)
+		}
+	}
+	return justConfirmed, nil
+}
+
+func (b *postgresConfirmationTx) enqueueConfirmedWebhook(ctx context.Context, row sqlcgen.PollConfirmationsRow) error {
+	walletID, err := b.q.DepositRouteWalletID(ctx, row.DepositRouteID.UUID)
+	if err != nil {
+		return fmt.Errorf("resolve wallet for route %s: %w", row.DepositRouteID.UUID, err)
+	}
+
+	endpoints, err := b.q.ActiveEndpointsForDepositRoute(ctx, row.DepositRouteID.UUID)
+	if err != nil {
+		return err
+	}
+	if len(endpoints) == 0 {
+		return nil // valid state: wallet has no webhook endpoint configured
+	}
+
+	chainAsset, err := b.q.TransferChainAndAsset(ctx, row.ID)
+	if err != nil {
+		return fmt.Errorf("resolve chain/asset for transfer %s: %w", row.ID, err)
+	}
+
+	payload, err := buildTxConfirmedPayload(row, walletID, chainAsset)
+	if err != nil {
+		return fmt.Errorf("build payload: %w", err)
+	}
+
+	txID := uuid.NullUUID{UUID: row.ID, Valid: true}
+	// One row per active endpoint (fan-out)  each gets independent
+	// retry/backoff bookkeeping, per the product decision on fan-out.
+	for _, endpointID := range endpoints {
+		if _, err := b.q.InsertWebhookEvent(ctx, sqlcgen.InsertWebhookEventParams{
+			WebhookEndpointID: endpointID,
+			TransactionID:     txID,
+			EventType:         "tx.confirmed",
+			Payload:           payload,
+		}); err != nil {
+			return fmt.Errorf("insert webhook event for endpoint %s: %w", endpointID, err)
+		}
+	}
+	return nil
+}
+
+func (b *postgresConfirmationTx) Commit() error   { return b.tx.Commit() }
+func (b *postgresConfirmationTx) Rollback() error { return b.tx.Rollback() }
+
+// ---  webhook payload shape ---
+type webhookEnvelope struct {
+	EventType  string        `json:"event_type"`
+	EventID    string        `json:"event_id"`
+	OccurredAt string        `json:"occurred_at"`
+	Data       webhookTxData `json:"data"`
+}
+
+type webhookAsset struct {
+	Symbol   string `json:"symbol"`
+	Decimals int32  `json:"decimals"`
+}
+
+type webhookTxData struct {
+	TransferID     string       `json:"transfer_id"`
+	Chain          string       `json:"chain"`
+	TxHash         string       `json:"tx_hash"`
+	EventIndex     int32        `json:"event_index"`
+	OuterTxHash    *string      `json:"outer_tx_hash"`
+	Asset          webhookAsset `json:"asset"`
+	AmountRaw      string       `json:"amount_raw"`
+	From           string       `json:"from"`
+	To             string       `json:"to"`
+	MemoType       *string      `json:"memo_type"`
+	Memo           *string      `json:"memo"`
+	WalletID       string       `json:"wallet_id"`
+	DepositRouteID string       `json:"deposit_route_id"`
+	BlockHeight    *int64       `json:"block_height"`
+	Confirmations  int32        `json:"confirmations"`
+}
+
+// buildTxConfirmedPayload assigns event_id ONCE, at enqueue time  it is
+// stored in the payload bytes, so retries resend an identical body
+// (FR-WHK-2), never a freshly-generated id per delivery attempt.
+func buildTxConfirmedPayload(row sqlcgen.PollConfirmationsRow, walletID uuid.UUID, ca sqlcgen.TransferChainAndAssetRow) (json.RawMessage, error) {
+	env := webhookEnvelope{
+		EventType:  "tx.confirmed",
+		EventID:    uuid.NewString(),
+		OccurredAt: time.Now().UTC().Format(time.RFC3339),
+		Data: webhookTxData{
+			TransferID:     row.ID.String(),
+			Chain:          ca.ChainName,
+			TxHash:         row.TxHash,
+			EventIndex:     row.EventIndex,
+			OuterTxHash:    fromNull(row.OuterTxHash),
+			Asset:          webhookAsset{Symbol: ca.AssetSymbol, Decimals: ca.AssetDecimals},
+			AmountRaw:      row.AmountRaw,
+			From:           row.FromAddress,
+			To:             row.ToAddress,
+			MemoType:       fromNull(row.MemoType),
+			Memo:           fromNull(row.Memo),
+			WalletID:       walletID.String(),
+			DepositRouteID: row.DepositRouteID.UUID.String(),
+			BlockHeight:    fromNullI64(row.BlockHeight),
+			Confirmations:  row.Confirmations,
+		},
+	}
+	return json.Marshal(env)
+}
+
+func fromNullI64(ni sql.NullInt64) *int64 {
+	if !ni.Valid {
+		return nil
+	}
+	v := ni.Int64
+	return &v
+}
+
+// ActiveChain is a minimal projection for the poller's per-tick chain
+// enumeration deliberately not entity.Chain, since populating the rest of
+// that struct's fields with zero values here would be misleading to a
+// caller who might assume it's fully loaded.
+type ActiveChain struct {
+	ID                    string
+	Name                  string
+	ConfirmationsRequired int
+}
+
+func (p *Postgres) ActiveChains(ctx context.Context) ([]ActiveChain, error) {
+	rows, err := p.queries.ActiveChains(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ActiveChain, len(rows))
+	for i, r := range rows {
+		out[i] = ActiveChain{
+			ID:                    r.ID.String(),
+			Name:                  r.Name,
+			ConfirmationsRequired: int(r.ConfirmationsRequired),
+		}
+	}
+	return out, nil
 }

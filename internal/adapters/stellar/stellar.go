@@ -64,7 +64,7 @@ func (a *Adapter) Blocks(ctx context.Context, startHeight int64) (<-chan adapter
 	return a.StreamBlocks(ctx, startHeight)
 }
 
-// NormalizeAddress: strkeys are case-sensitive — identity, never fold (T10).
+// NormalizeAddress: strkeys are case-sensitive  identity, never fold (T10).
 func (a *Adapter) NormalizeAddress(addr string) string { return addr }
 
 // CanonicalizeMemo enforces the platform encodings (FR-RTE-4):

@@ -35,7 +35,7 @@ func derefS(p *string) string {
 // TestResolveRoute_ContractSQLMatchesReference proves the ingest hot path
 // (single SQL query, run inside the block transaction, per ING-4) and the
 // reference implementation (usecase.Ingest.ResolveRoute, full fetch +
-// in-memory precedence — already contract-tested in isolation by
+// in-memory precedence  already contract-tested in isolation by
 // usecase.TestResolveRoutePrecedence) agree on every case in that same
 // precedence table, against real seeded rows.
 func TestResolveRoute_ContractSQLMatchesReference(t *testing.T) {
@@ -44,7 +44,7 @@ func TestResolveRoute_ContractSQLMatchesReference(t *testing.T) {
 
 	wildcardID := seedRoute(t, db, fx, nil, nil, true)
 	exactID := seedRoute(t, db, fx, s("id"), s("1001"), true)
-	_ = seedRoute(t, db, fx, s("id"), s("2002"), false) // inactive — must be ignored by both paths
+	_ = seedRoute(t, db, fx, s("id"), s("2002"), false) // inactive  must be ignored by both paths
 
 	pg := repo.NewPostgres(db)
 	in := usecase.NewIngest(pg, pg, testLogger())
@@ -95,7 +95,7 @@ func TestResolveRoute_ContractSQLMatchesReference(t *testing.T) {
 }
 
 // seedSecondAccount adds a second monitored_account under the SAME chain as
-// fx, reusing its wallet — for testing that route resolution is correctly
+// fx, reusing its wallet  for testing that route resolution is correctly
 // scoped per-account and doesn't leak across accounts sharing a chain.
 func seedSecondAccount(t *testing.T, db *sql.DB, fx fixture) string {
 	t.Helper()
@@ -153,7 +153,7 @@ func TestResolveRoute_ContractSQLMatchesReference_WithDistractors(t *testing.T) 
 
 // TestResolveRoute_CrossAccountIsolation proves a route on one account never
 // resolves for a request against a different account, even with an
-// identical memo — the ingest path is per-account-scoped by construction,
+// identical memo  the ingest path is per-account-scoped by construction,
 // and this pins that down so a future refactor can't silently weaken the
 // WHERE clause without a test failing.
 func TestResolveRoute_CrossAccountIsolation(t *testing.T) {
@@ -227,7 +227,7 @@ func TestResolveRoute_MemoIsByteExact_NeverCaseFolded(t *testing.T) {
 		t.Fatalf("SQL resolver case-folded the memo match (DB collation issue?): got %v, expected fallback to wildcard %s", derefS(sqlID), wildcardID)
 	}
 
-	// Exact-case match must still succeed — proves this isn't just broken
+	// Exact-case match must still succeed  proves this isn't just broken
 	// matching in general, only case-insensitivity specifically.
 	refID2, err := in.ResolveRoute(ctx, fx.MonitoredAccountID, s("text"), s("mixedcase123"))
 	if err != nil {

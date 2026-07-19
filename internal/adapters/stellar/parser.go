@@ -21,7 +21,7 @@ func (a *Adapter) ParseOperations(tx horizon.Transaction, ops []operations.Opera
 	txHash := tx.Hash
 
 	// Fee-bump detection (FR-ING-7): both FeeBumpTransaction and
-	// InnerTransaction are pointers, nil on ordinary transactions — guard
+	// InnerTransaction are pointers, nil on ordinary transactions  guard
 	// before dereferencing. Read the hash off each nested struct directly
 	// rather than off the ambiguous top-level tx.Hash.
 	if tx.FeeBumpTransaction != nil && tx.InnerTransaction != nil {

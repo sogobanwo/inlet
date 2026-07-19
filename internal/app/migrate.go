@@ -13,7 +13,7 @@ import (
 // RunMigrations applies migrations/*.up.sql in lexical order, tracking
 // applied versions in schema_migrations. (Starter uses the golang-migrate
 // library; the schema here is hand-written SQL, so a minimal ordered runner
-// keeps the dependency surface at zero — the migrate CLI targets remain in
+// keeps the dependency surface at zero  the migrate CLI targets remain in
 // the Makefile for parity.)
 func RunMigrations(dsn, dir string, l *slog.Logger) error {
 	db, err := sql.Open("postgres", dsn)

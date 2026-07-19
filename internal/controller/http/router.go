@@ -1,5 +1,5 @@
 // Package http is the controller layer (starter: gin router; here: stdlib
-// ServeMux with Go 1.22 method+path patterns — see README deviations).
+// ServeMux with Go 1.22 method+path patterns  see README deviations).
 package http
 
 import (

@@ -5,7 +5,7 @@ package entity
 import "time"
 
 // Transfer is one value-movement event (FR-ING-1): an ERC-20 log, a Stellar
-// payment operation, a Solana instruction — never a whole transaction.
+// payment operation, a Solana instruction  never a whole transaction.
 type Transfer struct {
 	ID                 string
 	ChainID            string

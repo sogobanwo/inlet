@@ -34,3 +34,51 @@ WHERE delivery_status = 'pending'
 ORDER BY created_at
 LIMIT $1
 FOR UPDATE SKIP LOCKED;
+
+-- name: PollConfirmations :many
+-- IMPLEMENTATION.md §4.2. Idempotent under concurrent poller ticks: a row
+-- already flipped by a concurrent transaction no longer matches
+-- status='pending' and simply won't appear here. Every returned row WAS
+-- pending before this statement ran, so status='confirmed' in the result
+-- IS "just confirmed" — no separate flag needed.
+UPDATE transactions t
+SET confirmations = sqlc.arg(tip)::bigint - t.block_height + 1,
+    status = CASE WHEN sqlc.arg(tip)::bigint - t.block_height + 1 >= sqlc.arg(confirmations_required)::int
+                  THEN 'confirmed' ELSE 'pending' END
+WHERE t.chain_id = sqlc.arg(chain_id) AND t.status = 'pending' AND t.block_height IS NOT NULL
+RETURNING t.id, t.deposit_route_id, t.status, t.confirmations, t.block_height,
+          t.tx_hash, t.event_index, t.outer_tx_hash, t.amount_raw,
+          t.from_address, t.to_address, t.memo_type, t.memo, t.asset_id, t.chain_id;
+
+-- name: ActiveEndpointsForDepositRoute :many
+-- webhook_endpoints.user_id references the WALLET'S OWNING USER, not the
+-- wallet directly — fan-out is per-user, matching the FK the schema
+-- actually has.
+SELECT we.id AS endpoint_id
+FROM deposit_routes dr
+JOIN wallets w ON w.id = dr.wallet_id
+JOIN webhook_endpoints we ON we.user_id = w.user_id
+WHERE dr.id = $1 AND we.active;
+
+-- name: InsertWebhookEvent :one
+INSERT INTO webhook_events (webhook_endpoint_id, transaction_id, event_type, payload)
+VALUES ($1, $2, $3, $4)
+RETURNING id;
+
+-- name: ChainTipHeight :one
+-- Tip proxy for confirmation math is the INGESTER'S OWN cursor, never a
+-- live RPC call — see usecase.ChainTipReader doc for why.
+SELECT last_processed_height FROM chain_sync_status WHERE chain_id = $1;
+
+-- name: TransferChainAndAsset :one
+SELECT c.name AS chain_name, a.symbol AS asset_symbol, a.decimals AS asset_decimals
+FROM transactions t
+JOIN chains c ON c.id = t.chain_id
+JOIN assets a ON a.id = t.asset_id
+WHERE t.id = $1;
+
+-- name: DepositRouteWalletID :one
+SELECT wallet_id FROM deposit_routes WHERE id = $1;
+
+-- name: ActiveChains :many
+SELECT id, name, confirmations_required FROM chains WHERE active;
