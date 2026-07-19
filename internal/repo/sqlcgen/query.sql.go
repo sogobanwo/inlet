@@ -55,7 +55,7 @@ WHERE dr.id = $1 AND we.active
 `
 
 // webhook_endpoints.user_id references the WALLET'S OWNING USER, not the
-// wallet directly — fan-out is per-user, matching the FK the schema
+// wallet directly  fan-out is per-user, matching the FK the schema
 // actually has.
 func (q *Queries) ActiveEndpointsForDepositRoute(ctx context.Context, id uuid.UUID) ([]uuid.UUID, error) {
 	rows, err := q.db.QueryContext(ctx, activeEndpointsForDepositRoute, id)
@@ -108,7 +108,7 @@ SELECT last_processed_height FROM chain_sync_status WHERE chain_id = $1
 `
 
 // Tip proxy for confirmation math is the INGESTER'S OWN cursor, never a
-// live RPC call — see usecase.ChainTipReader doc for why.
+// live RPC call  see usecase.ChainTipReader doc for why.
 func (q *Queries) ChainTipHeight(ctx context.Context, chainID uuid.UUID) (int64, error) {
 	row := q.db.QueryRowContext(ctx, chainTipHeight, chainID)
 	var last_processed_height int64
@@ -291,7 +291,7 @@ type PollConfirmationsRow struct {
 // already flipped by a concurrent transaction no longer matches
 // status='pending' and simply won't appear here. Every returned row WAS
 // pending before this statement ran, so status='confirmed' in the result
-// IS "just confirmed" — no separate flag needed.
+// IS "just confirmed"  no separate flag needed.
 func (q *Queries) PollConfirmations(ctx context.Context, arg PollConfirmationsParams) ([]PollConfirmationsRow, error) {
 	rows, err := q.db.QueryContext(ctx, pollConfirmations, arg.Tip, arg.ConfirmationsRequired, arg.ChainID)
 	if err != nil {
@@ -355,7 +355,7 @@ type ResolveOrCreateAssetRow struct {
 
 // ING-7 unknown-asset policy: atomic resolve-or-auto-provision. The no-op
 // DO UPDATE (rather than DO NOTHING) is required to get RETURNING on the
-// conflict path too — and critically, it must NOT touch decimals/active on
+// conflict path too  and critically, it must NOT touch decimals/active on
 // conflict, so a race between two ingesters (or a legitimate re-seed)
 // never silently downgrades an already-verified (active=true) asset back
 // toward the inserted values.

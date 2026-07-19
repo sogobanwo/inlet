@@ -77,9 +77,9 @@ type ConfirmationTxBeginner interface {
 }
 
 // AssetResolver resolves an incoming (chain, symbol, contract_or_issuer) to
-// a real assets row, auto-provisioning it as active=false — "record-and-
-// flag" — when unseen (ING-7 / FR-AST-1). decimals is supplied by the
-// caller (the chain adapter, which knows its own chain's convention — 7 is
+// a real assets row, auto-provisioning it as active=false  "record-and-
+// flag"  when unseen (ING-7 / FR-AST-1). decimals is supplied by the
+// caller (the chain adapter, which knows its own chain's convention  7 is
 // a Stellar protocol constant, not universal) and is never touched on an
 // existing row: see ResolveOrCreateAsset's SQL comment for why a race must
 // not downgrade an already-verified asset.

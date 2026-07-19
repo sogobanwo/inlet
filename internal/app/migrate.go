@@ -13,7 +13,7 @@ import (
 // RunMigrations applies migrations/*.up.sql in lexical order, tracking
 // applied versions in schema_migrations.
 //
-// Currently unused by any service — docker-compose.yml's dedicated
+// Currently unused by any service  docker-compose.yml's dedicated
 // migrate container (running with admin privileges) handles this instead,
 // and app services connect with least-privilege roles that intentionally
 // lack CREATE on the schema. Kept as an alternative bootstrap path for

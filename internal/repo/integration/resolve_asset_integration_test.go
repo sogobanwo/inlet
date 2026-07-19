@@ -22,7 +22,7 @@ func stellarChainID(t *testing.T, db *sql.DB) string {
 
 // TestResolveAsset_SeededXLM_ResolvesExistingActiveRow proves the migration
 // seed (000006) is actually reachable through ResolveAsset, not just present
-// in the table — and that resolving it doesn't disturb its active=true state.
+// in the table  and that resolving it doesn't disturb its active=true state.
 func TestResolveAsset_SeededXLM_ResolvesExistingActiveRow(t *testing.T) {
 	db := openTestDB(t)
 	pg := repo.NewPostgres(db)
@@ -46,7 +46,7 @@ func TestResolveAsset_SeededXLM_ResolvesExistingActiveRow(t *testing.T) {
 	}
 }
 
-// TestResolveAsset_SeededUSDC_ResolvesExistingActiveRow — same as above, for
+// TestResolveAsset_SeededUSDC_ResolvesExistingActiveRow  same as above, for
 // the issued (non-native) seed row, proving contract_or_issuer matching works.
 func TestResolveAsset_SeededUSDC_ResolvesExistingActiveRow(t *testing.T) {
 	db := openTestDB(t)
@@ -119,7 +119,7 @@ func TestResolveAsset_ChainScoped_SameCodeDifferentChains(t *testing.T) {
 }
 
 // TestResolveAsset_RaceDoesNotDowngradeVerifiedAsset proves the ON CONFLICT
-// DO UPDATE path is a genuine no-op on an already-active row — resolving a
+// DO UPDATE path is a genuine no-op on an already-active row resolving a
 // seeded, verified asset again must never flip it back toward
 // active=false, even though the auto-provision call site always passes
 // active=false as the *insert* value.
@@ -147,7 +147,7 @@ func TestResolveAsset_RaceDoesNotDowngradeVerifiedAsset(t *testing.T) {
 // TestResolveAsset_ConcurrentUnknownAsset_OneRowCreated proves the atomic
 // upsert holds under a real race: two goroutines resolving the SAME unseen
 // asset simultaneously must produce exactly one row, both callers agreeing
-// on its id — mirrors the concurrency-proof pattern already established for
+// on its id  mirrors the concurrency-proof pattern already established for
 // the confirmation poller.
 func TestResolveAsset_ConcurrentUnknownAsset_OneRowCreated(t *testing.T) {
 	db := openTestDB(t)
@@ -212,7 +212,7 @@ func TestUnverifiedAssetsView_ShowsAutoProvisionedAsset(t *testing.T) {
 		t.Fatalf("expected symbol MYSTERYCOIN, got %s", symbol)
 	}
 
-	// Seeded, verified XLM must NOT appear — it's active=true.
+	// Seeded, verified XLM must NOT appear  it's active=true.
 	var count int
 	stellarID := stellarChainID(t, db)
 	if err := db.QueryRow(`
