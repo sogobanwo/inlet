@@ -1,5 +1,5 @@
 // Package logger constructs the process-wide structured logger.
-// (Starter uses zerolog; this template uses stdlib log/slog — see README.)
+// (Starter uses zerolog; this template uses stdlib log/slog  see README.)
 package logger
 
 import (

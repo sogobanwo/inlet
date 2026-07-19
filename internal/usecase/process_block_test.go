@@ -69,7 +69,7 @@ func TestProcessBlock_EmptyTransfers_StillAdvancesCursor(t *testing.T) {
 	tx := &fakeBlockTx{}
 	in := NewIngest(nil, &fakeBlockTxBeginner{tx: tx}, testLog())
 
-	// nil transfers — the common case for a quiet block/ledger with no
+	// nil transfers  the common case for a quiet block/ledger with no
 	// monitored activity. Sync must still progress.
 	if err := in.ProcessBlock(context.Background(), "chain-1", 42, "hash42", nil); err != nil {
 		t.Fatalf("unexpected error: %v", err)

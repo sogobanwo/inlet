@@ -13,6 +13,73 @@ import (
 	"github.com/google/uuid"
 )
 
+const activeChains = `-- name: ActiveChains :many
+SELECT id, name, confirmations_required FROM chains WHERE active
+`
+
+type ActiveChainsRow struct {
+	ID                    uuid.UUID
+	Name                  string
+	ConfirmationsRequired int32
+}
+
+func (q *Queries) ActiveChains(ctx context.Context) ([]ActiveChainsRow, error) {
+	rows, err := q.db.QueryContext(ctx, activeChains)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ActiveChainsRow
+	for rows.Next() {
+		var i ActiveChainsRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.ConfirmationsRequired); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const activeEndpointsForDepositRoute = `-- name: ActiveEndpointsForDepositRoute :many
+SELECT we.id AS endpoint_id
+FROM deposit_routes dr
+JOIN wallets w ON w.id = dr.wallet_id
+JOIN webhook_endpoints we ON we.user_id = w.user_id
+WHERE dr.id = $1 AND we.active
+`
+
+// webhook_endpoints.user_id references the WALLET'S OWNING USER, not the
+// wallet directly  fan-out is per-user, matching the FK the schema
+// actually has.
+func (q *Queries) ActiveEndpointsForDepositRoute(ctx context.Context, id uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.QueryContext(ctx, activeEndpointsForDepositRoute, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var endpoint_id uuid.UUID
+		if err := rows.Scan(&endpoint_id); err != nil {
+			return nil, err
+		}
+		items = append(items, endpoint_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const advanceCursor = `-- name: AdvanceCursor :execrows
 UPDATE chain_sync_status
 SET last_processed_height = $2,
@@ -34,6 +101,30 @@ func (q *Queries) AdvanceCursor(ctx context.Context, arg AdvanceCursorParams) (i
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const chainTipHeight = `-- name: ChainTipHeight :one
+SELECT last_processed_height FROM chain_sync_status WHERE chain_id = $1
+`
+
+// Tip proxy for confirmation math is the INGESTER'S OWN cursor, never a
+// live RPC call  see usecase.ChainTipReader doc for why.
+func (q *Queries) ChainTipHeight(ctx context.Context, chainID uuid.UUID) (int64, error) {
+	row := q.db.QueryRowContext(ctx, chainTipHeight, chainID)
+	var last_processed_height int64
+	err := row.Scan(&last_processed_height)
+	return last_processed_height, err
+}
+
+const depositRouteWalletID = `-- name: DepositRouteWalletID :one
+SELECT wallet_id FROM deposit_routes WHERE id = $1
+`
+
+func (q *Queries) DepositRouteWalletID(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRowContext(ctx, depositRouteWalletID, id)
+	var wallet_id uuid.UUID
+	err := row.Scan(&wallet_id)
+	return wallet_id, err
 }
 
 const dueWebhooks = `-- name: DueWebhooks :many
@@ -136,6 +227,110 @@ func (q *Queries) InsertTransfer(ctx context.Context, arg InsertTransferParams) 
 	return id, err
 }
 
+const insertWebhookEvent = `-- name: InsertWebhookEvent :one
+INSERT INTO webhook_events (webhook_endpoint_id, transaction_id, event_type, payload)
+VALUES ($1, $2, $3, $4)
+RETURNING id
+`
+
+type InsertWebhookEventParams struct {
+	WebhookEndpointID uuid.UUID
+	TransactionID     uuid.NullUUID
+	EventType         string
+	Payload           json.RawMessage
+}
+
+func (q *Queries) InsertWebhookEvent(ctx context.Context, arg InsertWebhookEventParams) (uuid.UUID, error) {
+	row := q.db.QueryRowContext(ctx, insertWebhookEvent,
+		arg.WebhookEndpointID,
+		arg.TransactionID,
+		arg.EventType,
+		arg.Payload,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const pollConfirmations = `-- name: PollConfirmations :many
+UPDATE transactions t
+SET confirmations = $1::bigint - t.block_height + 1,
+    status = CASE WHEN $1::bigint - t.block_height + 1 >= $2::int
+                  THEN 'confirmed' ELSE 'pending' END
+WHERE t.chain_id = $3 AND t.status = 'pending' AND t.block_height IS NOT NULL
+RETURNING t.id, t.deposit_route_id, t.status, t.confirmations, t.block_height,
+          t.tx_hash, t.event_index, t.outer_tx_hash, t.amount_raw,
+          t.from_address, t.to_address, t.memo_type, t.memo, t.asset_id, t.chain_id
+`
+
+type PollConfirmationsParams struct {
+	Tip                   int64
+	ConfirmationsRequired int32
+	ChainID               uuid.UUID
+}
+
+type PollConfirmationsRow struct {
+	ID             uuid.UUID
+	DepositRouteID uuid.NullUUID
+	Status         string
+	Confirmations  int32
+	BlockHeight    sql.NullInt64
+	TxHash         string
+	EventIndex     int32
+	OuterTxHash    sql.NullString
+	AmountRaw      string
+	FromAddress    string
+	ToAddress      string
+	MemoType       sql.NullString
+	Memo           sql.NullString
+	AssetID        uuid.UUID
+	ChainID        uuid.UUID
+}
+
+// IMPLEMENTATION.md §4.2. Idempotent under concurrent poller ticks: a row
+// already flipped by a concurrent transaction no longer matches
+// status='pending' and simply won't appear here. Every returned row WAS
+// pending before this statement ran, so status='confirmed' in the result
+// IS "just confirmed"  no separate flag needed.
+func (q *Queries) PollConfirmations(ctx context.Context, arg PollConfirmationsParams) ([]PollConfirmationsRow, error) {
+	rows, err := q.db.QueryContext(ctx, pollConfirmations, arg.Tip, arg.ConfirmationsRequired, arg.ChainID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PollConfirmationsRow
+	for rows.Next() {
+		var i PollConfirmationsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.DepositRouteID,
+			&i.Status,
+			&i.Confirmations,
+			&i.BlockHeight,
+			&i.TxHash,
+			&i.EventIndex,
+			&i.OuterTxHash,
+			&i.AmountRaw,
+			&i.FromAddress,
+			&i.ToAddress,
+			&i.MemoType,
+			&i.Memo,
+			&i.AssetID,
+			&i.ChainID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const resolveRoute = `-- name: ResolveRoute :one
 
 SELECT id
@@ -159,4 +354,25 @@ func (q *Queries) ResolveRoute(ctx context.Context, arg ResolveRouteParams) (uui
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const transferChainAndAsset = `-- name: TransferChainAndAsset :one
+SELECT c.name AS chain_name, a.symbol AS asset_symbol, a.decimals AS asset_decimals
+FROM transactions t
+JOIN chains c ON c.id = t.chain_id
+JOIN assets a ON a.id = t.asset_id
+WHERE t.id = $1
+`
+
+type TransferChainAndAssetRow struct {
+	ChainName     string
+	AssetSymbol   string
+	AssetDecimals int32
+}
+
+func (q *Queries) TransferChainAndAsset(ctx context.Context, id uuid.UUID) (TransferChainAndAssetRow, error) {
+	row := q.db.QueryRowContext(ctx, transferChainAndAsset, id)
+	var i TransferChainAndAssetRow
+	err := row.Scan(&i.ChainName, &i.AssetSymbol, &i.AssetDecimals)
+	return i, err
 }

@@ -68,7 +68,7 @@ func TestParseOperations_MultiOp(t *testing.T) {
 	}
 
 	// EventIndex must reflect original op position, not the post-filter
-	// position — index 2 (manage_data) is skipped, so the path_payment_strict_send
+	// position  index 2 (manage_data) is skipped, so the path_payment_strict_send
 	// that follows it keeps EventIndex 3, not 2.
 	assert.Equal(t, 0, transfers[0].EventIndex)
 	assert.Equal(t, 1, transfers[1].EventIndex)

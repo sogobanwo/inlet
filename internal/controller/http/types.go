@@ -16,5 +16,5 @@ func respond(w http.ResponseWriter, code int, v any) {
 }
 
 func notImplemented(w http.ResponseWriter, what string) {
-	respond(w, http.StatusNotImplemented, errorResponse{Error: what + ": not implemented — see IMPLEMENTATION.md §9"})
+	respond(w, http.StatusNotImplemented, errorResponse{Error: what + ": not implemented  see IMPLEMENTATION.md §9"})
 }

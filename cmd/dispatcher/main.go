@@ -40,7 +40,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	l.Info("dispatcher scaffold running — implement the delivery loop (§8)",
+	l.Info("dispatcher scaffold running  implement the delivery loop (§8)",
 		"backoff_steps", len(usecase.BackoffSchedule))
 
 	ticker := time.NewTicker(5 * time.Second)

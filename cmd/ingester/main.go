@@ -1,6 +1,6 @@
 // The ingester scaffold: wire the adapter's Blocks stream through
 // usecase.Ingest per IMPLEMENTATION.md §4 (one DB transaction per block:
-// transfers + cursor — FR-ING-9).
+// transfers + cursor  FR-ING-9).
 package main
 
 import (
@@ -46,7 +46,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	l.Info("ingester scaffold running — implement the block loop (§4)",
+	l.Info("ingester scaffold running  implement the block loop (§4)",
 		"adapter_finality_depth", adapter.FinalityDepth(),
 		"configured_providers", len(cfg.Stellar.HorizonURLs))
 	_ = ing // wire: for block := range adapter.Blocks(ctx, cursor) { ... }

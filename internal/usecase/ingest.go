@@ -18,7 +18,7 @@ func NewIngest(routes RouteReader, txs BlockTxBeginner, log *slog.Logger) *Inges
 	return &Ingest{routes: routes, txs: txs, log: log}
 }
 
-// ResolveRoute — unchanged, still the reference/contract-test implementation.
+// ResolveRoute  unchanged, still the reference/contract-test implementation.
 func (in *Ingest) ResolveRoute(ctx context.Context, accountID string, memoType, memo *string) (*string, error) {
 	routes, err := in.routes.RoutesForAccount(ctx, accountID)
 	if err != nil {
@@ -45,11 +45,11 @@ func (in *Ingest) ResolveRoute(ctx context.Context, accountID string, memoType, 
 }
 
 // ProcessBlock implements IMPLEMENTATION.md §4 / ING-4: resolve a route and
-// insert each transfer, then advance the cursor — all in ONE DB transaction
+// insert each transfer, then advance the cursor  all in ONE DB transaction
 // (FR-ING-9). The cursor advances even when transfers is empty (most blocks
 // on most chains carry no monitored activity, but sync must still progress).
 //
-// Crash-safety: any error here — including a mid-loop crash via kill -9 —
+// Crash-safety: any error here  including a mid-loop crash via kill -9
 // leaves the transaction uncommitted, so Postgres rolls it back and the
 // cursor stays at its last committed value. The next call reprocesses the
 // same block; InsertTransfer's ON CONFLICT DO NOTHING makes every re-insert
@@ -60,7 +60,7 @@ func (in *Ingest) ProcessBlock(ctx context.Context, chainID string, blockHeight 
 		return fmt.Errorf("begin block tx (chain %s height %d): %w", chainID, blockHeight, err)
 	}
 	// If we return before Commit, this rolls back. Rollback after a
-	// successful Commit returns sql.ErrTxDone, which we discard — it's not
+	// successful Commit returns sql.ErrTxDone, which we discard  it's not
 	// an error in this position, just Go's DB/SQL package telling us the
 	// transaction is already finished.
 	defer func() { _ = btx.Rollback() }()
@@ -71,7 +71,7 @@ func (in *Ingest) ProcessBlock(ctx context.Context, chainID string, blockHeight 
 			return fmt.Errorf("resolve route for %s#%d: %w", t.TxHash, t.EventIndex, err)
 		}
 		// routeID == nil here is the expected "unrouted" outcome (FR-ING-2)
-		// — the transfer is still recorded, just lands in the
+		//  the transfer is still recorded, just lands in the
 		// reconciliation queue via a NULL deposit_route_id.
 		t.DepositRouteID = routeID
 		if t.Status == "" {

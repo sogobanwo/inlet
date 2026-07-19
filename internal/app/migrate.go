@@ -11,10 +11,15 @@ import (
 )
 
 // RunMigrations applies migrations/*.up.sql in lexical order, tracking
-// applied versions in schema_migrations. (Starter uses the golang-migrate
-// library; the schema here is hand-written SQL, so a minimal ordered runner
-// keeps the dependency surface at zero — the migrate CLI targets remain in
-// the Makefile for parity.)
+// applied versions in schema_migrations.
+//
+// Currently unused by any service — docker-compose.yml's dedicated
+// migrate container (running with admin privileges) handles this instead,
+// and app services connect with least-privilege roles that intentionally
+// lack CREATE on the schema. Kept as an alternative bootstrap path for
+// non-Compose deployments; do not wire this back into app.Run without
+// also granting the calling role schema-level CREATE, which would
+// undermine the least-privilege design (see migrations/000002).
 func RunMigrations(dsn, dir string, l *slog.Logger) error {
 	db, err := sql.Open("postgres", dsn)
 	if err != nil {

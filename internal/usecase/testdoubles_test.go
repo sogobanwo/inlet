@@ -100,3 +100,60 @@ func (f *fakeBlockTxBeginner) BeginBlockTx(ctx context.Context) (BlockTx, error)
 	}
 	return f.tx, nil
 }
+
+// --- ConfirmationPoller doubles ---
+
+type fakeChainTipReader struct {
+	tipFunc func(ctx context.Context, chainID string) (int64, error)
+}
+
+func (f *fakeChainTipReader) TipHeight(ctx context.Context, chainID string) (int64, error) {
+	if f.tipFunc != nil {
+		return f.tipFunc(ctx, chainID)
+	}
+	return 0, nil
+}
+
+type fakeConfirmationTx struct {
+	pollFunc   func(ctx context.Context, chainID string, tip int64, confirmationsRequired int) ([]string, error)
+	commitErr  error
+	committed  bool
+	rolledBack bool
+}
+
+func (f *fakeConfirmationTx) PollChain(ctx context.Context, chainID string, tip int64, confirmationsRequired int) ([]string, error) {
+	if f.pollFunc != nil {
+		return f.pollFunc(ctx, chainID, tip, confirmationsRequired)
+	}
+	return nil, nil
+}
+
+func (f *fakeConfirmationTx) Commit() error {
+	if f.commitErr != nil {
+		return f.commitErr
+	}
+	f.committed = true
+	return nil
+}
+
+func (f *fakeConfirmationTx) Rollback() error {
+	if f.committed {
+		return sql.ErrTxDone
+	}
+	f.rolledBack = true
+	return nil
+}
+
+type fakeConfirmationTxBeginner struct {
+	tx       *fakeConfirmationTx
+	beginErr error
+	calls    int
+}
+
+func (f *fakeConfirmationTxBeginner) BeginConfirmationTx(ctx context.Context) (ConfirmationTx, error) {
+	f.calls++
+	if f.beginErr != nil {
+		return nil, f.beginErr
+	}
+	return f.tx, nil
+}

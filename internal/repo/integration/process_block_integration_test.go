@@ -51,7 +51,7 @@ func TestProcessBlock_RecordsUnroutedTransfer(t *testing.T) {
 	err = db.QueryRow(`SELECT deposit_route_id, status FROM transactions WHERE chain_id = $1 AND tx_hash = $2`,
 		fx.ChainID, transfer.TxHash).Scan(&routeID, &status)
 	if err != nil {
-		t.Fatalf("row not found — unrouted transfer was NOT recorded: %v", err)
+		t.Fatalf("row not found  unrouted transfer was NOT recorded: %v", err)
 	}
 	if routeID.Valid {
 		t.Fatalf("expected NULL deposit_route_id (unrouted), got %s", routeID.String)
@@ -80,7 +80,7 @@ func TestProcessBlock_FailingInsert_RollsBackEverything(t *testing.T) {
 	in := usecase.NewIngest(pg, pg, testLogger())
 
 	good := mkTransfer(fx, "goodtxhash0000000000000000000000000000000000000000000000000000", 0, "100000000")
-	// Second transfer references a nonexistent asset_id — the composite FK
+	// Second transfer references a nonexistent asset_id  the composite FK
 	// (asset_id, chain_id) will reject it, forcing InsertTransfer to fail
 	// partway through the block.
 	bad := mkTransfer(fx, "badtxhash00000000000000000000000000000000000000000000000000000", 0, "100000000")
@@ -91,14 +91,14 @@ func TestProcessBlock_FailingInsert_RollsBackEverything(t *testing.T) {
 		t.Fatal("expected ProcessBlock to fail on the bad transfer, got nil error")
 	}
 
-	// The GOOD transfer must NOT be visible — atomicity, not best-effort.
+	// The GOOD transfer must NOT be visible  atomicity, not best-effort.
 	var count int
 	if err := db.QueryRow(`SELECT count(*) FROM transactions WHERE chain_id = $1 AND tx_hash = $2`,
 		fx.ChainID, good.TxHash).Scan(&count); err != nil {
 		t.Fatalf("query: %v", err)
 	}
 	if count != 0 {
-		t.Fatalf("expected 0 rows for the good transfer after rollback, got %d — partial commit occurred", count)
+		t.Fatalf("expected 0 rows for the good transfer after rollback, got %d  partial commit occurred", count)
 	}
 
 	// Cursor must NOT have advanced past its seeded value (0).
@@ -117,7 +117,7 @@ func TestProcessBlock_FailingInsert_RollsBackEverything(t *testing.T) {
 // We simulate the crash at the transport level: open a transaction, insert
 // one transfer, then sever the connection WITHOUT commit or explicit
 // rollback. This is what an OS-level SIGKILL actually produces from
-// Postgres's point of view — the server detects the dropped connection and
+// Postgres's point of view  the server detects the dropped connection and
 // rolls the transaction back itself. A literal subprocess-SIGKILL variant
 // would be more end-to-end, but this exercises the exact same server-side
 // recovery path and doesn't require a second test binary.
@@ -158,9 +158,9 @@ func TestProcessBlock_CrashMidBlock_ReplayIsIdempotent(t *testing.T) {
 	}
 
 	// Kill the backend from a SEPARATE connection, with no commit and no
-	// client-side rollback — this is the actual crash. The connection dies
+	// client-side rollback  this is the actual crash. The connection dies
 	// server-side immediately; further use of tx/crashDB for it will error,
-	// which is expected — we don't touch it again.
+	// which is expected  we don't touch it again.
 	if _, err := db.Exec(`SELECT pg_terminate_backend($1)`, backendPID); err != nil {
 		t.Fatalf("pg_terminate_backend: %v", err)
 	}
@@ -205,7 +205,7 @@ func TestProcessBlock_CrashMidBlock_ReplayIsIdempotent(t *testing.T) {
 		t.Fatalf("query: %v", err)
 	}
 	if count != 2 {
-		t.Fatalf("expected exactly 2 rows (one per event_index) after replay, got %d — duplicates or gaps", count)
+		t.Fatalf("expected exactly 2 rows (one per event_index) after replay, got %d  duplicates or gaps", count)
 	}
 
 	var height int64
