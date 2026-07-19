@@ -12,8 +12,11 @@ SELECT id, 'customer-2' FROM users WHERE email = 'second@example.com';
 
 INSERT INTO assets (chain_id, symbol, contract_or_issuer, decimals)
 SELECT id, 'ETH', NULL, 18 FROM chains WHERE name = 'ethereum';
-INSERT INTO assets (chain_id, symbol, contract_or_issuer, decimals)
-SELECT id, 'XLM', NULL, 7 FROM chains WHERE name = 'stellar';
+-- XLM for 'stellar' is now seeded by migration 000006 (with decimals=7,
+-- active=true) -- removed here to avoid a duplicate-key conflict on
+-- assets_chain_id_symbol_contract_or_issuer_key. Every later T-check below
+-- that looks up "WHERE symbol = 'XLM'" is unaffected by which migration/
+-- fixture step created the row.
 
 -- T1: duplicate native asset rejected (NULLS NOT DISTINCT)
 DO $$ BEGIN

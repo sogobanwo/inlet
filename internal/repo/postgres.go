@@ -464,3 +464,21 @@ func (p *Postgres) ActiveChains(ctx context.Context) ([]ActiveChain, error) {
 	}
 	return out, nil
 }
+
+func (p *Postgres) ResolveAsset(ctx context.Context, chainID, symbol string, contractOrIssuer *string, decimals int) (string, error) {
+	cid, err := uuid.Parse(chainID)
+	if err != nil {
+		return "", fmt.Errorf("invalid chain id %q: %w", chainID, err)
+	}
+	row, err := p.queries.ResolveOrCreateAsset(ctx, sqlcgen.ResolveOrCreateAssetParams{
+		ChainID:          cid,
+		Symbol:           symbol,
+		ContractOrIssuer: toNull(contractOrIssuer),
+		Decimals:         int32(decimals),
+		Active:           false, // only takes effect on first-insert; existing rows (seeded or previously auto-provisioned) are untouched on conflict
+	})
+	if err != nil {
+		return "", err
+	}
+	return row.ID.String(), nil
+}
