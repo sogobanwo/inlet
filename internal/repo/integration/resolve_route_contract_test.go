@@ -8,8 +8,8 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-	"github.com/jes-labs/wsp/internal/repo"
-	"github.com/jes-labs/wsp/internal/usecase"
+	"github.com/jes-labs/inlet/internal/repo"
+	"github.com/jes-labs/inlet/internal/usecase"
 )
 
 func seedRoute(t *testing.T, db *sql.DB, fx fixture, memoType, memo *string, active bool) string {

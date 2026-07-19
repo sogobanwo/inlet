@@ -65,7 +65,7 @@ func TestPollConfirmations_UsesPartialIndex(t *testing.T) {
 }
 
 // seedBulkTransactions inserts n minimal transactions rows with the given
-// status, batched via a single multi-row INSERT rather than n round-trips 
+// status, batched via a single multi-row INSERT rather than n round-trips
 // meaningful at n=2000, and keeps this test fast.
 func seedBulkTransactions(t *testing.T, db *sql.DB, fx fixture, n int, status string) {
 	t.Helper()

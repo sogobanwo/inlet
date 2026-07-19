@@ -6,7 +6,7 @@ import (
 	"io"
 	"log/slog"
 
-	"github.com/jes-labs/wsp/internal/entity"
+	"github.com/jes-labs/inlet/internal/entity"
 )
 
 // memoryRoutes is an in-memory RouteReader for usecase's own unit tests.

@@ -11,9 +11,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jes-labs/wsp/internal/entity"
-	"github.com/jes-labs/wsp/internal/repo/sqlcgen"
-	"github.com/jes-labs/wsp/internal/usecase"
+	"github.com/jes-labs/inlet/internal/entity"
+	"github.com/jes-labs/inlet/internal/repo/sqlcgen"
+	"github.com/jes-labs/inlet/internal/usecase"
 )
 
 // Postgres additionally holds a base sqlcgen.Queries for non-transactional

@@ -3,7 +3,7 @@ package usecase
 import (
 	"context"
 
-	"github.com/jes-labs/wsp/internal/entity"
+	"github.com/jes-labs/inlet/internal/entity"
 )
 
 // RouteReader supplies candidate routes for an account. This is the
@@ -46,7 +46,7 @@ type BlockTxBeginner interface {
 	BeginBlockTx(ctx context.Context) (BlockTx, error)
 }
 
-// ChainTipReader supplies the confirmation poller's tip proxy 
+// ChainTipReader supplies the confirmation poller's tip proxy
 // chain_sync_status.last_processed_height, deliberately NOT a live RPC
 // call. This keeps confirmation counting coherent with what the ingester
 // has actually scanned: a transfer can never be reported more-confirmed

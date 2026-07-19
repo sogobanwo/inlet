@@ -11,8 +11,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/jes-labs/wsp/internal/repo"
-	"github.com/jes-labs/wsp/internal/usecase"
+	"github.com/jes-labs/inlet/internal/repo"
+	"github.com/jes-labs/inlet/internal/usecase"
 )
 
 // confirmFixture is a self-contained seed for confirmation-poller tests:

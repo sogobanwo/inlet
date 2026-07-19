@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 
-	"github.com/jes-labs/wsp/internal/entity"
+	"github.com/jes-labs/inlet/internal/entity"
 )
 
 type Ingest struct {
@@ -49,7 +49,7 @@ func (in *Ingest) ResolveRoute(ctx context.Context, accountID string, memoType, 
 // (FR-ING-9). The cursor advances even when transfers is empty (most blocks
 // on most chains carry no monitored activity, but sync must still progress).
 //
-// Crash-safety: any error here  including a mid-loop crash via kill -9 
+// Crash-safety: any error here  including a mid-loop crash via kill -9
 // leaves the transaction uncommitted, so Postgres rolls it back and the
 // cursor stays at its last committed value. The next call reprocesses the
 // same block; InsertTransfer's ON CONFLICT DO NOTHING makes every re-insert

@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jes-labs/wsp/internal/entity"
-	"github.com/jes-labs/wsp/internal/repo"
-	"github.com/jes-labs/wsp/internal/usecase"
+	"github.com/jes-labs/inlet/internal/entity"
+	"github.com/jes-labs/inlet/internal/repo"
+	"github.com/jes-labs/inlet/internal/usecase"
 )
 
 func s(v string) *string { return &v }

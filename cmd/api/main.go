@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/jes-labs/wsp/config"
-	"github.com/jes-labs/wsp/internal/app"
-	"github.com/jes-labs/wsp/pkg/logger"
+	"github.com/jes-labs/inlet/config"
+	"github.com/jes-labs/inlet/internal/app"
+	"github.com/jes-labs/inlet/pkg/logger"
 )
 
 func main() {

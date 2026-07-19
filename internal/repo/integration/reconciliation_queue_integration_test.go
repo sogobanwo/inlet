@@ -7,14 +7,14 @@ import (
 	"database/sql"
 	"testing"
 
-	"github.com/jes-labs/wsp/internal/entity"
-	"github.com/jes-labs/wsp/internal/repo"
-	"github.com/jes-labs/wsp/internal/usecase"
+	"github.com/jes-labs/inlet/internal/entity"
+	"github.com/jes-labs/inlet/internal/repo"
+	"github.com/jes-labs/inlet/internal/usecase"
 )
 
 // TestWrongMemoDeposit_AppearsInReconciliationQueue mirrors T14/T20: a
 // deposit whose memo matches no route must still be recorded (criterion 1)
-// AND must surface in admin_v_reconciliation_queue for ops to act on 
+// AND must surface in admin_v_reconciliation_queue for ops to act on
 // proving the whole chain from ProcessBlock through the schema's own view,
 // not just that a row with a NULL deposit_route_id exists somewhere.
 func TestWrongMemoDeposit_AppearsInReconciliationQueue(t *testing.T) {
