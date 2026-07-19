@@ -1,4 +1,4 @@
-import { WspApiError } from "./errors.js";
+import { InletApiError } from "./errors.js";
 import type {
   DepositRoute,
   ListTransfersParams,
@@ -8,8 +8,8 @@ import type {
   WebhookEndpoint,
 } from "./types.js";
 
-export interface WspClientOptions {
-  /** Raw API key (wsp_sandbox_… / wsp_live_…). Sent as a Bearer token. */
+export interface InletClientOptions {
+  /** Raw API key (inlet_sandbox_… / inlet_live_…). Sent as a Bearer token. */
   apiKey: string;
   /** Defaults to the hosted API; point at your deployment or sandbox. */
   baseUrl?: string;
@@ -22,15 +22,15 @@ interface RequestOpts {
   body?: unknown;
 }
 
-export class WspClient {
+export class InletClient {
   private readonly apiKey: string;
   private readonly baseUrl: string;
   private readonly fetchImpl: typeof fetch;
 
-  constructor(opts: WspClientOptions) {
-    if (!opts.apiKey) throw new Error("WspClient: apiKey is required");
+  constructor(opts: InletClientOptions) {
+    if (!opts.apiKey) throw new Error("InletClient: apiKey is required");
     this.apiKey = opts.apiKey;
-    this.baseUrl = (opts.baseUrl ?? "https://api.wsp.example").replace(/\/+$/, "");
+    this.baseUrl = (opts.baseUrl ?? "https://api.inlet.example").replace(/\/+$/, "");
     this.fetchImpl = opts.fetch ?? fetch;
   }
 
@@ -59,7 +59,7 @@ export class WspClient {
       } catch {
         /* non-JSON error body */
       }
-      throw new WspApiError(res.status, message, requestId, body);
+      throw new InletApiError(res.status, message, requestId, body);
     }
     if (res.status === 204) return undefined as T;
     return (await res.json()) as T;

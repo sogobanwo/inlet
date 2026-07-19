@@ -1,7 +1,7 @@
 /**
  * Webhook signature verification (IMPLEMENTATION.md §8).
  *
- * Header: X-WSP-Signature: t=<unix>, v1=<hex hmac-sha256(secret, "<t>." + body)>
+ * Header: X-Inlet-Signature: t=<unix>, v1=<hex hmac-sha256(secret, "<t>." + body)>
  *
  * MUST be fed the RAW request body bytes — a re-serialized JSON.parse round
  * trip will not byte-match what was signed. Server-side only (node:crypto).
