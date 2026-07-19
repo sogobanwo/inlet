@@ -3,7 +3,7 @@ package http
 import (
 	"net/http"
 
-	"github.com/jes-labs/wsp/internal/repo"
+	"github.com/jes-labs/inlet/internal/repo"
 )
 
 // Handlers carries the dependencies of the public API surface.

@@ -34,7 +34,7 @@ func Sign(secret string, ts int64, body []byte) string {
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-// SignatureHeader renders the X-WSP-Signature value. Receivers must verify
+// SignatureHeader renders the X-Inlet-Signature value. Receivers must verify
 // the HMAC and reject |now - t| > 300s (IMPLEMENTATION.md §8).
 func SignatureHeader(secret string, ts int64, body []byte) string {
 	return fmt.Sprintf("t=%d, v1=%s", ts, Sign(secret, ts, body))

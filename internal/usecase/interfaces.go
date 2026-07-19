@@ -3,7 +3,7 @@ package usecase
 import (
 	"context"
 
-	"github.com/jes-labs/wsp/internal/entity"
+	"github.com/jes-labs/inlet/internal/entity"
 )
 
 // RouteReader supplies candidate routes for an account. This is the

@@ -6,7 +6,7 @@ import (
 	"log/slog"
 	"testing"
 
-	"github.com/jes-labs/wsp/internal/entity"
+	"github.com/jes-labs/inlet/internal/entity"
 )
 
 func s(v string) *string { return &v }

@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/jes-labs/wsp/internal/entity"
+	"github.com/jes-labs/inlet/internal/entity"
 )
 
 func TestProcessBlock_BeginTxError(t *testing.T) {

@@ -14,9 +14,9 @@ import (
 
 	_ "github.com/lib/pq"
 
-	"github.com/jes-labs/wsp/config"
-	ctrl "github.com/jes-labs/wsp/internal/controller/http"
-	"github.com/jes-labs/wsp/internal/repo"
+	"github.com/jes-labs/inlet/config"
+	ctrl "github.com/jes-labs/inlet/internal/controller/http"
+	"github.com/jes-labs/inlet/internal/repo"
 )
 
 // Run starts the API service.

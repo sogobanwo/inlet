@@ -11,12 +11,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/jes-labs/wsp/config"
-	"github.com/jes-labs/wsp/internal/adapters/stellar"
-	"github.com/jes-labs/wsp/internal/app"
-	"github.com/jes-labs/wsp/internal/repo"
-	"github.com/jes-labs/wsp/internal/usecase"
-	"github.com/jes-labs/wsp/pkg/logger"
+	"github.com/jes-labs/inlet/config"
+	"github.com/jes-labs/inlet/internal/adapters/stellar"
+	"github.com/jes-labs/inlet/internal/app"
+	"github.com/jes-labs/inlet/internal/repo"
+	"github.com/jes-labs/inlet/internal/usecase"
+	"github.com/jes-labs/inlet/pkg/logger"
 )
 
 func main() {
