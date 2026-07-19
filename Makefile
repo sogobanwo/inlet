@@ -96,6 +96,15 @@ smoke:
 	DATABASE_URL="postgres://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@$(POSTGRES_HOST):$(POSTGRES_PORT)/$(POSTGRES_DB)?sslmode=$(POSTGRES_SSLMODE)" \
 		bash scripts/smoke.sh
 
+smoke-local:
+	docker compose --profile test up -d postgres-test
+	@until docker compose exec -T postgres-test pg_isready -U $(POSTGRES_USER) -d $(POSTGRES_DB) > /dev/null 2>&1; do sleep 1; done
+	docker run --rm \
+		-v $(CURDIR)/migrations:/db/migrations \
+		-e DATABASE_URL="postgres://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@host.docker.internal:$(or $(POSTGRES_TEST_PORT),5439)/$(POSTGRES_DB)?sslmode=disable" \
+		amacneil/dbmate:2 up
+	$(MAKE) smoke POSTGRES_HOST=localhost POSTGRES_PORT=$(or $(POSTGRES_TEST_PORT),5439)
+	docker compose --profile test down -v postgres-test
 # ── typescript sdk ───────────────────────────────────────
 sdk-build:
 	cd sdk/typescript && npm install --no-audit --no-fund && npm run build

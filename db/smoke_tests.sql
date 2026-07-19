@@ -443,10 +443,12 @@ DO $$ BEGIN RAISE NOTICE 'T18b OK: admin deactivated instead of deleted'; END $$
 UPDATE admin_users SET active = true WHERE email = 'ops@inlet.example';
 
 -- T19: one cursor row per chain
-INSERT INTO chain_sync_status (chain_id, last_processed_height, last_processed_block_hash)
-SELECT id, 5004, 'stellarledgerhash' FROM chains WHERE name = 'stellar';
-INSERT INTO chain_sync_status (chain_id, last_processed_height, last_processed_block_hash)
-SELECT id, 202, '0xblockb' FROM chains WHERE name = 'ethereum';
+UPDATE chain_sync_status
+SET last_processed_height = 5004, last_processed_block_hash = 'stellarledgerhash'
+WHERE chain_id = (SELECT id FROM chains WHERE name = 'stellar');
+UPDATE chain_sync_status
+SET last_processed_height = 202, last_processed_block_hash = '0xblockb'
+WHERE chain_id = (SELECT id FROM chains WHERE name = 'ethereum');
 DO $$ BEGIN
     INSERT INTO chain_sync_status (chain_id, last_processed_height)
     SELECT id, 1 FROM chains WHERE name = 'stellar';
