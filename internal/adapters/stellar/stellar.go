@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/jes-labs/wsp/internal/adapters"
+	"github.com/jes-labs/inlet/internal/adapters"
 	"github.com/stellar/go/clients/horizonclient"
 	"github.com/stellar/go/protocols/horizon"
 )

@@ -1,8 +1,8 @@
 export const VERSION = "0.1.0";
 
-export { WspClient } from "./client.js";
-export type { WspClientOptions } from "./client.js";
-export { WspApiError, WebhookVerificationError } from "./errors.js";
+export { InletClient } from "./client.js";
+export type { InletClientOptions } from "./client.js";
+export { InletApiError, WebhookVerificationError } from "./errors.js";
 export {
   DEFAULT_TOLERANCE_SECONDS,
   constructEvent,

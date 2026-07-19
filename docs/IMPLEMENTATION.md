@@ -217,7 +217,7 @@ Block coordinates are deliberately excluded: a post-anchor re-mine changes `bloc
 **Deliver:** worker claims due rows with `FOR UPDATE SKIP LOCKED` on the `idx_webhook_events_due` partial index (`delivery_status='pending' AND next_retry_at <= now() OR next_retry_at IS NULL`). Headers:
 
 ```
-X-WSP-Signature: t=<unix>, v1=HEX(HMAC-SHA256(signing_secret, t || "." || body))
+X-Inlet-Signature: t=<unix>, v1=HEX(HMAC-SHA256(signing_secret, t || "." || body))
 ```
 
 Receivers must verify the HMAC and reject `|now − t| > 300s`. 2xx → `delivered` + `delivered_at`. Otherwise increment `retry_count`, set `last_attempted_at`, schedule `next_retry_at` per `1m, 5m, 30m, 2h, 12h`; after the 5th failure set `failed` (terminal; visible in `admin_v_webhook_health`, alert on `oldest_pending_at`).
@@ -241,7 +241,7 @@ Base-unit `amount_raw` is returned as a **string** (uint256 exceeds JSON number 
 
 ## 10. Security Posture
 
-- **API keys:** 32 random bytes, presented once as `wsp_sandbox_…` / `wsp_live_…`; only `SHA-256(raw)` stored. Rotation = create new + deactivate old.
+- **API keys:** 32 random bytes, presented once as `inlet_sandbox_…` / `inlet_live_…`; only `SHA-256(raw)` stored. Rotation = create new + deactivate old.
 - **Least-privilege DB roles:** `svc_ingester` (INSERT/UPDATE `transactions`, UPDATE `chain_sync_status`, SELECT registries), `svc_api` (customer-scoped CRUD, no admin tables), `svc_admin` (admin tables + resolve updates), `svc_webhook` (its queue only). No service role owns tables — which is what keeps `TRUNCATE admin_audit_log` impossible, completing the append-only story.
 - **Watch-only invariant:** no key material, ever, anywhere in this system (PRD Non-Goal 1). Code review treats any private-key-shaped column or config as a severity-1 finding.
 - **Webhook egress:** HTTPS only; deny private-range destination IPs (SSRF).
@@ -252,9 +252,9 @@ Base-unit `amount_raw` is returned as a **string** (uint256 exceeds JSON number 
 - **CI gate (mirrors this project's own loop):**
 
 ```bash
-createdb wsp_ci
-psql -v ON_ERROR_STOP=1 -q -d wsp_ci -f schema_v3.sql
-psql -q -d wsp_ci -f smoke_tests.sql 2>&1 | tee out.log
+createdb inlet_ci
+psql -v ON_ERROR_STOP=1 -q -d inlet_ci -f schema_v3.sql
+psql -q -d inlet_ci -f smoke_tests.sql 2>&1 | tee out.log
 grep -E "FAILED|ERROR" out.log && exit 1
 test "$(grep -c ' OK: ' out.log)" -eq 36
 ```

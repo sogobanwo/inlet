@@ -7,9 +7,9 @@ import (
 	"database/sql"
 	"testing"
 
-	"github.com/jes-labs/wsp/internal/entity"
-	"github.com/jes-labs/wsp/internal/repo"
-	"github.com/jes-labs/wsp/internal/usecase"
+	"github.com/jes-labs/inlet/internal/entity"
+	"github.com/jes-labs/inlet/internal/repo"
+	"github.com/jes-labs/inlet/internal/usecase"
 )
 
 // TestWrongMemoDeposit_AppearsInReconciliationQueue mirrors T14/T20: a

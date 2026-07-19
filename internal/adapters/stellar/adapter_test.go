@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jes-labs/wsp/internal/adapters"
+	"github.com/jes-labs/inlet/internal/adapters"
 	"github.com/stellar/go/protocols/horizon"
 	"github.com/stretchr/testify/assert"
 )

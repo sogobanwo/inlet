@@ -6,8 +6,8 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/jes-labs/wsp/internal/entity"
-	"github.com/jes-labs/wsp/internal/usecase"
+	"github.com/jes-labs/inlet/internal/entity"
+	"github.com/jes-labs/inlet/internal/usecase"
 )
 
 // routeReader — unchanged, see above.

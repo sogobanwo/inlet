@@ -1,4 +1,4 @@
-module github.com/jes-labs/wsp
+module github.com/jes-labs/inlet
 
 go 1.24.0
 

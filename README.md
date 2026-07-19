@@ -1,4 +1,4 @@
-# WSP — Chain-Agnostic Wallet Service Provider
+# Inlet — Chain-Agnostic Wallet Service Provider
 
 Deposit detection, memo-based customer attribution, reconciliation, Merkle
 settlement proofs, and webhooks across chains. The database schema
@@ -34,7 +34,7 @@ sdk/typescript/                         zero-dependency TS SDK: API client,
 
 ## TypeScript SDK
 
-`sdk/typescript` ships the integrator-facing client (`@wsp/sdk`). Its tests
+`sdk/typescript` ships the integrator-facing client (`@inlet/sdk`). Its tests
 carry cross-implementation fixtures: the webhook signature vector was produced
 by the Go implementation and the Merkle fixture by an independent Python
 implementation of the §7 spec — if either language drifts, the suite fails.

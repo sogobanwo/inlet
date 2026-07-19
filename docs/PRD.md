@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Working name** | WSP (Wallet Service Provider) |
+| **Working name** | Inlet (Wallet Service Provider) |
 | **Status** | Draft for review |
 | **Date** | July 14, 2026 |
 | **Source of truth** | `schema_v3.sql` (v3.1) · `erd_v3.dbml` · `smoke_tests.sql` (36 checks) |
@@ -12,7 +12,7 @@
 
 ## 1. Problem Statement
 
-Businesses that accept cryptocurrency deposits — exchanges, payment processors, marketplaces, remittance apps — must each build and operate per-chain infrastructure: node connections, transaction parsing, confirmation tracking, reorg handling, and customer attribution. This work is undifferentiated, error-prone, and repeated at every company; the failure modes (missed deposits, mis-credited funds, silent losses on wrong-memo transfers) are direct financial losses and support burdens. WSP provides deposit detection, customer attribution, verifiable settlement records, and delivery of events as a hosted, chain-agnostic API, so integrators write against one interface regardless of chain.
+Businesses that accept cryptocurrency deposits — exchanges, payment processors, marketplaces, remittance apps — must each build and operate per-chain infrastructure: node connections, transaction parsing, confirmation tracking, reorg handling, and customer attribution. This work is undifferentiated, error-prone, and repeated at every company; the failure modes (missed deposits, mis-credited funds, silent losses on wrong-memo transfers) are direct financial losses and support burdens. Inlet provides deposit detection, customer attribution, verifiable settlement records, and delivery of events as a hosted, chain-agnostic API, so integrators write against one interface regardless of chain.
 
 ## 2. Goals
 

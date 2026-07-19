@@ -61,15 +61,15 @@ compose-fresh:
 test-integration-no-db:
 	go test -tags=integration ./...
 
-TEST_DATABASE_URL ?= postgres://wsp:wsp@localhost:$(or $(POSTGRES_TEST_PORT),5439)/wspdb?sslmode=disable
+TEST_DATABASE_URL ?= postgres://inlet:inlet@localhost:$(or $(POSTGRES_TEST_PORT),5439)/inletdb?sslmode=disable
 
 test-integration:
 	docker compose --profile test up -d postgres-test
 	@echo "waiting for postgres-test..."
-	@until docker compose exec -T postgres-test pg_isready -U wsp -d wspdb > /dev/null 2>&1; do sleep 1; done
+	@until docker compose exec -T postgres-test pg_isready -U inlet -d inletdb > /dev/null 2>&1; do sleep 1; done
 	docker run --rm \
 		-v $(CURDIR)/migrations:/db/migrations \
-		-e DATABASE_URL="postgres://wsp:wsp@host.docker.internal:$(or $(POSTGRES_TEST_PORT),5439)/wspdb?sslmode=disable" \
+		-e DATABASE_URL="postgres://inlet:inlet@host.docker.internal:$(or $(POSTGRES_TEST_PORT),5439)/inletdb?sslmode=disable" \
 		amacneil/dbmate:2 up
 	DATABASE_URL="$(TEST_DATABASE_URL)" \
 		go test -tags=integration ./internal/repo/... -v -race -count=1 -timeout 120s
