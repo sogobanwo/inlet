@@ -54,9 +54,9 @@ jobs:
       postgres:
         image: postgres:16-alpine
         env:
-          POSTGRES_USER: wsp
-          POSTGRES_PASSWORD: wsp
-          POSTGRES_DB: wspdb
+          POSTGRES_USER: inlet
+          POSTGRES_PASSWORD: inlet
+          POSTGRES_DB: inletdb
         ports:
           - 5432:5432
         options: >-
@@ -65,7 +65,7 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     env:
-      DATABASE_URL: postgres://wsp:wsp@localhost:5432/wspdb?sslmode=disable
+      DATABASE_URL: postgres://inlet:inlet@localhost:5432/inletdb?sslmode=disable
     steps:
       - uses: actions/checkout@v4
       - name: Install Postgres client
@@ -84,9 +84,9 @@ jobs:
       postgres:
         image: postgres:16-alpine
         env:
-          POSTGRES_USER: wsp
-          POSTGRES_PASSWORD: wsp
-          POSTGRES_DB: wspdb
+          POSTGRES_USER: inlet
+          POSTGRES_PASSWORD: inlet
+          POSTGRES_DB: inletdb
         ports:
           - 5432:5432
         options: >-
@@ -95,7 +95,7 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     env:
-      DATABASE_URL: postgres://wsp:wsp@localhost:5432/wspdb?sslmode=disable
+      DATABASE_URL: postgres://inlet:inlet@localhost:5432/inletdb?sslmode=disable
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5

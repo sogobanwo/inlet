@@ -365,12 +365,12 @@ WHERE memo = '1001';
 DO $$ BEGIN RAISE NOTICE 'T15b OK: route deactivated instead of deleted'; END $$;
 
 -- ======================================================= admin fixtures
-INSERT INTO admin_users (email, display_name, role) VALUES ('ops@wsp.example', 'Ops One', 'ops');
+INSERT INTO admin_users (email, display_name, role) VALUES ('ops@inlet.example', 'Ops One', 'ops');
 
 INSERT INTO admin_audit_log (admin_user_id, action, entity_type, entity_id, detail, ip_address)
 SELECT a.id, 'user.kyc_update', 'users', u.id, '{"from": "pending", "to": "verified"}', '10.0.0.5'
 FROM admin_users a, users u
-WHERE a.email = 'ops@wsp.example' AND u.email = 'dev@example.com';
+WHERE a.email = 'ops@inlet.example' AND u.email = 'dev@example.com';
 
 -- T16: audit log rejects UPDATE (append-only trigger)
 DO $$ BEGIN
@@ -416,7 +416,7 @@ UPDATE reconciliation_cases rc
 SET status = 'written_off',
     resolution_note = 'sender unreachable; below refund threshold',
     resolved_at = now(),
-    resolved_by_admin_id = (SELECT id FROM admin_users WHERE email = 'ops@wsp.example')
+    resolved_by_admin_id = (SELECT id FROM admin_users WHERE email = 'ops@inlet.example')
 WHERE rc.transaction_id = (SELECT id FROM transactions WHERE tx_hash = 'memotest04');
 DO $$ BEGIN RAISE NOTICE 'T17b OK: case written off with resolver + timestamp'; END $$;
 
@@ -431,16 +431,16 @@ END $$;
 
 -- T18: admins with history cannot be hard-deleted...
 DO $$ BEGIN
-    DELETE FROM admin_users WHERE email = 'ops@wsp.example';
+    DELETE FROM admin_users WHERE email = 'ops@inlet.example';
     RAISE EXCEPTION 'T18 FAILED: admin with audit/case history deleted';
 EXCEPTION WHEN foreign_key_violation THEN
     RAISE NOTICE 'T18 OK: RESTRICT blocks deleting an admin with history';
 END $$;
 
 -- T18b: ...deactivation is the off-boarding path
-UPDATE admin_users SET active = false WHERE email = 'ops@wsp.example';
+UPDATE admin_users SET active = false WHERE email = 'ops@inlet.example';
 DO $$ BEGIN RAISE NOTICE 'T18b OK: admin deactivated instead of deleted'; END $$;
-UPDATE admin_users SET active = true WHERE email = 'ops@wsp.example';
+UPDATE admin_users SET active = true WHERE email = 'ops@inlet.example';
 
 -- T19: one cursor row per chain
 INSERT INTO chain_sync_status (chain_id, last_processed_height, last_processed_block_hash)
