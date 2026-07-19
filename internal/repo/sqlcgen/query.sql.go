@@ -331,6 +331,47 @@ func (q *Queries) PollConfirmations(ctx context.Context, arg PollConfirmationsPa
 	return items, nil
 }
 
+const resolveOrCreateAsset = `-- name: ResolveOrCreateAsset :one
+INSERT INTO assets (chain_id, symbol, contract_or_issuer, decimals, active)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (chain_id, symbol, contract_or_issuer) DO UPDATE
+SET decimals = assets.decimals
+RETURNING id, decimals, active
+`
+
+type ResolveOrCreateAssetParams struct {
+	ChainID          uuid.UUID
+	Symbol           string
+	ContractOrIssuer sql.NullString
+	Decimals         int32
+	Active           bool
+}
+
+type ResolveOrCreateAssetRow struct {
+	ID       uuid.UUID
+	Decimals int32
+	Active   bool
+}
+
+// ING-7 unknown-asset policy: atomic resolve-or-auto-provision. The no-op
+// DO UPDATE (rather than DO NOTHING) is required to get RETURNING on the
+// conflict path too  and critically, it must NOT touch decimals/active on
+// conflict, so a race between two ingesters (or a legitimate re-seed)
+// never silently downgrades an already-verified (active=true) asset back
+// toward the inserted values.
+func (q *Queries) ResolveOrCreateAsset(ctx context.Context, arg ResolveOrCreateAssetParams) (ResolveOrCreateAssetRow, error) {
+	row := q.db.QueryRowContext(ctx, resolveOrCreateAsset,
+		arg.ChainID,
+		arg.Symbol,
+		arg.ContractOrIssuer,
+		arg.Decimals,
+		arg.Active,
+	)
+	var i ResolveOrCreateAssetRow
+	err := row.Scan(&i.ID, &i.Decimals, &i.Active)
+	return i, err
+}
+
 const resolveRoute = `-- name: ResolveRoute :one
 
 SELECT id

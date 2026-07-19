@@ -103,7 +103,7 @@ smoke-local:
 		-v $(CURDIR)/migrations:/db/migrations \
 		-e DATABASE_URL="postgres://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@host.docker.internal:$(or $(POSTGRES_TEST_PORT),5439)/$(POSTGRES_DB)?sslmode=disable" \
 		amacneil/dbmate:2 up
-	$(MAKE) smoke POSTGRES_HOST=localhost POSTGRES_PORT=$(or $(POSTGRES_TEST_PORT),5439)
+	$(MAKE) smoke POSTGRES_HOST=localhost POSTGRES_PORT=$(or $(POSTGRES_TEST_PORT),5439) || (docker compose --profile test down -v postgres-test && exit 1)
 	docker compose --profile test down -v postgres-test
 # ── typescript sdk ───────────────────────────────────────
 sdk-build:

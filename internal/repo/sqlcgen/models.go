@@ -73,6 +73,18 @@ type AdminVReconciliationQueue struct {
 	AssignedAdminID uuid.NullUUID
 }
 
+type AdminVUnverifiedAsset struct {
+	AssetID          uuid.UUID
+	Chain            string
+	Symbol           string
+	ContractOrIssuer sql.NullString
+	Decimals         int32
+	CreatedAt        time.Time
+	Age              int32
+	TransferCount    int64
+	VolumeRaw        int64
+}
+
 type AdminVWebhookHealth struct {
 	EndpointID      uuid.UUID
 	OwnerEmail      string
@@ -100,6 +112,7 @@ type Asset struct {
 	ContractOrIssuer sql.NullString
 	Decimals         int32
 	Active           bool
+	CreatedAt        time.Time
 }
 
 type Chain struct {

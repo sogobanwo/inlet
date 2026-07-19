@@ -82,3 +82,16 @@ SELECT wallet_id FROM deposit_routes WHERE id = $1;
 
 -- name: ActiveChains :many
 SELECT id, name, confirmations_required FROM chains WHERE active;
+
+-- name: ResolveOrCreateAsset :one
+-- ING-7 unknown-asset policy: atomic resolve-or-auto-provision. The no-op
+-- DO UPDATE (rather than DO NOTHING) is required to get RETURNING on the
+-- conflict path too — and critically, it must NOT touch decimals/active on
+-- conflict, so a race between two ingesters (or a legitimate re-seed)
+-- never silently downgrades an already-verified (active=true) asset back
+-- toward the inserted values.
+INSERT INTO assets (chain_id, symbol, contract_or_issuer, decimals, active)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (chain_id, symbol, contract_or_issuer) DO UPDATE
+SET decimals = assets.decimals
+RETURNING id, decimals, active;

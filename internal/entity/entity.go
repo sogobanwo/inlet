@@ -66,3 +66,17 @@ type WebhookEvent struct {
 	RetryCount     int
 	NextRetryAt    *time.Time
 }
+
+// Asset is a chain-scoped asset row (FR-AST-1). Same symbol can exist on
+// multiple chains, or multiple times on one chain with different issuers
+// (chain_id, symbol, contract_or_issuer) identifies it uniquely, with
+// NULLS NOT DISTINCT capping native assets (ContractOrIssuer nil) at one
+// per (chain_id, symbol) (T1).
+type Asset struct {
+	ID               string
+	ChainID          string
+	Symbol           string
+	ContractOrIssuer *string // nil = native asset (e.g. XLM)
+	Decimals         int
+	Active           bool // false = auto-provisioned, pending ops review (ING-7)
+}
