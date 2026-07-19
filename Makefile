@@ -4,7 +4,7 @@ export
 .PHONY: build run-api run-ingester run-dispatcher test test-all lint fmt tidy \
         compose-up compose-down compose-logs compose-fresh \
         migrate-up migrate-down migrate-version db-migrate smoke \
-        sdk-build sdk-test help test-integration
+        sdk-build sdk-test web-lint web-build help test-integration
 
 # ── build ────────────────────────────────────────────────
 build:
@@ -107,10 +107,17 @@ smoke-local:
 	docker compose --profile test down -v postgres-test
 # ── typescript sdk ───────────────────────────────────────
 sdk-build:
-	cd sdk/typescript && npm install --no-audit --no-fund && npm run build
+	pnpm install && pnpm --filter @inlet/sdk build
 
 sdk-test:
-	cd sdk/typescript && npm install --no-audit --no-fund && npm test
+	pnpm install && pnpm --filter @inlet/sdk test
+
+# ── web frontends ────────────────────────────────────────
+web-lint:
+	pnpm install && pnpm web:lint
+
+web-build:
+	pnpm install && pnpm web:build
 
 help:
 	@grep -E '^[a-zA-Z_-]+:' Makefile | cut -d: -f1 | sort -u
