@@ -13,8 +13,8 @@ LIMIT 1;
 INSERT INTO transactions (
     chain_id, monitored_account_id, deposit_route_id, asset_id,
     tx_hash, event_index, outer_tx_hash, from_address, to_address,
-    memo_type, memo, amount_raw, status, block_height, block_hash)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+    memo_type, memo, amount_raw, status, block_height, block_hash, confirmations)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
 ON CONFLICT (chain_id, tx_hash, event_index) DO NOTHING
 RETURNING id;
 
@@ -95,3 +95,9 @@ VALUES ($1, $2, $3, $4, $5)
 ON CONFLICT (chain_id, symbol, contract_or_issuer) DO UPDATE
 SET decimals = assets.decimals
 RETURNING id, decimals, active;
+
+-- name: ChainByName :one
+SELECT id, confirmations_required FROM chains WHERE name = $1 AND active;
+
+-- name: ActiveMonitoredAccountID :one
+SELECT id FROM monitored_accounts WHERE chain_id = $1 AND address = $2 AND active;
