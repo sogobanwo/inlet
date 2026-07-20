@@ -1,0 +1,15 @@
+{
+  "name": "inlet-web",
+  "private": true,
+  "packageManager": "pnpm@10.28.2",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev:dashboard": "pnpm --filter @inlet/dashboard dev",
+    "dev:console": "pnpm --filter @inlet/console dev",
+    "dev:marketing": "pnpm --filter @inlet/marketing dev",
+    "build": "pnpm --filter @inlet/marketing build && pnpm --filter @inlet/dashboard build && pnpm --filter @inlet/console build",
+    "lint": "pnpm --filter @inlet/marketing lint && pnpm --filter @inlet/dashboard lint && pnpm --filter @inlet/console lint"
+  }
+}
