@@ -9,8 +9,10 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/sqlc-dev/pqtype"
 )
 
 const activeChains = `-- name: ActiveChains :many
@@ -96,6 +98,51 @@ func (q *Queries) ActiveMonitoredAccountID(ctx context.Context, arg ActiveMonito
 	return id, err
 }
 
+const adminByEmail = `-- name: AdminByEmail :one
+SELECT id, password_hash, active, role FROM admin_users WHERE email = $1
+`
+
+type AdminByEmailRow struct {
+	ID           uuid.UUID
+	PasswordHash sql.NullString
+	Active       bool
+	Role         string
+}
+
+func (q *Queries) AdminByEmail(ctx context.Context, email string) (AdminByEmailRow, error) {
+	row := q.db.QueryRowContext(ctx, adminByEmail, email)
+	var i AdminByEmailRow
+	err := row.Scan(
+		&i.ID,
+		&i.PasswordHash,
+		&i.Active,
+		&i.Role,
+	)
+	return i, err
+}
+
+const adminSessionLookup = `-- name: AdminSessionLookup :one
+SELECT au.id AS admin_user_id, au.role
+FROM admin_sessions s
+JOIN admin_users au ON au.id = s.admin_user_id
+WHERE s.token_hash = $1 AND s.expires_at > now() AND au.active
+`
+
+type AdminSessionLookupRow struct {
+	AdminUserID uuid.UUID
+	Role        string
+}
+
+// Session auth: token hash -> active, non-expired admin identity in one
+// query. Mirrors APIKeyAuth's KeyLookup shape (hash -> validity), extended
+// to also return the admin's id/role since audit rows need admin_user_id.
+func (q *Queries) AdminSessionLookup(ctx context.Context, tokenHash string) (AdminSessionLookupRow, error) {
+	row := q.db.QueryRowContext(ctx, adminSessionLookup, tokenHash)
+	var i AdminSessionLookupRow
+	err := row.Scan(&i.AdminUserID, &i.Role)
+	return i, err
+}
+
 const advanceCursor = `-- name: AdvanceCursor :execrows
 UPDATE chain_sync_status
 SET last_processed_height = $2,
@@ -146,6 +193,55 @@ func (q *Queries) ChainTipHeight(ctx context.Context, chainID uuid.UUID) (int64,
 	var last_processed_height int64
 	err := row.Scan(&last_processed_height)
 	return last_processed_height, err
+}
+
+const createAdminSession = `-- name: CreateAdminSession :one
+INSERT INTO admin_sessions (admin_user_id, token_hash, expires_at)
+VALUES ($1, $2, $3)
+RETURNING id
+`
+
+type CreateAdminSessionParams struct {
+	AdminUserID uuid.UUID
+	TokenHash   string
+	ExpiresAt   time.Time
+}
+
+func (q *Queries) CreateAdminSession(ctx context.Context, arg CreateAdminSessionParams) (uuid.UUID, error) {
+	row := q.db.QueryRowContext(ctx, createAdminSession, arg.AdminUserID, arg.TokenHash, arg.ExpiresAt)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const createMonitoredAccount = `-- name: CreateMonitoredAccount :one
+INSERT INTO monitored_accounts (chain_id, address)
+VALUES ($1, $2)
+RETURNING id
+`
+
+type CreateMonitoredAccountParams struct {
+	ChainID uuid.UUID
+	Address string
+}
+
+func (q *Queries) CreateMonitoredAccount(ctx context.Context, arg CreateMonitoredAccountParams) (uuid.UUID, error) {
+	row := q.db.QueryRowContext(ctx, createMonitoredAccount, arg.ChainID, arg.Address)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const deactivateMonitoredAccount = `-- name: DeactivateMonitoredAccount :execrows
+UPDATE monitored_accounts SET active = false WHERE id = $1
+`
+
+func (q *Queries) DeactivateMonitoredAccount(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deactivateMonitoredAccount, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const depositRouteWalletID = `-- name: DepositRouteWalletID :one
@@ -206,6 +302,37 @@ func (q *Queries) DueWebhooks(ctx context.Context, limit int32) ([]DueWebhooksRo
 		return nil, err
 	}
 	return items, nil
+}
+
+const insertAdminAuditLog = `-- name: InsertAdminAuditLog :exec
+INSERT INTO admin_audit_log (admin_user_id, action, entity_type, entity_id, detail, ip_address)
+VALUES ($1, $2, $3, $4, $5, $6)
+`
+
+type InsertAdminAuditLogParams struct {
+	AdminUserID uuid.UUID
+	Action      string
+	EntityType  sql.NullString
+	EntityID    uuid.NullUUID
+	Detail      json.RawMessage
+	IpAddress   pqtype.Inet
+}
+
+// Written inside the SAME transaction as the mutation it records
+// (AdminMutationTx), satisfying FR-AUD-2's atomicity requirement — the
+// prior AdminAudit HTTP-middleware design couldn't deliver this, since it
+// wrapped a handler whose own transaction had already committed by the
+// time the middleware ran.
+func (q *Queries) InsertAdminAuditLog(ctx context.Context, arg InsertAdminAuditLogParams) error {
+	_, err := q.db.ExecContext(ctx, insertAdminAuditLog,
+		arg.AdminUserID,
+		arg.Action,
+		arg.EntityType,
+		arg.EntityID,
+		arg.Detail,
+		arg.IpAddress,
+	)
+	return err
 }
 
 const insertTransfer = `-- name: InsertTransfer :one
@@ -429,6 +556,15 @@ func (q *Queries) ResolveRoute(ctx context.Context, arg ResolveRouteParams) (uui
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const touchAdminLastLogin = `-- name: TouchAdminLastLogin :exec
+UPDATE admin_users SET last_login_at = now() WHERE id = $1
+`
+
+func (q *Queries) TouchAdminLastLogin(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.ExecContext(ctx, touchAdminLastLogin, id)
+	return err
 }
 
 const transferChainAndAsset = `-- name: TransferChainAndAsset :one

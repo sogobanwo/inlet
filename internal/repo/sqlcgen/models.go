@@ -24,15 +24,24 @@ type AdminAuditLog struct {
 	CreatedAt   time.Time
 }
 
-type AdminUser struct {
+type AdminSession struct {
 	ID          uuid.UUID
-	Email       string
-	DisplayName sql.NullString
-	Role        string
-	Active      bool
-	LastLoginAt sql.NullTime
+	AdminUserID uuid.UUID
+	TokenHash   string
+	ExpiresAt   time.Time
 	CreatedAt   time.Time
-	UpdatedAt   time.Time
+}
+
+type AdminUser struct {
+	ID           uuid.UUID
+	Email        string
+	DisplayName  sql.NullString
+	Role         string
+	Active       bool
+	LastLoginAt  sql.NullTime
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+	PasswordHash sql.NullString
 }
 
 type AdminVChainHealth struct {
