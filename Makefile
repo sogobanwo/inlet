@@ -4,7 +4,7 @@ export
 .PHONY: build run-api run-ingester run-dispatcher test test-all lint fmt tidy \
         compose-up compose-down compose-logs compose-fresh \
         migrate-up migrate-down migrate-version db-migrate smoke \
-        sdk-build sdk-test web-lint web-build help test-integration
+        help test-integration
 
 # ── build ────────────────────────────────────────────────
 build:
@@ -105,19 +105,6 @@ smoke-local:
 		amacneil/dbmate:2 up
 	$(MAKE) smoke POSTGRES_HOST=localhost POSTGRES_PORT=$(or $(POSTGRES_TEST_PORT),5439) || (docker compose --profile test down -v postgres-test && exit 1)
 	docker compose --profile test down -v postgres-test
-# ── typescript sdk ───────────────────────────────────────
-sdk-build:
-	pnpm install && pnpm --filter @inlet/sdk build
-
-sdk-test:
-	pnpm install && pnpm --filter @inlet/sdk test
-
-# ── web frontends ────────────────────────────────────────
-web-lint:
-	pnpm install && pnpm web:lint
-
-web-build:
-	pnpm install && pnpm web:build
 
 help:
 	@grep -E '^[a-zA-Z_-]+:' Makefile | cut -d: -f1 | sort -u
