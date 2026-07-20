@@ -2,9 +2,8 @@ name: SDK CI
 
 on:
   push:
-    branches: [main]
   pull_request:
-    branches: [main]
+    branches: ["**"]
 
 jobs:
   sdk-test:
@@ -27,4 +26,4 @@ jobs:
         run: pnpm install
 
       - name: Run SDK test suite
-        run: make sdk-test
+        run: make test
