@@ -1,0 +1,68 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { InletWordmark } from "@inlet/brand";
+import { navLinks, cta } from "@/content/site";
+import { ThemeToggle } from "./theme-toggle";
+import { MobileSheet } from "./mobile-sheet";
+
+export function Navbar() {
+  const [scrolled, setScrolled] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 12);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  return (
+    <>
+      <header
+        className="sticky top-0 z-[100] transition-[background-color,border-color] duration-250 ease-out"
+        style={{
+          background: scrolled ? "var(--glass)" : "transparent",
+          backdropFilter: scrolled ? "blur(12px)" : "none",
+          borderBottom: `1px solid ${scrolled ? "var(--hair)" : "transparent"}`,
+        }}
+      >
+        <div className="mx-auto flex h-16 max-w-[1200px] items-center justify-between gap-6 px-6">
+          <Link href="/" aria-label="Inlet home" className="inline-flex items-center">
+            <InletWordmark size={32} />
+          </Link>
+          <nav className="hidden items-center gap-1 nav:flex">
+            {navLinks.map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                className="rounded-lg px-3.5 py-2 text-[0.9375rem] text-muted transition-colors hover:bg-[var(--hover)] hover:text-ink"
+              >
+                {item.label}
+              </Link>
+            ))}
+          </nav>
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              aria-label="Menu"
+              onClick={() => setMenuOpen(true)}
+              className="inline-flex h-[38px] w-[38px] cursor-pointer items-center justify-center rounded-[9px] border border-hair bg-surface text-lg text-ink nav:hidden"
+            >
+              ≡
+            </button>
+            <ThemeToggle />
+            <Link
+              href={cta.primary.href}
+              className="whitespace-nowrap rounded-[9px] bg-primary px-4 py-[9px] text-[0.9375rem] font-medium text-primary-ink transition-[filter] hover:brightness-[1.08]"
+            >
+              {cta.primary.label}
+            </Link>
+          </div>
+        </div>
+      </header>
+      <MobileSheet open={menuOpen} onClose={() => setMenuOpen(false)} />
+    </>
+  );
+}
