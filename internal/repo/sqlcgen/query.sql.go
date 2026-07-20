@@ -55,7 +55,7 @@ WHERE dr.id = $1 AND we.active
 `
 
 // webhook_endpoints.user_id references the WALLET'S OWNING USER, not the
-// wallet directly  fan-out is per-user, matching the FK the schema
+// wallet directly — fan-out is per-user, matching the FK the schema
 // actually has.
 func (q *Queries) ActiveEndpointsForDepositRoute(ctx context.Context, id uuid.UUID) ([]uuid.UUID, error) {
 	rows, err := q.db.QueryContext(ctx, activeEndpointsForDepositRoute, id)
@@ -78,6 +78,22 @@ func (q *Queries) ActiveEndpointsForDepositRoute(ctx context.Context, id uuid.UU
 		return nil, err
 	}
 	return items, nil
+}
+
+const activeMonitoredAccountID = `-- name: ActiveMonitoredAccountID :one
+SELECT id FROM monitored_accounts WHERE chain_id = $1 AND address = $2 AND active
+`
+
+type ActiveMonitoredAccountIDParams struct {
+	ChainID uuid.UUID
+	Address string
+}
+
+func (q *Queries) ActiveMonitoredAccountID(ctx context.Context, arg ActiveMonitoredAccountIDParams) (uuid.UUID, error) {
+	row := q.db.QueryRowContext(ctx, activeMonitoredAccountID, arg.ChainID, arg.Address)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const advanceCursor = `-- name: AdvanceCursor :execrows
@@ -103,12 +119,28 @@ func (q *Queries) AdvanceCursor(ctx context.Context, arg AdvanceCursorParams) (i
 	return result.RowsAffected()
 }
 
+const chainByName = `-- name: ChainByName :one
+SELECT id, confirmations_required FROM chains WHERE name = $1 AND active
+`
+
+type ChainByNameRow struct {
+	ID                    uuid.UUID
+	ConfirmationsRequired int32
+}
+
+func (q *Queries) ChainByName(ctx context.Context, name string) (ChainByNameRow, error) {
+	row := q.db.QueryRowContext(ctx, chainByName, name)
+	var i ChainByNameRow
+	err := row.Scan(&i.ID, &i.ConfirmationsRequired)
+	return i, err
+}
+
 const chainTipHeight = `-- name: ChainTipHeight :one
 SELECT last_processed_height FROM chain_sync_status WHERE chain_id = $1
 `
 
 // Tip proxy for confirmation math is the INGESTER'S OWN cursor, never a
-// live RPC call  see usecase.ChainTipReader doc for why.
+// live RPC call — see usecase.ChainTipReader doc for why.
 func (q *Queries) ChainTipHeight(ctx context.Context, chainID uuid.UUID) (int64, error) {
 	row := q.db.QueryRowContext(ctx, chainTipHeight, chainID)
 	var last_processed_height int64
@@ -180,8 +212,8 @@ const insertTransfer = `-- name: InsertTransfer :one
 INSERT INTO transactions (
     chain_id, monitored_account_id, deposit_route_id, asset_id,
     tx_hash, event_index, outer_tx_hash, from_address, to_address,
-    memo_type, memo, amount_raw, status, block_height, block_hash)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+    memo_type, memo, amount_raw, status, block_height, block_hash, confirmations)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
 ON CONFLICT (chain_id, tx_hash, event_index) DO NOTHING
 RETURNING id
 `
@@ -202,6 +234,7 @@ type InsertTransferParams struct {
 	Status             string
 	BlockHeight        sql.NullInt64
 	BlockHash          sql.NullString
+	Confirmations      int32
 }
 
 func (q *Queries) InsertTransfer(ctx context.Context, arg InsertTransferParams) (uuid.UUID, error) {
@@ -221,6 +254,7 @@ func (q *Queries) InsertTransfer(ctx context.Context, arg InsertTransferParams) 
 		arg.Status,
 		arg.BlockHeight,
 		arg.BlockHash,
+		arg.Confirmations,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)
@@ -291,7 +325,7 @@ type PollConfirmationsRow struct {
 // already flipped by a concurrent transaction no longer matches
 // status='pending' and simply won't appear here. Every returned row WAS
 // pending before this statement ran, so status='confirmed' in the result
-// IS "just confirmed"  no separate flag needed.
+// IS "just confirmed" — no separate flag needed.
 func (q *Queries) PollConfirmations(ctx context.Context, arg PollConfirmationsParams) ([]PollConfirmationsRow, error) {
 	rows, err := q.db.QueryContext(ctx, pollConfirmations, arg.Tip, arg.ConfirmationsRequired, arg.ChainID)
 	if err != nil {
@@ -355,7 +389,7 @@ type ResolveOrCreateAssetRow struct {
 
 // ING-7 unknown-asset policy: atomic resolve-or-auto-provision. The no-op
 // DO UPDATE (rather than DO NOTHING) is required to get RETURNING on the
-// conflict path too  and critically, it must NOT touch decimals/active on
+// conflict path too — and critically, it must NOT touch decimals/active on
 // conflict, so a race between two ingesters (or a legitimate re-seed)
 // never silently downgrades an already-verified (active=true) asset back
 // toward the inserted values.

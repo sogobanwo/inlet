@@ -94,9 +94,10 @@ func (b *postgresBlockTx) InsertTransfer(ctx context.Context, t entity.Transfer)
 		Status:             t.Status,
 		BlockHeight:        toNullI64(t.BlockHeight),
 		BlockHash:          toNull(t.BlockHash),
+		Confirmations:      int32(t.Confirmations),
 	})
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil // ON CONFLICT DO NOTHING  idempotent replay (FR-ING-1)
+		return false, nil // ON CONFLICT DO NOTHING idempotent replay (FR-ING-1)
 	}
 	if err != nil {
 		return false, err
@@ -481,4 +482,34 @@ func (p *Postgres) ResolveAsset(ctx context.Context, chainID, symbol string, con
 		return "", err
 	}
 	return row.ID.String(), nil
+}
+
+func (p *Postgres) ChainByName(ctx context.Context, name string) (id string, confirmationsRequired int, err error) {
+	row, err := p.queries.ChainByName(ctx, name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", 0, fmt.Errorf("no active chain named %q", name)
+	}
+	if err != nil {
+		return "", 0, err
+	}
+	return row.ID.String(), int(row.ConfirmationsRequired), nil
+}
+
+func (p *Postgres) MonitoredAccountID(ctx context.Context, chainID, address string) (*string, error) {
+	cid, err := uuid.Parse(chainID)
+	if err != nil {
+		return nil, fmt.Errorf("invalid chain id %q: %w", chainID, err)
+	}
+	id, err := p.queries.ActiveMonitoredAccountID(ctx, sqlcgen.ActiveMonitoredAccountIDParams{
+		ChainID: cid,
+		Address: address,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil // not monitored — skip silently (ING-5)
+	}
+	if err != nil {
+		return nil, err
+	}
+	s := id.String()
+	return &s, nil
 }

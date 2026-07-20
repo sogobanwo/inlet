@@ -86,3 +86,12 @@ type ConfirmationTxBeginner interface {
 type AssetResolver interface {
 	ResolveAsset(ctx context.Context, chainID, symbol string, contractOrIssuer *string, decimals int) (assetID string, err error)
 }
+
+// MonitoredAccountResolver looks up whether an address is actively
+// monitored on a chain. Queried fresh per call, never cached — a newly
+// added account (ING-8) must be picked up without an ingester restart.
+// nil, nil means the address isn't monitored: skip the transfer silently,
+// most on-chain activity isn't ours (ING-5).
+type MonitoredAccountResolver interface {
+	MonitoredAccountID(ctx context.Context, chainID, address string) (*string, error)
+}
