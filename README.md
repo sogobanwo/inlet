@@ -27,18 +27,10 @@ pkg/logger/                             slog constructor
 migrations/                             000001_baseline.{up,down}.sql (schema v3.1)
 db/smoke_tests.sql                      36 executable schema checks
 scripts/smoke.sh                        the CI gate (expects exactly 36 OK)
-sdk/typescript/                         zero-dependency TS SDK: API client,
-                                        webhook signature + Merkle proof
-                                        verification, BigInt amount helpers
 ```
 
-## TypeScript SDK
-
-`sdk/typescript` ships the integrator-facing client (`@inlet/sdk`). Its tests
-carry cross-implementation fixtures: the webhook signature vector was produced
-by the Go implementation and the Merkle fixture by an independent Python
-implementation of the §7 spec — if either language drifts, the suite fails.
-`make sdk-test` runs it.
+The TypeScript SDK (`@inlet/sdk`) and the web frontends live in separate
+repositories. These services expose the HTTP API they build against.
 
 ## Deviations from the starter, and why
 
