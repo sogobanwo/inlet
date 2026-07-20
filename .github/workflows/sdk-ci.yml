@@ -27,4 +27,4 @@ jobs:
         run: pnpm install
 
       - name: Run SDK test suite
-        run: make sdk-test
+        run: make test
