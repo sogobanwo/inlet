@@ -1,0 +1,80 @@
+/*
+ * Inlet design tokens. Light is the default theme; dark overrides via
+ * [data-theme="dark"] on the html element (set by next-themes).
+ * Interactive affordances use --primary only. Camel (--accent) is never clickable.
+ * Status colors (--ok/--warn/--err) are a separate scale from brand colors.
+ */
+:root {
+  --bg: #f4efe6;
+  --surface: #fbf9f4;
+  --surface-solid: #fbf9f4;
+  --text: #14161c;
+  --muted: #6b665c;
+  --hair: #e0d9c9;
+  --border: #d3ccbc;
+  --primary: #1d3faf;
+  --primary-ink: #f4efe6;
+  --primary-soft: rgba(29, 63, 175, 0.1);
+  --primary-line: rgba(29, 63, 175, 0.22);
+  --accent: #c79a68;
+  --accent-ink: #6f4423;
+  --accent-text: #6f4423;
+  --accent-soft: rgba(199, 154, 104, 0.14);
+  --accent-line: rgba(199, 154, 104, 0.4);
+  --wordmark: #1d3faf;
+  --hover: rgba(20, 22, 28, 0.05);
+  --glass: rgba(251, 249, 244, 0.72);
+  --glow-cobalt: rgba(29, 63, 175, 0.1);
+  --glow-camel: rgba(199, 154, 104, 0.14);
+  --ok: #2e8b6f;
+  --ok-soft: rgba(46, 139, 111, 0.12);
+  --warn: #b7791f;
+  --warn-soft: rgba(183, 121, 31, 0.14);
+  --err: #c1443c;
+  --err-soft: rgba(193, 68, 60, 0.12);
+  --neutral: #8a8474;
+  --neutral-soft: rgba(138, 132, 116, 0.14);
+  --chart: #1d3faf;
+  --chart-dim: rgba(29, 63, 175, 0.28);
+  --code-bg: #14161c;
+  --code-hair: #2a2d36;
+  --code-text: #e8e4da;
+  --code-muted: #9a958b;
+  --cta-bg: #14161c;
+}
+
+[data-theme="dark"] {
+  --bg: #14161c;
+  --surface: #1a1d25;
+  --surface-solid: #1a1d25;
+  --text: #f4efe6;
+  --muted: #9a958b;
+  --hair: #2a2d36;
+  --border: #3a3e49;
+  --primary: #3f6fd1;
+  --primary-ink: #f4efe6;
+  --primary-soft: rgba(63, 111, 209, 0.16);
+  --primary-line: rgba(63, 111, 209, 0.32);
+  --accent: #c79a68;
+  --accent-ink: #6f4423;
+  --accent-text: #d9b48a;
+  --accent-soft: rgba(199, 154, 104, 0.12);
+  --accent-line: rgba(199, 154, 104, 0.32);
+  --wordmark: #f4efe6;
+  --hover: rgba(244, 239, 230, 0.06);
+  --glass: rgba(26, 29, 37, 0.66);
+  --glow-cobalt: rgba(63, 111, 209, 0.14);
+  --glow-camel: rgba(199, 154, 104, 0.1);
+  --ok: #4bb596;
+  --ok-soft: rgba(75, 181, 150, 0.14);
+  --warn: #d6a13f;
+  --warn-soft: rgba(214, 161, 63, 0.14);
+  --err: #e0685f;
+  --err-soft: rgba(224, 104, 95, 0.14);
+  --neutral: #9a958b;
+  --neutral-soft: rgba(154, 149, 139, 0.14);
+  --chart: #3f6fd1;
+  --chart-dim: rgba(63, 111, 209, 0.3);
+  --code-bg: #0f1116;
+  --cta-bg: #1a1d25;
+}
