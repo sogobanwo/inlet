@@ -1,7 +1,0 @@
-packages:
-  - sdk/typescript
-  - web/*
-
-ignoredBuiltDependencies:
-  - sharp
-  - unrs-resolver
