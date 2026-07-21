@@ -8,12 +8,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jes-labs/inlet/internal/entity"
 	"github.com/jes-labs/inlet/internal/repo/sqlcgen"
 	"github.com/jes-labs/inlet/internal/usecase"
+	"github.com/lib/pq"
+	"github.com/sqlc-dev/pqtype"
 )
 
 // Postgres additionally holds a base sqlcgen.Queries for non-transactional
@@ -512,4 +515,132 @@ func (p *Postgres) MonitoredAccountID(ctx context.Context, chainID, address stri
 	}
 	s := id.String()
 	return &s, nil
+}
+
+func (p *Postgres) AdminCredentials(ctx context.Context, email string) (id string, passwordHash *string, active, found bool, err error) {
+	row, err := p.queries.AdminByEmail(ctx, email)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil, false, false, nil
+	}
+	if err != nil {
+		return "", nil, false, false, err
+	}
+	return row.ID.String(), fromNull(row.PasswordHash), row.Active, true, nil
+}
+
+func (p *Postgres) CreateAdminSession(ctx context.Context, adminUserID, tokenHash string, expiresAt time.Time) error {
+	id, err := uuid.Parse(adminUserID)
+	if err != nil {
+		return fmt.Errorf("invalid admin id %q: %w", adminUserID, err)
+	}
+	_, err = p.queries.CreateAdminSession(ctx, sqlcgen.CreateAdminSessionParams{
+		AdminUserID: id, TokenHash: tokenHash, ExpiresAt: expiresAt,
+	})
+	return err
+}
+
+func (p *Postgres) TouchAdminLastLogin(ctx context.Context, adminUserID string) error {
+	id, err := uuid.Parse(adminUserID)
+	if err != nil {
+		return fmt.Errorf("invalid admin id %q: %w", adminUserID, err)
+	}
+	return p.queries.TouchAdminLastLogin(ctx, id)
+}
+
+func (p *Postgres) ValidateAdminSession(ctx context.Context, tokenHash string) (*usecase.AdminIdentity, error) {
+	row, err := p.queries.AdminSessionLookup(ctx, tokenHash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &usecase.AdminIdentity{AdminUserID: row.AdminUserID.String(), Role: row.Role}, nil
+}
+
+func (p *Postgres) BeginAdminMutationTx(ctx context.Context) (usecase.AdminMutationTx, error) {
+	tx, err := p.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	return &postgresAdminMutationTx{tx: tx, q: p.queries.WithTx(tx)}, nil
+}
+
+type postgresAdminMutationTx struct {
+	tx *sql.Tx
+	q  *sqlcgen.Queries
+}
+
+func (b *postgresAdminMutationTx) CreateMonitoredAccount(ctx context.Context, meta usecase.AdminMutationMeta, chainID, address string) (string, error) {
+	cid, err := uuid.Parse(chainID)
+	if err != nil {
+		return "", fmt.Errorf("invalid chain id %q: %w", chainID, err)
+	}
+
+	id, err := b.q.CreateMonitoredAccount(ctx, sqlcgen.CreateMonitoredAccountParams{ChainID: cid, Address: address})
+	if err != nil {
+		if isUniqueViolation(err) {
+			return "", usecase.ErrDuplicateAddress
+		}
+		return "", err
+	}
+
+	detail, _ := json.Marshal(map[string]string{"chain_id": chainID, "address": address})
+	if err := b.writeAudit(ctx, meta, "monitored_account.create", "monitored_accounts", id.String(), detail); err != nil {
+		return "", err
+	}
+	return id.String(), nil
+}
+
+func (b *postgresAdminMutationTx) DeactivateMonitoredAccount(ctx context.Context, meta usecase.AdminMutationMeta, accountID string) error {
+	id, err := uuid.Parse(accountID)
+	if err != nil {
+		return fmt.Errorf("invalid account id %q: %w", accountID, err)
+	}
+
+	n, err := b.q.DeactivateMonitoredAccount(ctx, id)
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return usecase.ErrNotFound
+	}
+
+	detail, _ := json.Marshal(map[string]string{"account_id": accountID})
+	return b.writeAudit(ctx, meta, "monitored_account.deactivate", "monitored_accounts", accountID, detail)
+}
+
+func (b *postgresAdminMutationTx) writeAudit(ctx context.Context, meta usecase.AdminMutationMeta, action, entityType, entityID string, detail []byte) error {
+	adminID, err := uuid.Parse(meta.AdminUserID)
+	if err != nil {
+		return fmt.Errorf("invalid admin user id %q: %w", meta.AdminUserID, err)
+	}
+	eid, err := uuid.Parse(entityID)
+	if err != nil {
+		return fmt.Errorf("invalid entity id %q: %w", entityID, err)
+	}
+
+	var ip pqtype.Inet
+	if host, _, splitErr := net.SplitHostPort(meta.IPAddress); splitErr == nil {
+		if parsed := net.ParseIP(host); parsed != nil {
+			ip = pqtype.Inet{IPNet: net.IPNet{IP: parsed, Mask: net.CIDRMask(len(parsed)*8, len(parsed)*8)}, Valid: true}
+		}
+	}
+
+	return b.q.InsertAdminAuditLog(ctx, sqlcgen.InsertAdminAuditLogParams{
+		AdminUserID: adminID,
+		Action:      action,
+		EntityType:  sql.NullString{String: entityType, Valid: true},
+		EntityID:    uuid.NullUUID{UUID: eid, Valid: true},
+		Detail:      detail,
+		IpAddress:   ip,
+	})
+}
+
+func (b *postgresAdminMutationTx) Commit() error   { return b.tx.Commit() }
+func (b *postgresAdminMutationTx) Rollback() error { return b.tx.Rollback() }
+
+func isUniqueViolation(err error) bool {
+	var pqErr *pq.Error
+	return errors.As(err, &pqErr) && pqErr.Code == "23505"
 }

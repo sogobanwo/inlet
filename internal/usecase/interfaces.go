@@ -2,9 +2,55 @@ package usecase
 
 import (
 	"context"
+	"time"
 
 	"github.com/jes-labs/inlet/internal/entity"
 )
+
+// AdminIdentity is the resolved actor behind a validated admin session.
+type AdminIdentity struct {
+	AdminUserID string
+	Role        string
+}
+
+// AdminMutationMeta carries the actor/request context an audit row needs —
+// supplied by the HTTP layer from AdminSessionAuth's context, never
+// invented by usecase/repo.
+type AdminMutationMeta struct {
+	AdminUserID string
+	IPAddress   string
+}
+
+type AdminCredentialStore interface {
+	// found=false means no such email; distinct from active=false (an
+	// existing but deactivated admin) so Login can respond identically to
+	// both without leaking which case applies.
+	AdminCredentials(ctx context.Context, email string) (adminUserID string, passwordHash *string, active, found bool, err error)
+}
+
+type AdminSessionStore interface {
+	CreateAdminSession(ctx context.Context, adminUserID, tokenHash string, expiresAt time.Time) error
+	TouchAdminLastLogin(ctx context.Context, adminUserID string) error
+	// ValidateAdminSession returns (nil, nil) for missing/expired/inactive —
+	// not found is not an error.
+	ValidateAdminSession(ctx context.Context, tokenHash string) (*AdminIdentity, error)
+}
+
+// AdminMutationTx is one atomic admin write: the mutation and its
+// admin_audit_log row, committed together (FR-AUD-2). Replaces the old
+// AdminAudit HTTP middleware, which wrapped a handler AFTER that handler's
+// own transaction had already committed — structurally unable to be atomic
+// with the mutation it audited.
+type AdminMutationTx interface {
+	CreateMonitoredAccount(ctx context.Context, meta AdminMutationMeta, chainID, address string) (accountID string, err error)
+	DeactivateMonitoredAccount(ctx context.Context, meta AdminMutationMeta, accountID string) error
+	Commit() error
+	Rollback() error
+}
+
+type AdminMutationTxBeginner interface {
+	BeginAdminMutationTx(ctx context.Context) (AdminMutationTx, error)
+}
 
 // RouteReader supplies candidate routes for an account. This is the
 // reference implementation and contract-test target (Ingest.ResolveRoute).
