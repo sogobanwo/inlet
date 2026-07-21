@@ -87,10 +87,27 @@ export function Sidebar() {
         })}
       </nav>
 
-      <div className="flex items-center gap-2 border-t border-hair pt-2.5">
+      <div
+        className={cn(
+          "flex gap-2 border-t border-hair pt-2.5",
+          collapsed ? "flex-col items-center" : "items-center",
+        )}
+      >
         <ThemeToggleButton />
-        {!collapsed && (
-          <div className="flex h-[34px] flex-1 items-center gap-2 rounded-lg border border-hair px-2">
+        {collapsed ? (
+          <Link
+            href="/settings"
+            title={currentOperator.name}
+            aria-label={`${currentOperator.name}, ${currentOperator.role}`}
+            className="flex h-[34px] w-[34px] flex-none items-center justify-center rounded-full bg-accent-soft text-xs font-semibold text-accent-text transition-[filter] hover:brightness-95"
+          >
+            {currentOperator.name[0]}
+          </Link>
+        ) : (
+          <Link
+            href="/settings"
+            className="flex h-[34px] flex-1 items-center gap-2 rounded-lg border border-hair px-2 transition-colors hover:border-primary"
+          >
             <span className="flex h-6 w-6 flex-none items-center justify-center rounded-full bg-accent-soft text-xs font-semibold text-accent-text">
               {currentOperator.name[0]}
             </span>
@@ -100,7 +117,7 @@ export function Sidebar() {
               </div>
               <div className="text-[0.6875rem] capitalize text-muted">{currentOperator.role}</div>
             </div>
-          </div>
+          </Link>
         )}
       </div>
     </aside>

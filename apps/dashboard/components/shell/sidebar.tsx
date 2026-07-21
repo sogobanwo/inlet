@@ -93,24 +93,40 @@ export function Sidebar() {
             </span>
           )}
         </button>
-        <div className="flex items-center gap-2">
+        <div className={cn("flex gap-2", collapsed ? "flex-col items-center" : "items-center")}>
           <button
             type="button"
             aria-label="Toggle theme"
             onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-            className="h-[34px] flex-1 cursor-pointer rounded-lg border border-hair bg-bg text-sm text-muted transition-colors hover:text-ink"
+            className={cn(
+              "h-[34px] cursor-pointer rounded-lg border border-hair bg-bg text-sm text-muted transition-colors hover:text-ink",
+              collapsed ? "w-[34px] flex-none" : "flex-1",
+            )}
           >
             <ThemeIcon />
           </button>
-          {!collapsed && (
-            <div className="flex h-[34px] flex-[2] items-center gap-2 rounded-lg border border-hair px-2">
+          {collapsed ? (
+            <Link
+              href="/settings"
+              title="Ava Chen"
+              aria-label="Ava Chen, profile"
+              className="flex h-[34px] w-[34px] flex-none items-center justify-center rounded-full bg-primary-soft text-xs font-semibold text-primary transition-[filter] hover:brightness-95"
+            >
+              A
+            </Link>
+          ) : (
+            <Link
+              href="/settings"
+              title="Ava Chen"
+              className="flex h-[34px] flex-[2] items-center gap-2 rounded-lg border border-hair px-2 transition-colors hover:border-primary"
+            >
               <span className="flex h-6 w-6 flex-none items-center justify-center rounded-full bg-primary-soft text-xs font-semibold text-primary">
                 A
               </span>
               <span className="overflow-hidden text-ellipsis whitespace-nowrap text-[0.8125rem] text-ink">
                 Ava Chen
               </span>
-            </div>
+            </Link>
           )}
         </div>
       </div>
