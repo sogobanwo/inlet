@@ -3,7 +3,7 @@
 import { useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { InletWordmark } from "@inlet/brand";
+import { InletWordmark, InletIcon } from "@inlet/brand";
 import { useTheme } from "next-themes";
 import { useEnv } from "@/components/providers/env-provider";
 import { navItems } from "./nav-items";
@@ -23,7 +23,7 @@ export function Sidebar() {
       <div className="flex h-14 items-center justify-between px-1.5 pb-1">
         <Link href="/overview" aria-label="Inlet overview" className="inline-flex items-center overflow-hidden">
           {collapsed ? (
-            <span className="font-logo text-[26px] font-medium text-[var(--wordmark)]">i</span>
+            <InletIcon glyph="var(--wordmark)" width={20} height={24} />
           ) : (
             <InletWordmark size={28} />
           )}
