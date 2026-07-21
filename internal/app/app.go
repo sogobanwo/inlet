@@ -17,6 +17,7 @@ import (
 	"github.com/jes-labs/inlet/config"
 	ctrl "github.com/jes-labs/inlet/internal/controller/http"
 	"github.com/jes-labs/inlet/internal/repo"
+	"github.com/jes-labs/inlet/internal/usecase"
 )
 
 // Run starts the API service.
@@ -28,7 +29,18 @@ func Run(cfg *config.Config, l *slog.Logger) error {
 	defer func() { _ = db.Close() }()
 	store := repo.NewPostgres(db)
 	handlers := &ctrl.Handlers{Store: store}
-	router := ctrl.NewRouter(l, handlers, cfg.RateLimit.PerMinute)
+
+	adminSvc := usecase.NewAdminService(store, store, l) // store satisfies both AdminCredentialStore and AdminSessionStore
+	adminHandlers := &ctrl.AdminHandlers{Auth: adminSvc, Tx: store}
+	validateSession := func(ctx context.Context, token string) (*ctrl.AdminIdentity, error) {
+		id, err := adminSvc.ValidateSession(ctx, token)
+		if err != nil || id == nil {
+			return nil, err
+		}
+		return &ctrl.AdminIdentity{AdminUserID: id.AdminUserID, Role: id.Role}, nil
+	}
+
+	router := ctrl.NewRouter(l, handlers, adminHandlers, validateSession, cfg.RateLimit.PerMinute)
 	srv := &http.Server{
 		Addr:              ":" + cfg.HTTP.Port,
 		Handler:           router,

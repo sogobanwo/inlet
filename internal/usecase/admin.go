@@ -1,0 +1,77 @@
+package usecase
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"log/slog"
+	"time"
+
+	"golang.org/x/crypto/bcrypt"
+)
+
+var (
+	ErrInvalidCredentials = errors.New("invalid email or password")
+	ErrDuplicateAddress   = errors.New("address already monitored on this chain")
+	ErrNotFound           = errors.New("not found")
+)
+
+const adminSessionTTL = 12 * time.Hour
+
+// AdminService handles admin login and session validation. Mirrors
+// api_keys' show-once/hash-only convention exactly: the raw session token
+// is returned to the caller once and never stored — only its SHA-256 hash
+// persists in admin_sessions.
+type AdminService struct {
+	creds    AdminCredentialStore
+	sessions AdminSessionStore
+	log      *slog.Logger
+}
+
+func NewAdminService(creds AdminCredentialStore, sessions AdminSessionStore, log *slog.Logger) *AdminService {
+	return &AdminService{creds: creds, sessions: sessions, log: log}
+}
+
+func (a *AdminService) Login(ctx context.Context, email, password string) (string, error) {
+	id, hash, active, found, err := a.creds.AdminCredentials(ctx, email)
+	if err != nil {
+		return "", err
+	}
+	if !found || !active || hash == nil {
+		return "", ErrInvalidCredentials
+	}
+	if err := bcrypt.CompareHashAndPassword([]byte(*hash), []byte(password)); err != nil {
+		return "", ErrInvalidCredentials
+	}
+
+	token, err := randomToken()
+	if err != nil {
+		return "", err
+	}
+	if err := a.sessions.CreateAdminSession(ctx, id, sha256Hex(token), time.Now().Add(adminSessionTTL)); err != nil {
+		return "", err
+	}
+	if err := a.sessions.TouchAdminLastLogin(ctx, id); err != nil {
+		a.log.Warn("touch admin last_login_at", "admin_user_id", id, "err", err) // non-fatal
+	}
+	return token, nil
+}
+
+func (a *AdminService) ValidateSession(ctx context.Context, token string) (*AdminIdentity, error) {
+	return a.sessions.ValidateAdminSession(ctx, sha256Hex(token))
+}
+
+func randomToken() (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}
+
+func sha256Hex(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:])
+}

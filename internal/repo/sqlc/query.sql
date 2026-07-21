@@ -101,3 +101,40 @@ SELECT id, confirmations_required FROM chains WHERE name = $1 AND active;
 
 -- name: ActiveMonitoredAccountID :one
 SELECT id FROM monitored_accounts WHERE chain_id = $1 AND address = $2 AND active;
+
+-- name: AdminByEmail :one
+SELECT id, password_hash, active, role FROM admin_users WHERE email = $1;
+
+-- name: CreateAdminSession :one
+INSERT INTO admin_sessions (admin_user_id, token_hash, expires_at)
+VALUES ($1, $2, $3)
+RETURNING id;
+
+-- name: TouchAdminLastLogin :exec
+UPDATE admin_users SET last_login_at = now() WHERE id = $1;
+
+-- name: AdminSessionLookup :one
+-- Session auth: token hash -> active, non-expired admin identity in one
+-- query. Mirrors APIKeyAuth's KeyLookup shape (hash -> validity), extended
+-- to also return the admin's id/role since audit rows need admin_user_id.
+SELECT au.id AS admin_user_id, au.role
+FROM admin_sessions s
+JOIN admin_users au ON au.id = s.admin_user_id
+WHERE s.token_hash = $1 AND s.expires_at > now() AND au.active;
+
+-- name: CreateMonitoredAccount :one
+INSERT INTO monitored_accounts (chain_id, address)
+VALUES ($1, $2)
+RETURNING id;
+
+-- name: DeactivateMonitoredAccount :execrows
+UPDATE monitored_accounts SET active = false WHERE id = $1;
+
+-- name: InsertAdminAuditLog :exec
+-- Written inside the SAME transaction as the mutation it records
+-- (AdminMutationTx), satisfying FR-AUD-2's atomicity requirement — the
+-- prior AdminAudit HTTP-middleware design couldn't deliver this, since it
+-- wrapped a handler whose own transaction had already committed by the
+-- time the middleware ran.
+INSERT INTO admin_audit_log (admin_user_id, action, entity_type, entity_id, detail, ip_address)
+VALUES ($1, $2, $3, $4, $5, $6);
