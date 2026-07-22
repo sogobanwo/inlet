@@ -1,0 +1,59 @@
+---
+title: Installing the SDK
+description: Install the zero-dependency TypeScript SDK, or call the REST API directly.
+---
+
+You can talk to Inlet in two ways. Use the REST API directly from any language,
+or use the TypeScript SDK, which wraps the API and adds the verification helpers
+you should not write yourself.
+
+## Install the SDK
+
+<InstallCommand package="@inlet/sdk" />
+
+The SDK has zero runtime dependencies. You can audit the whole surface, and it
+adds nothing transitive to your tree.
+
+It requires Node 18 or newer, since it uses the built-in `crypto` module for
+webhook signatures and the WebCrypto API for proof verification. It runs in both
+Node and the browser, though you should only ever use an API key server-side.
+
+## What the SDK gives you
+
+- **A typed API client.** `InletClient` covers wallets, deposit routes,
+  transfers, proofs, and webhook endpoints.
+- **Webhook verification.** `constructEvent` and `verifySignature` check the
+  HMAC signature and reject replays.
+- **Proof verification.** `verifyTransferProof` and `verifyProof` recompute a
+  Merkle proof offline.
+- **Amount helpers.** `formatBaseUnits` and `parseToBaseUnits` do base-unit math
+  with BigInt, so you never lose precision to floating point.
+
+## Using the REST API directly
+
+Every SDK call maps to one HTTP request. If you are not in a TypeScript
+environment, call the API with any HTTP client.
+
+```bash
+curl https://api.inlet.dev/v1/wallets \
+  -H "Authorization: Bearer $INLET_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"label": "user-42"}'
+```
+
+If you do this, you are responsible for verifying webhook signatures and Merkle
+proofs yourself. The [webhook signature](/docs/concepts/webhooks) and
+[settlement proof](/docs/concepts/settlement-proofs) pages document the exact
+formats so you can reimplement them in another language.
+
+## Verifying the install
+
+```ts
+import { InletClient, VERSION } from "@inlet/sdk";
+
+console.log(VERSION);
+
+const inlet = new InletClient({ apiKey: process.env.INLET_API_KEY! });
+const wallet = await inlet.wallets.create({ label: "install-check" });
+console.log(wallet.id);
+```

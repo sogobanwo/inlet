@@ -1,0 +1,116 @@
+---
+title: Quickstart
+description: Create a wallet and a deposit route, then watch a sandbox test deposit move through the pipeline.
+---
+
+This guide takes you from an API key to a verified deposit in a few minutes.
+Everything here runs in the sandbox, where deposits are free and data may be
+reset.
+
+## Before you start
+
+You need an Inlet account and a sandbox API key. Create both from the
+[dashboard](https://dashboard.inlet.dev). A sandbox key is prefixed
+`inlet_sandbox_`. Keep it out of client-side code and version control.
+
+## 1. Install the SDK
+
+<InstallCommand package="@inlet/sdk" />
+
+The SDK is optional for talking to the API, but it handles the parts you should
+not hand-roll: webhook signature checks, Merkle proof verification, and
+base-unit amount math.
+
+## 2. Create a client
+
+```ts
+import { InletClient } from "@inlet/sdk";
+
+const inlet = new InletClient({
+  apiKey: process.env.INLET_API_KEY!,
+});
+```
+
+The key is sent as a bearer token on every request. See
+[Authentication](/docs/getting-started/authentication) for details.
+
+## 3. Create a wallet
+
+A wallet groups the deposit routes and transfers for one funding context, for
+example one chain or one product line.
+
+```ts
+const wallet = await inlet.wallets.create({ label: "user-42" });
+```
+
+## 4. Create a deposit route
+
+A deposit route is how Inlet knows which incoming deposits belong to this
+wallet. Inlet assigns the memo. You never invent one.
+
+```ts
+const route = await inlet.depositRoutes.create(wallet.id);
+
+console.log(route.address); // the funding address to send to
+console.log(route.memo);    // the memo the deposit must include
+```
+
+<Callout type="warn">
+  Show the returned `address` and `memo` to your end user exactly as returned.
+  The deposit must include that memo, byte for byte, or Inlet cannot attribute
+  it. See [Deposit routes](/docs/concepts/deposit-routes).
+</Callout>
+
+## 5. Send a test deposit
+
+In the sandbox, send a deposit to the route's address with the route's memo.
+You can do this from the dashboard's onboarding flow, which drives a test
+deposit for you, or from any sandbox wallet.
+
+## 6. List the transfer
+
+Poll for the transfer, or receive it by webhook (recommended, see below).
+
+```ts
+const { items } = await inlet.transfers.list({
+  walletId: wallet.id,
+  status: "confirmed",
+});
+
+for (const t of items) {
+  // amounts are base-unit decimal strings, never floats
+  console.log(t.memo, t.amountRaw);
+}
+```
+
+## 7. Verify the settlement proof
+
+Once a transfer is confirmed, export its proof and verify it offline. The
+verifier never calls Inlet, so an auditor can confirm settlement without
+trusting your systems.
+
+```ts
+import { verifyTransferProof } from "@inlet/sdk";
+
+const transfer = items[0];
+const proof = await inlet.transfers.proof(transfer.id);
+
+const valid = await verifyTransferProof(
+  transfer,          // supplies the leaf fields
+  proof.proofPath,
+  proof.merkleRoot,
+);
+
+console.log(valid); // true
+```
+
+## Next steps
+
+<Cards>
+  <Card title="Receive webhooks" href="/docs/concepts/webhooks">
+    Get notified the moment a transfer changes state, instead of polling.
+  </Card>
+  <Card title="Understand deposit routes" href="/docs/concepts/deposit-routes">
+    Learn how memo attribution and precedence work.
+  </Card>
+</Cards>

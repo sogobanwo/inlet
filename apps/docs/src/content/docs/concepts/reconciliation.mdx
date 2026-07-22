@@ -1,0 +1,53 @@
+---
+title: Reconciliation
+description: Every transfer runs through a state machine. Clean matches settle; anything ambiguous waits for a human.
+---
+
+Reconciliation is the step that decides whether a detected transfer settles
+automatically or waits for review. It is a state machine, and its purpose is
+simple: a balance should never be corrupted by a guess.
+
+## Transfer states
+
+A transfer moves through a fixed set of states.
+
+| Status      | Meaning                                                        |
+| ----------- | ------------------------------------------------------------- |
+| `pending`   | Detected on-chain, not yet confirmed to finality.             |
+| `confirmed` | Confirmed and settled. A settlement proof is available.       |
+| `failed`    | Detected, but it could not settle. It will not be retried.    |
+| `orphaned`  | No matching route, or dropped by a chain reorganization.      |
+
+A clean deposit moves `pending` to `confirmed`. A deposit that cannot be
+attributed, or that a reorg removes, becomes `orphaned` and enters the queue.
+
+## The reconciliation queue
+
+Anything that does not resolve cleanly lands in a queue for a human, rather than
+being forced into a balance. Common reasons:
+
+- **Unknown memo.** The deposit's memo matches no active route.
+- **Amount below minimum.** The deposit is under a route's expected minimum.
+- **Duplicate hash.** The same transfer hash appeared twice inside the block
+  window.
+- **Orphaned after reorg.** The block that carried the transfer was replaced.
+- **Inactive route.** The memo matched a route that has been deactivated.
+
+An operator resolves each item explicitly: assign it to an account, mark it as
+ignored or dust, re-run detection, or escalate. Every resolution is recorded on
+an append-only audit trail, so the decision and its author are always
+recoverable.
+
+<Callout>
+  The queue and its resolution tools live in the staff console, which is a
+  separate internal surface. As an integrator you see the result: a transfer
+  either settles, or it stays unrouted until a person resolves it. It is never
+  silently attributed to the wrong account.
+</Callout>
+
+## Why this matters for your balances
+
+Because attribution is deterministic and mismatches are deferred rather than
+guessed, a confirmed transfer means exactly one thing: Inlet detected it,
+attributed it to one account, reconciled it, and committed it to a settlement
+proof. You can build on `confirmed` without a second audit.

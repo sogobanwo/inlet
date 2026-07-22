@@ -1,0 +1,101 @@
+---
+title: Webhooks
+description: Signed, replay-protected event delivery. Verify every signature with one SDK call.
+---
+
+Instead of polling, Inlet notifies your server when a transfer changes state. Each
+delivery is signed with HMAC-SHA256 and is replay-protected, and the SDK verifies
+it in one call.
+
+## Registering an endpoint
+
+Create a webhook endpoint from the API or the dashboard. The response includes a
+signing secret, returned once.
+
+```ts
+const endpoint = await inlet.webhookEndpoints.create({
+  url: "https://api.yourapp.com/webhooks/inlet",
+});
+
+endpoint.signingSecret; // shown once, store it now
+```
+
+<Callout type="warn">
+  The signing secret is returned only at creation. Inlet stores a hash of it and
+  cannot show it again. Store it immediately. If you lose it, roll the endpoint.
+</Callout>
+
+## The signature header
+
+Every delivery carries an `X-Inlet-Signature` header with a timestamp and a
+signature.
+
+```http
+X-Inlet-Signature: t=1743021600, v1=8c2f4e9a1b6d3f0a...
+```
+
+The `v1` value is the hex HMAC-SHA256 of the string `<t>.` followed by the raw
+request body, keyed with your endpoint's signing secret.
+
+```
+v1 = HMAC-SHA256(secret, "<t>." + rawBody)
+```
+
+## Verifying a delivery
+
+Feed the SDK the raw request body, the header, and your secret. `constructEvent`
+verifies the signature, rejects stale timestamps, and returns the parsed event.
+
+```ts
+import { constructEvent } from "@inlet/sdk";
+
+export function handler(req, res) {
+  try {
+    const event = constructEvent(
+      req.rawBody, // the raw bytes, not a re-serialized object
+      req.headers["x-inlet-signature"],
+      process.env.INLET_WEBHOOK_SECRET!,
+    );
+    // handle event.type, for example "transfer.confirmed"
+    res.status(200).end();
+  } catch {
+    res.status(401).end();
+  }
+}
+```
+
+<Callout type="warn">
+  You must pass the raw request body bytes. A body that has been parsed and
+  re-serialized will not byte-match what was signed, and verification will fail.
+  Configure your framework to expose the raw body for the webhook route.
+</Callout>
+
+## Replay protection
+
+`constructEvent` rejects a signature whose timestamp is outside a tolerance
+window, 300 seconds by default. This closes the replay hole where a captured
+delivery is resent later. You can widen or narrow the window:
+
+```ts
+import { verifySignature } from "@inlet/sdk";
+
+verifySignature(rawBody, header, secret, { toleranceSeconds: 600 });
+```
+
+## Delivery guarantees
+
+Delivery is at-least-once with exponential backoff on failure. Because the same
+event can arrive more than once, make your handler idempotent, for example by
+keying on the transfer id and the event type. A delivery is considered
+successful when your endpoint returns a 2xx status.
+
+## Verifying without the SDK
+
+If you are not in a TypeScript environment, reimplement the check directly:
+
+<Steps>
+  <Step>Parse `t` and `v1` from the `X-Inlet-Signature` header.</Step>
+  <Step>Compute `HMAC-SHA256(secret, t + "." + rawBody)` as lowercase hex.</Step>
+  <Step>Compare it to `v1` with a constant-time comparison.</Step>
+  <Step>Reject if `abs(now - t)` exceeds your tolerance in seconds.</Step>
+</Steps>

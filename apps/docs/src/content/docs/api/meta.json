@@ -1,0 +1,12 @@
+{
+  "title": "API reference",
+  "pages": [
+    "overview",
+    "wallets",
+    "deposit-routes",
+    "transfers",
+    "proofs",
+    "webhook-endpoints",
+    "errors"
+  ]
+}

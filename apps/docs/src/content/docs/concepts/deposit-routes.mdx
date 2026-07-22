@@ -1,0 +1,75 @@
+---
+title: Deposit routes
+description: One funding address, attributed per memo. How Inlet maps an incoming deposit to the right customer account.
+---
+
+A deposit route is the rule that tells Inlet which customer a deposit belongs
+to. You keep one funding address per chain, and each deposit carries a memo.
+Inlet matches the memo to a route and attributes the transfer to that route's
+account.
+
+## Why memos, not addresses
+
+The default way to accept deposits on-chain is to mint one address per customer.
+It works until you are rotating thousands of keys and sweeping thousands of
+balances. Inlet uses the approach large exchanges use: one funding address, and
+a memo on each deposit that identifies the sender.
+
+This is why you never need per-user address generation. You create routes, and
+each route's memo is what your user includes with their deposit.
+
+## The platform assigns the memo
+
+You do not choose the memo. When you create a route, Inlet assigns it and
+returns it. Your job is to show that memo to your end user exactly as returned.
+
+```ts
+const route = await inlet.depositRoutes.create(wallet.id);
+
+route.address;  // the funding address
+route.memo;     // the assigned memo, for example "84210937"
+route.memoType; // for example "text"
+```
+
+<Callout type="warn">
+  Memos are byte-exact identities. Show the returned `memo` to your user
+  verbatim. If the deposit's memo differs by a single character, it will not
+  match the route, and the transfer is held for review rather than attributed to
+  the wrong account.
+</Callout>
+
+## Memo types
+
+Chains support different memo formats. Inlet handles each type the chain
+supports and returns the one assigned to the route in `memoType`. On Stellar
+these include:
+
+| Type     | Description                          |
+| -------- | ------------------------------------ |
+| `text`   | A short UTF-8 string                 |
+| `id`     | An unsigned 64-bit integer           |
+| `hash`   | A 32-byte hash                       |
+| `return` | A 32-byte hash for a return payment  |
+
+The set is open by design. Other chains bring their own equivalents, for example
+destination tags, and route resolution treats them uniformly.
+
+## When nothing matches
+
+A deposit whose memo matches no active route is never guessed at. It is held
+unrouted and enters the reconciliation queue for a human decision, with its full
+on-chain context attached. Attribution is deterministic or it is deferred. It is
+never probabilistic.
+
+This is what a staff operator sees for such a transfer: the reason it queued, the
+memo that arrived, and the routes it almost matched.
+
+## Deactivating a route
+
+Routes with history are never hard-deleted, because past transfers must stay
+provable. Deactivating a route stops new attributions to it while preserving the
+record of transfers already attributed.
+
+```ts
+await inlet.depositRoutes.deactivate(route.id);
+```

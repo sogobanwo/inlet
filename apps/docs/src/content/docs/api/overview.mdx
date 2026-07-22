@@ -1,0 +1,58 @@
+---
+title: Overview
+description: Base URL, request format, versioning, and the shape of every response.
+---
+
+The Inlet API is a REST API over HTTPS. It accepts and returns JSON, and it
+authenticates with a bearer token. Every SDK method maps to one endpoint here.
+
+## Base URL
+
+```
+https://api.inlet.dev
+```
+
+The environment, sandbox or live, is determined by your API key, not by the URL.
+See [Environments](/docs/getting-started/environments).
+
+## Requests
+
+- Send `Authorization: Bearer <your-api-key>` on every request.
+- For requests with a body, send `Content-Type: application/json`.
+- Path segments that contain an id are URL-encoded.
+
+```bash
+curl https://api.inlet.dev/v1/wallets/wal_7Qy8Xk2M4p9Lxm4Rt \
+  -H "Authorization: Bearer $INLET_API_KEY"
+```
+
+## Versioning
+
+The API is versioned in the path. The current version is `v1`. All endpoints in
+this reference are prefixed with `/v1`.
+
+## Responses
+
+A successful response returns the requested object as JSON, or `204 No Content`
+for an action with no body, such as a deactivation.
+
+Every response includes an `X-Request-Id` header. Include it when you contact
+support about a specific request.
+
+## Errors
+
+Errors return a non-2xx status and a JSON body with an `error` message. The SDK
+raises these as `InletApiError`, which carries the status, message, and request
+id. See [Errors](/docs/api/errors) for the full list.
+
+```json
+{
+  "error": "wallet not found"
+}
+```
+
+## Idempotency and retries
+
+Reads are safe to retry. For webhook handling specifically, delivery is
+at-least-once, so make your handler idempotent. See
+[Webhooks](/docs/concepts/webhooks).

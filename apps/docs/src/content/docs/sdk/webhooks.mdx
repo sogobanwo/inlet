@@ -1,0 +1,85 @@
+---
+title: Webhook helpers
+description: constructEvent, verifySignature, signatureHeader, and signPayload.
+---
+
+These helpers verify incoming webhook deliveries. They run server-side and use
+Node's built-in `crypto`. See [Webhooks](/docs/concepts/webhooks) for the
+concept.
+
+## constructEvent
+
+Verifies the signature and returns the parsed JSON event. Throws
+`WebhookVerificationError` on any failure.
+
+```ts
+import { constructEvent } from "@inlet/sdk";
+
+const event = constructEvent(
+  rawBody, // string or Uint8Array of the raw request body
+  req.headers["x-inlet-signature"],
+  process.env.INLET_WEBHOOK_SECRET!,
+);
+```
+
+**Signature**
+
+```ts
+constructEvent<T = unknown>(
+  payload: string | Uint8Array,
+  header: string,
+  secret: string,
+  opts?: VerifyOptions,
+): T
+```
+
+## verifySignature
+
+Verifies without parsing. Returns the timestamp on success, throws on failure.
+Use this when you want to parse the body yourself.
+
+```ts
+import { verifySignature } from "@inlet/sdk";
+
+const { timestamp } = verifySignature(rawBody, header, secret, {
+  toleranceSeconds: 300,
+});
+```
+
+**VerifyOptions**
+
+<TypeTable
+  type={{
+    toleranceSeconds: { type: "number", description: "Reject timestamps older than this. Default 300.", required: false },
+    now: { type: "number", description: "Unix seconds to treat as now. For tests.", required: false },
+  }}
+/>
+
+`DEFAULT_TOLERANCE_SECONDS` is exported and equals `300`.
+
+## signatureHeader and signPayload
+
+These produce a signature. You do not need them to receive webhooks. They are
+useful for testing your handler, or for signing in a compatible service.
+
+```ts
+import { signatureHeader, signPayload } from "@inlet/sdk";
+
+const header = signatureHeader(secret, timestamp, body);
+// "t=1743021600, v1=8c2f4e9a..."
+
+const v1 = signPayload(secret, timestamp, body);
+// the hex HMAC-SHA256 alone
+```
+
+## Raw body is required
+
+The helpers must receive the exact bytes that were signed. A body that has been
+parsed to an object and re-serialized will not match, and verification will fail.
+Configure your framework to expose the raw body on the webhook route.
+
+<Callout type="warn">
+  In Express, use `express.raw({ type: "application/json" })` on the webhook
+  route and read `req.body` as the raw buffer. In Next.js route handlers, read
+  the request with `await req.text()` before parsing.
+</Callout>

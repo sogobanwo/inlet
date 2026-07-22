@@ -1,0 +1,50 @@
+---
+title: Environments
+description: Sandbox and live are separate, non-destructive scopes. Build against one, go live with the other.
+---
+
+Inlet has two environments: sandbox and live. They are fully separate. Wallets,
+routes, transfers, keys, and webhook endpoints created in one are not visible in
+the other. Which environment a request touches is decided entirely by the API
+key prefix.
+
+## Sandbox
+
+The sandbox is for building and testing. It uses test chains and test deposits,
+which are free. Sandbox data is for testing and may be reset, so do not treat it
+as durable.
+
+Use a `inlet_sandbox_` key.
+
+## Live
+
+Live is production. It detects and settles real deposits on mainnet. Use a
+`inlet_live_` key.
+
+## Switching
+
+Switching environments is non-destructive. You are not migrating data. You are
+pointing at a different scope by using a different key. In the dashboard, the
+environment switcher re-scopes every view. In code, you change which key the
+client uses.
+
+```ts
+import { InletClient } from "@inlet/sdk";
+
+const inlet = new InletClient({
+  // sandbox in development, live in production
+  apiKey: process.env.INLET_API_KEY!,
+});
+```
+
+<Callout>
+  A good pattern is one key per environment in your secrets store, selected by
+  your deployment. Sandbox key in development and CI, live key in production.
+</Callout>
+
+## What carries over
+
+Nothing carries over automatically. Because attribution is memo-based and the
+API surface is identical across environments, an integration that works in
+sandbox works in live without code changes. You create your production wallets
+and routes fresh when you go live.
