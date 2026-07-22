@@ -22,6 +22,30 @@ interface RequestOpts {
   body?: unknown;
 }
 
+/** snake_case -> camelCase, single segment. "created_at" -> "createdAt". */
+function toCamel(key: string): string {
+  return key.replace(/_([a-z0-9])/g, (_, c) => c.toUpperCase());
+}
+
+/**
+ * Recursively rewrites object keys from the API's snake_case wire format
+ * (matching this project's schema/webhook-payload convention, see
+ * IMPLEMENTATION.md §8) into the camelCase this SDK's types declare.
+ * Values are never touched — amount_raw stays a decimal string, not a
+ * number, since it can exceed Number safety (see amounts.ts).
+ */
+function snakeToCamelDeep(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(snakeToCamelDeep);
+  if (value !== null && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      out[toCamel(k)] = snakeToCamelDeep(v);
+    }
+    return out;
+  }
+  return value;
+}
+
 export class InletClient {
   private readonly apiKey: string;
   private readonly baseUrl: string;
@@ -30,11 +54,18 @@ export class InletClient {
   constructor(opts: InletClientOptions) {
     if (!opts.apiKey) throw new Error("InletClient: apiKey is required");
     this.apiKey = opts.apiKey;
-    this.baseUrl = (opts.baseUrl ?? "https://api.inlet.example").replace(/\/+$/, "");
+    this.baseUrl = (opts.baseUrl ?? "https://api.inlet.example").replace(
+      /\/+$/,
+      "",
+    );
     this.fetchImpl = opts.fetch ?? fetch;
   }
 
-  private async request<T>(method: string, path: string, opts: RequestOpts = {}): Promise<T> {
+  private async request<T>(
+    method: string,
+    path: string,
+    opts: RequestOpts = {},
+  ): Promise<T> {
     const url = new URL(this.baseUrl + path);
     for (const [k, v] of Object.entries(opts.query ?? {})) {
       if (v !== undefined) url.searchParams.set(k, v);
@@ -43,11 +74,12 @@ export class InletClient {
       method,
       headers: {
         Authorization: `Bearer ${this.apiKey}`,
-        ...(opts.body !== undefined ? { "Content-Type": "application/json" } : {}),
+        ...(opts.body !== undefined
+          ? { "Content-Type": "application/json" }
+          : {}),
       },
       body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
     });
-
     const requestId = res.headers.get("x-request-id") ?? undefined;
     if (!res.ok) {
       let message = `HTTP ${res.status}`;
@@ -62,7 +94,8 @@ export class InletClient {
       throw new InletApiError(res.status, message, requestId, body);
     }
     if (res.status === 204) return undefined as T;
-    return (await res.json()) as T;
+    const json = await res.json();
+    return snakeToCamelDeep(json) as T;
   }
 
   readonly wallets = {
@@ -73,12 +106,17 @@ export class InletClient {
   };
 
   readonly depositRoutes = {
-    /** Memo is PLATFORM-assigned (FR-RTE-4) — the response tells the user what to send. */
-    create: (walletId: string, body: Record<string, never> = {}): Promise<DepositRoute> =>
-      this.request("POST", `/v1/wallets/${encodeURIComponent(walletId)}/deposit-routes`, { body }),
+    create: (
+      walletId: string,
+      body: Record<string, never> = {},
+    ): Promise<DepositRoute> =>
+      this.request(
+        "POST",
+        `/v1/wallets/${encodeURIComponent(walletId)}/deposit-routes`,
+        { body },
+      ),
     get: (id: string): Promise<DepositRoute> =>
       this.request("GET", `/v1/deposit-routes/${encodeURIComponent(id)}`),
-    /** Deactivates — routes with history are never hard-deleted (FR-RTE-6). */
     deactivate: (id: string): Promise<void> =>
       this.request("DELETE", `/v1/deposit-routes/${encodeURIComponent(id)}`),
   };
@@ -86,7 +124,11 @@ export class InletClient {
   readonly transfers = {
     list: (params: ListTransfersParams = {}): Promise<{ items: Transfer[] }> =>
       this.request("GET", "/v1/transfers", {
-        query: { wallet_id: params.walletId, status: params.status, memo: params.memo },
+        query: {
+          wallet_id: params.walletId,
+          status: params.status,
+          memo: params.memo,
+        },
       }),
     get: (id: string): Promise<Transfer> =>
       this.request("GET", `/v1/transfers/${encodeURIComponent(id)}`),
@@ -95,7 +137,6 @@ export class InletClient {
   };
 
   readonly webhookEndpoints = {
-    /** signingSecret is returned ONCE — persist it immediately. */
     create: (body: { url: string }): Promise<WebhookEndpoint> =>
       this.request("POST", "/v1/webhook-endpoints", { body }),
     deactivate: (id: string): Promise<void> =>

@@ -27,7 +27,10 @@ test("client sends bearer auth and builds query params", async (t) => {
   const base = await listen(srv);
 
   const inlet = new InletClient({ apiKey: "inlet_sandbox_abc", baseUrl: base });
-  const page = await inlet.transfers.list({ walletId: "w-1", status: "confirmed" });
+  const page = await inlet.transfers.list({
+    walletId: "w-1",
+    status: "confirmed",
+  });
 
   assert.deepEqual(page, { items: [] });
   assert.equal(seenAuth, "Bearer inlet_sandbox_abc");
@@ -55,4 +58,73 @@ test("non-2xx maps to InletApiError with message and request id", async (t) => {
     assert.equal(err.requestId, "req-123");
     return true;
   });
+});
+
+test("responses are converted from snake_case wire format to the SDK's camelCase types", async (t) => {
+  // Mirrors exactly what Go's walletResponse actually serializes
+  // (internal/controller/http/wallets.go): id, label, created_at.
+  const srv = createServer((req, res) => {
+    res.setHeader("Content-Type", "application/json");
+    res.end(
+      JSON.stringify({
+        id: "wal-1",
+        label: "Payroll wallet",
+        created_at: "2026-07-20T10:00:00Z",
+      }),
+    );
+  });
+  t.after(() => srv.close());
+  const base = await listen(srv);
+  const inlet = new InletClient({ apiKey: "k", baseUrl: base });
+
+  const wallet = await inlet.wallets.get("wal-1");
+
+  // The bug this guards against: a blind `as T` cast leaves wallet.createdAt
+  // undefined at runtime even though TypeScript compiles fine, since the
+  // wire key is created_at, not createdAt.
+  assert.equal(wallet.createdAt, "2026-07-20T10:00:00Z");
+  assert.equal(wallet.id, "wal-1");
+  assert.equal(wallet.label, "Payroll wallet");
+});
+
+test("snake_case conversion is deep, including array items", async (t) => {
+  // transfers.list isn't backed by a real Go handler yet, but the
+  // conversion itself must already be correct for when it is — this
+  // simulates the eventual wire shape (amount_raw, tx_hash, etc.) to prove
+  // the fix isn't wallet-specific.
+  const srv = createServer((_req, res) => {
+    res.setHeader("Content-Type", "application/json");
+    res.end(
+      JSON.stringify({
+        items: [
+          {
+            tx_hash: "abc123",
+            amount_raw:
+              "115792089237316195423570985008687907853269984665640564039457584007913129639935",
+            event_index: 0,
+          },
+        ],
+      }),
+    );
+  });
+  t.after(() => srv.close());
+  const base = await listen(srv);
+  const inlet = new InletClient({ apiKey: "k", baseUrl: base });
+
+  const page = await inlet.transfers.list();
+
+  assert.equal(
+    (page.items[0] as unknown as { txHash: string }).txHash,
+    "abc123",
+  );
+  // amount_raw must stay a STRING through the transform — uint256 exceeds
+  // Number safety, this is the whole point of amounts.ts existing.
+  assert.equal(
+    typeof (page.items[0] as unknown as { amountRaw: unknown }).amountRaw,
+    "string",
+  );
+  assert.equal(
+    (page.items[0] as unknown as { amountRaw: string }).amountRaw,
+    "115792089237316195423570985008687907853269984665640564039457584007913129639935",
+  );
 });
