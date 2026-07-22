@@ -108,3 +108,9 @@ smoke-local:
 
 help:
 	@grep -E '^[a-zA-Z_-]+:' Makefile | cut -d: -f1 | sort -u
+
+gen-sdk-test:
+	EMAIL="tenant_a@inlet.example" ./scripts/seed-sdk-test-key.sh
+
+gen-sdk-test2:
+	EMAIL="tenant_b@inlet.example" ./scripts/seed-sdk-test-key.sh
