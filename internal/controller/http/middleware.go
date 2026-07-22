@@ -1,46 +1,65 @@
 package http
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 )
 
-type statusWriter struct {
-	http.ResponseWriter
-	status int
-}
+// LoggingMiddleware emits one structured line per request using slog.
+func LoggingMiddleware(l *slog.Logger) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		start := time.Now()
 
-func (s *statusWriter) WriteHeader(code int) {
-	s.status = code
-	s.ResponseWriter.WriteHeader(code)
-}
+		// Execute downstream handlers and middleware
+		c.Next()
 
-// Logging emits one structured line per request.
-func Logging(l *slog.Logger) func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
-			start := time.Now()
-			next.ServeHTTP(sw, r)
-			l.Info("http",
-				"method", r.Method, "path", r.URL.Path, "status", sw.status,
-				"took", time.Since(start), "request_id", r.Context().Value(requestIDKey))
-		})
+		// Access status directly from Gin's custom response writer
+		status := c.Writer.Status()
+		reqID := c.Request.Context().Value(requestIDKey)
+
+		l.Info("http",
+			"method", c.Request.Method,
+			"path", c.Request.URL.Path,
+			"status", status,
+			"took", time.Since(start),
+			"request_id", reqID,
+		)
 	}
 }
 
-// Recover converts panics into 500s instead of dropped connections.
-func Recover(l *slog.Logger) func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			defer func() {
-				if rec := recover(); rec != nil {
-					l.Error("panic recovered", "panic", rec, "path", r.URL.Path)
-					respond(w, http.StatusInternalServerError, errorResponse{Error: "internal error"})
-				}
-			}()
-			next.ServeHTTP(w, r)
-		})
+// RecoverMiddleware converts panics into 500 responses.
+func RecoverMiddleware(l *slog.Logger) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		defer func() {
+			if rec := recover(); rec != nil {
+				l.Error("panic recovered", "panic", rec, "path", c.Request.URL.Path)
+
+				// Halt remaining execution and render standardized error response
+				respond(c, http.StatusInternalServerError, errorResponse{Error: "internal error"})
+				c.Abort()
+			}
+		}()
+
+		c.Next()
+	}
+}
+
+// RequestIDMiddleware attaches or propagates a unique Request ID on every incoming request.
+func RequestIDMiddleware() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		reqID := c.GetHeader("X-Request-ID")
+		if reqID == "" {
+			reqID = uuid.NewString()
+		}
+		c.Set("request_id", reqID)
+		ctx := context.WithValue(c.Request.Context(), requestIDKey, reqID)
+		c.Request = c.Request.WithContext(ctx)
+		c.Header("X-Request-ID", reqID)
+		c.Next()
 	}
 }

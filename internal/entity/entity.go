@@ -80,3 +80,11 @@ type Asset struct {
 	Decimals         int
 	Active           bool // false = auto-provisioned, pending ops review (ING-7)
 }
+
+// Wallet is a customer's logical grouping of deposit routes (FR-ACC/FR-RTE).
+type Wallet struct {
+	ID        string
+	UserID    string
+	Label     *string
+	CreatedAt time.Time
+}

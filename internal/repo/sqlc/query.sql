@@ -138,3 +138,23 @@ UPDATE monitored_accounts SET active = false WHERE id = $1;
 -- time the middleware ran.
 INSERT INTO admin_audit_log (admin_user_id, action, entity_type, entity_id, detail, ip_address)
 VALUES ($1, $2, $3, $4, $5, $6);
+
+-- name: APIKeyLookup :one
+-- Customer auth: key hash -> owning user + environment in one query,
+-- mirroring AdminSessionLookup's shape (hash -> identity, not just bool).
+SELECT u.id AS user_id, ak.environment
+FROM api_keys ak
+JOIN users u ON u.id = ak.user_id
+WHERE ak.key_hash = $1 AND ak.active;
+
+-- name: CreateWallet :one
+INSERT INTO wallets (user_id, label)
+VALUES ($1, $2)
+RETURNING id, user_id, label, created_at;
+
+-- name: GetWalletForUser :one
+-- Cross-tenant scoping happens HERE, in the WHERE clause — not as a
+-- post-query ownership check. A wallet belonging to a different user is
+-- indistinguishable from a nonexistent one (API-1's no-existence-leak
+-- criterion: 404, never 403).
+SELECT id, user_id, label, created_at FROM wallets WHERE id = $1 AND user_id = $2;

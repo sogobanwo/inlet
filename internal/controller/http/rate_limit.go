@@ -5,11 +5,12 @@ import (
 	"net/http"
 	"sync"
 	"time"
+
+	"github.com/gin-gonic/gin"
 )
 
-// RateLimit is a fixed-window per-IP limiter (starter uses ulule/limiter;
-// this keeps the same middleware slot with zero dependencies).
-func RateLimit(perMinute int) func(http.Handler) http.Handler {
+// RateLimitMiddleware is a fixed-window per-IP limiter converted for Gin context execution.
+func RateLimitMiddleware(perMinute int) gin.HandlerFunc {
 	type window struct {
 		start time.Time
 		count int
@@ -18,27 +19,45 @@ func RateLimit(perMinute int) func(http.Handler) http.Handler {
 		mu   sync.Mutex
 		seen = map[string]*window{}
 	)
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ip, _, err := net.SplitHostPort(r.RemoteAddr)
-			if err != nil {
-				ip = r.RemoteAddr
-			}
+
+	// Periodically clean up expired entries every 5 minutes to prevent memory leaks in production
+	go func() {
+		ticker := time.NewTicker(5 * time.Minute)
+		for range ticker.C {
 			now := time.Now()
 			mu.Lock()
-			win, ok := seen[ip]
-			if !ok || now.Sub(win.start) > time.Minute {
-				win = &window{start: now}
-				seen[ip] = win
+			for ip, win := range seen {
+				if now.Sub(win.start) > time.Minute {
+					delete(seen, ip)
+				}
 			}
-			win.count++
-			over := win.count > perMinute
 			mu.Unlock()
-			if over {
-				respond(w, http.StatusTooManyRequests, errorResponse{Error: "rate limit exceeded"})
-				return
-			}
-			next.ServeHTTP(w, r)
-		})
+		}
+	}()
+
+	return func(c *gin.Context) {
+		ip, _, err := net.SplitHostPort(c.Request.RemoteAddr)
+		if err != nil {
+			ip = c.Request.RemoteAddr
+		}
+
+		now := time.Now()
+		mu.Lock()
+		win, ok := seen[ip]
+		if !ok || now.Sub(win.start) > time.Minute {
+			win = &window{start: now, count: 0}
+			seen[ip] = win
+		}
+		win.count++
+		over := win.count > perMinute
+		mu.Unlock()
+
+		if over {
+			respond(c, http.StatusTooManyRequests, errorResponse{Error: "rate limit exceeded"})
+			c.Abort() // Halts execution of remaining middleware/handlers in the chain
+			return
+		}
+
+		c.Next()
 	}
 }

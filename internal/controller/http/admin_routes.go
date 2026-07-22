@@ -2,10 +2,11 @@ package http
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 
+	"github.com/gin-gonic/gin"
 	"github.com/jes-labs/inlet/internal/usecase"
 )
 
@@ -27,22 +28,24 @@ type loginResponse struct {
 	Token string `json:"token"`
 }
 
-func (h *AdminHandlers) login(w http.ResponseWriter, r *http.Request) {
+func (h *AdminHandlers) login(c *gin.Context) {
 	var req loginRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		respond(w, http.StatusBadRequest, errorResponse{Error: "invalid request body"})
+	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
+		respond(c, http.StatusBadRequest, errorResponse{Error: "invalid request body"})
 		return
 	}
-	token, err := h.Auth.Login(r.Context(), req.Email, req.Password)
+
+	token, err := h.Auth.Login(c.Request.Context(), req.Email, req.Password)
 	if err != nil {
 		if errors.Is(err, usecase.ErrInvalidCredentials) {
-			respond(w, http.StatusUnauthorized, errorResponse{Error: "invalid email or password"})
+			respond(c, http.StatusUnauthorized, errorResponse{Error: "invalid email or password"})
 			return
 		}
-		respond(w, http.StatusInternalServerError, errorResponse{Error: "login failed"})
+		respond(c, http.StatusInternalServerError, errorResponse{Error: "login failed"})
 		return
 	}
-	respond(w, http.StatusOK, loginResponse{Token: token})
+
+	respond(c, http.StatusOK, loginResponse{Token: token})
 }
 
 type createMonitoredAccountRequest struct {
@@ -55,79 +58,85 @@ type monitoredAccountResponse struct {
 }
 
 // createMonitoredAccount: POST /admin/monitored-accounts (ING-8 / FR-ACC-1).
-func (h *AdminHandlers) createMonitoredAccount(w http.ResponseWriter, r *http.Request) {
-	identity, ok := AdminIdentityFromContext(r.Context())
+func (h *AdminHandlers) createMonitoredAccount(c *gin.Context) {
+	identity, ok := AdminIdentityFromContext(c.Request.Context())
 	if !ok {
-		respond(w, http.StatusUnauthorized, errorResponse{Error: "missing admin identity"})
+		respond(c, http.StatusUnauthorized, errorResponse{Error: "missing admin identity"})
 		return
 	}
+
 	var req createMonitoredAccountRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		respond(w, http.StatusBadRequest, errorResponse{Error: "invalid request body"})
+	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
+		respond(c, http.StatusBadRequest, errorResponse{Error: "invalid request body"})
 		return
 	}
 	if req.ChainID == "" || req.Address == "" {
-		respond(w, http.StatusBadRequest, errorResponse{Error: "chain_id and address are required"})
+		respond(c, http.StatusBadRequest, errorResponse{Error: "chain_id and address are required"})
 		return
 	}
 
-	tx, err := h.Tx.BeginAdminMutationTx(r.Context())
+	tx, err := h.Tx.BeginAdminMutationTx(c.Request.Context())
 	if err != nil {
-		respond(w, http.StatusInternalServerError, errorResponse{Error: "could not start mutation"})
+		respond(c, http.StatusInternalServerError, errorResponse{Error: "could not start mutation"})
 		return
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	meta := usecase.AdminMutationMeta{AdminUserID: identity.AdminUserID, IPAddress: r.RemoteAddr}
-	id, err := tx.CreateMonitoredAccount(r.Context(), meta, req.ChainID, req.Address)
+	meta := usecase.AdminMutationMeta{AdminUserID: identity.AdminUserID, IPAddress: c.Request.RemoteAddr}
+	id, err := tx.CreateMonitoredAccount(c.Request.Context(), meta, req.ChainID, req.Address)
 	if err != nil {
 		if errors.Is(err, usecase.ErrDuplicateAddress) {
-			respond(w, http.StatusConflict, errorResponse{Error: "address already monitored on this chain"})
+			respond(c, http.StatusConflict, errorResponse{Error: "address already monitored on this chain"})
 			return
 		}
-		respond(w, http.StatusInternalServerError, errorResponse{Error: "create failed"})
+		respond(c, http.StatusInternalServerError, errorResponse{Error: "create failed"})
 		return
 	}
+
 	if err := tx.Commit(); err != nil {
-		respond(w, http.StatusInternalServerError, errorResponse{Error: "commit failed"})
+		respond(c, http.StatusInternalServerError, errorResponse{Error: "commit failed"})
 		return
 	}
-	respond(w, http.StatusCreated, monitoredAccountResponse{ID: id})
+
+	respond(c, http.StatusCreated, monitoredAccountResponse{ID: id})
 }
 
-// deactivateMonitoredAccount: DELETE /admin/monitored-accounts/{id} — never
+// deactivateMonitoredAccount: DELETE /admin/monitored-accounts/:id — never
 // hard-delete, matching this schema's RESTRICT convention elsewhere.
-func (h *AdminHandlers) deactivateMonitoredAccount(w http.ResponseWriter, r *http.Request) {
-	identity, ok := AdminIdentityFromContext(r.Context())
+func (h *AdminHandlers) deactivateMonitoredAccount(c *gin.Context) {
+	identity, ok := AdminIdentityFromContext(c.Request.Context())
 	if !ok {
-		respond(w, http.StatusUnauthorized, errorResponse{Error: "missing admin identity"})
-		return
-	}
-	id := r.PathValue("id")
-	if id == "" {
-		respond(w, http.StatusBadRequest, errorResponse{Error: "missing id"})
+		respond(c, http.StatusUnauthorized, errorResponse{Error: "missing admin identity"})
 		return
 	}
 
-	tx, err := h.Tx.BeginAdminMutationTx(r.Context())
+	id := c.Param("id")
+	if id == "" {
+		respond(c, http.StatusBadRequest, errorResponse{Error: "missing id"})
+		return
+	}
+
+	tx, err := h.Tx.BeginAdminMutationTx(c.Request.Context())
 	if err != nil {
-		respond(w, http.StatusInternalServerError, errorResponse{Error: "could not start mutation"})
+		respond(c, http.StatusInternalServerError, errorResponse{Error: "could not start mutation"})
 		return
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	meta := usecase.AdminMutationMeta{AdminUserID: identity.AdminUserID, IPAddress: r.RemoteAddr}
-	if err := tx.DeactivateMonitoredAccount(r.Context(), meta, id); err != nil {
+	meta := usecase.AdminMutationMeta{AdminUserID: identity.AdminUserID, IPAddress: c.Request.RemoteAddr}
+	if err := tx.DeactivateMonitoredAccount(c.Request.Context(), meta, id); err != nil {
 		if errors.Is(err, usecase.ErrNotFound) {
-			respond(w, http.StatusNotFound, errorResponse{Error: "monitored account not found"})
+			respond(c, http.StatusNotFound, errorResponse{Error: "monitored account not found"})
 			return
 		}
-		respond(w, http.StatusInternalServerError, errorResponse{Error: "deactivate failed"})
+		respond(c, http.StatusInternalServerError, errorResponse{Error: "deactivate failed"})
 		return
 	}
+
 	if err := tx.Commit(); err != nil {
-		respond(w, http.StatusInternalServerError, errorResponse{Error: "commit failed"})
+		respond(c, http.StatusInternalServerError, errorResponse{Error: "commit failed"})
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+
+	c.Status(http.StatusNoContent)
 }
