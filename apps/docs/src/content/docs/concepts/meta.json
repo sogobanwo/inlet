@@ -1,0 +1,11 @@
+{
+  "title": "Core concepts",
+  "pages": [
+    "detection",
+    "deposit-routes",
+    "reconciliation",
+    "settlement-proofs",
+    "webhooks",
+    "amounts"
+  ]
+}

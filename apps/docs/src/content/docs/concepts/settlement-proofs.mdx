@@ -1,0 +1,94 @@
+---
+title: Settlement proofs
+description: Every settled transfer commits to a Merkle tree. The proof verifies offline with the open SDK.
+---
+
+Inlet's flagship guarantee is cryptographic. Every settled transfer is committed
+to a Merkle tree, and the proof that a transfer is included verifies
+independently, offline, with the open SDK. Trust is not a policy here. It is math
+your team can re-run.
+
+## What a proof answers
+
+A settlement proof answers one question: is this exact transfer included in the
+batch that was settled? It answers it with three pieces of data an auditor can
+check on a laptop, without calling Inlet.
+
+## The leaf
+
+Each settled transfer becomes a leaf: a SHA-256 digest over its identifying
+fields, in a fixed order.
+
+```
+leaf = SHA-256(
+  "<chain>|<tx_hash>|<event_index>|<from>|<to>|<amount_raw>|<asset_id>"
+)
+```
+
+Change any byte of any field and the digest no longer matches. The fields are
+exactly the ones that identify a transfer on-chain, joined with a pipe.
+
+## The path and the root
+
+Leaves are hashed pairwise up to a single root. Each internal node is the
+SHA-256 of the raw bytes of its two child digests, not their hex text. Odd nodes
+promote without duplication.
+
+The proof for one transfer is the list of sibling digests along the path from its
+leaf to the root, plus which side each sibling sits on. Fold the leaf up through
+the siblings and you either land on the published root or you do not.
+
+```
+node = SHA-256( rawBytes(left) || rawBytes(right) )
+```
+
+<Callout>
+  Block coordinates are deliberately not part of the leaf. If the chain
+  reorganizes after anchoring, a re-mined block cannot invalidate a proof that
+  was already issued.
+</Callout>
+
+## Verifying with the SDK
+
+Verification never calls the Inlet API. The verifier recomputes the math from the
+proof alone.
+
+```ts
+import { verifyTransferProof } from "@inlet/sdk";
+
+const transfer = await inlet.transfers.get(transferId);
+const proof = await inlet.transfers.proof(transferId);
+
+const valid = await verifyTransferProof(
+  transfer,          // supplies the leaf fields
+  proof.proofPath,
+  proof.merkleRoot,
+);
+
+console.log(valid); // true
+```
+
+If you already have the leaf digest, verify the path directly:
+
+```ts
+import { computeLeaf, verifyProof } from "@inlet/sdk";
+
+const leaf = await computeLeaf({
+  chain: transfer.chain,
+  txHash: transfer.txHash,
+  eventIndex: transfer.eventIndex,
+  fromAddress: transfer.fromAddress,
+  toAddress: transfer.toAddress,
+  amountRaw: transfer.amountRaw,
+  assetId: transfer.assetId,
+});
+
+const valid = await verifyProof(leaf, proof.proofPath, proof.merkleRoot);
+```
+
+## Why offline verification matters
+
+An auditor should not have to trust Inlet, Inlet's uptime, or your integration to
+confirm a settlement. Because the proof carries everything needed and the
+verifier is open source with zero dependencies, your finance team can confirm any
+settled transfer on their own.

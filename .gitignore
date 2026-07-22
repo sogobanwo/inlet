@@ -7,6 +7,9 @@ node_modules/
 .next/
 out/
 
+# fumadocs generated source
+.source/
+
 # production
 build/
 dist/

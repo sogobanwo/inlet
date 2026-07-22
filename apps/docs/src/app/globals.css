@@ -1,0 +1,57 @@
+@import "tailwindcss";
+@import "fumadocs-ui/style.css";
+@source "../../node_modules/fumadocs-ui/dist/**/*.js";
+
+/*
+ * Inlet brand tokens mapped onto the fumadocs-ui `--color-fd-*` contract.
+ * next-themes toggles the `.dark` class (fumadocs default), so light lives
+ * on :root and dark on .dark. Palette matches the marketing site and apps.
+ */
+:root {
+  --color-fd-background: #f4efe6;
+  --color-fd-foreground: #14161c;
+  --color-fd-muted: #fbf9f4;
+  --color-fd-muted-foreground: #6b665c;
+  --color-fd-popover: #fbf9f4;
+  --color-fd-popover-foreground: #14161c;
+  --color-fd-card: #fbf9f4;
+  --color-fd-card-foreground: #14161c;
+  --color-fd-border: #e0d9c9;
+  --color-fd-primary: #1d3faf;
+  --color-fd-primary-foreground: #f4efe6;
+  --color-fd-secondary: #fbf9f4;
+  --color-fd-secondary-foreground: #14161c;
+  --color-fd-accent: rgba(29, 63, 175, 0.08);
+  --color-fd-accent-foreground: #1d3faf;
+  --color-fd-ring: #1d3faf;
+}
+
+.dark {
+  --color-fd-background: #14161c;
+  --color-fd-foreground: #f4efe6;
+  --color-fd-muted: #1a1d25;
+  --color-fd-muted-foreground: #9a958b;
+  --color-fd-popover: #1a1d25;
+  --color-fd-popover-foreground: #f4efe6;
+  --color-fd-card: #1a1d25;
+  --color-fd-card-foreground: #f4efe6;
+  --color-fd-border: #2a2d36;
+  --color-fd-primary: #3f6fd1;
+  --color-fd-primary-foreground: #f4efe6;
+  --color-fd-secondary: #1a1d25;
+  --color-fd-secondary-foreground: #f4efe6;
+  --color-fd-accent: rgba(63, 111, 209, 0.16);
+  --color-fd-accent-foreground: #f4efe6;
+  --color-fd-ring: #3f6fd1;
+}
+
+/* Faces come from @inlet/brand fonts (next/font variables on <html>). */
+@theme {
+  --font-sans: var(--font-schibsted), system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-spline), ui-monospace, SFMono-Regular, monospace;
+  --color-inlet-accent: #c79a68;
+}
+
+body {
+  font-family: var(--font-sans);
+}

@@ -1,0 +1,93 @@
+---
+title: Types
+description: The exported TypeScript types that mirror the API objects.
+---
+
+The SDK exports types that mirror the API objects, so your code is typed
+end to end. Every type below is importable from `@inlet/sdk`.
+
+## Wallet
+
+<TypeTable
+  type={{
+    id: { type: "string" },
+    label: { type: "string | null" },
+    createdAt: { type: "string" },
+  }}
+/>
+
+## DepositRoute
+
+<TypeTable
+  type={{
+    id: { type: "string" },
+    monitoredAccountId: { type: "string" },
+    chainId: { type: "string" },
+    walletId: { type: "string" },
+    address: { type: "string", description: "The on-chain address to deposit to." },
+    memoType: { type: "MemoType | null" },
+    memo: { type: "string | null", description: "Show to the end user verbatim." },
+    active: { type: "boolean" },
+  }}
+/>
+
+## Transfer
+
+<TypeTable
+  type={{
+    id: { type: "string" },
+    chain: { type: "string" },
+    txHash: { type: "string" },
+    eventIndex: { type: "number" },
+    fromAddress: { type: "string" },
+    toAddress: { type: "string" },
+    memo: { type: "string | null", description: "null means unrouted." },
+    amountRaw: { type: "string", description: "Base units. Never parseFloat this." },
+    status: { type: "TransferStatus" },
+    confirmations: { type: "number" },
+    createdAt: { type: "string" },
+  }}
+/>
+
+## TransferProof
+
+<TypeTable
+  type={{
+    transferId: { type: "string" },
+    merkleRoot: { type: "string" },
+    proofPath: { type: "ProofPathEntry[]" },
+    anchorChain: { type: "string | null" },
+    anchorTxHash: { type: "string | null" },
+  }}
+/>
+
+## ProofPathEntry
+
+<TypeTable
+  type={{
+    hash: { type: "string", description: "Hex-encoded 32-byte sibling digest." },
+    position: { type: '"left" | "right"', description: "Which side the sibling sits on." },
+  }}
+/>
+
+## WebhookEndpoint
+
+<TypeTable
+  type={{
+    id: { type: "string" },
+    url: { type: "string" },
+    signingSecret: { type: "string | undefined", description: "Returned once, at creation." },
+    active: { type: "boolean" },
+  }}
+/>
+
+## Unions
+
+- **`TransferStatus`** is `"pending" | "confirmed" | "failed" | "orphaned"`.
+- **`MemoType`** is `"text" | "id" | "hash" | "return" | "dest_tag"`, and stays
+  open for other chains, so treat unknown values as valid.
+
+## Convenience re-exports
+
+`@inlet/sdk` re-exports everything you need, so every import in your app comes
+from one package. You never import from a deeper path.

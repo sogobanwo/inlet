@@ -1,0 +1,55 @@
+---
+title: Deposit detection
+description: How Inlet watches the chain and ingests each block atomically, so balances never sit in a half-written state.
+---
+
+Inlet watches each supported chain and detects incoming deposits in real time.
+The detail that matters most is how a block is ingested: in full, or not at all.
+
+## Atomic per-block ingestion
+
+Every reconciliation nightmare traces back to the same cause: a system that
+recorded part of what happened on-chain. Half a block. One transfer counted, its
+sibling dropped. A balance that is right until the moment it is not.
+
+Inlet ingests a whole block inside a single database transaction. If every
+transfer in the block is written, the transaction commits and the block cursor
+advances. If anything fails, the transaction rolls back and the cursor does not
+move, so a retry re-processes the block cleanly.
+
+```ts
+// each block is one transaction boundary
+await db.transaction(async (tx) => {
+  for (const transfer of block.transfers) {
+    await ingest(tx, transfer); // all or nothing
+  }
+  await tx.commit(block.height);
+});
+```
+
+The cursor advances as part of the same transaction. There is no window where
+the committed data and the cursor disagree.
+
+## Idempotency
+
+Block delivery is at-least-once, so the same block can arrive twice. Ingestion
+keys on the transfer hash within a block window, so a replay is a no-op rather
+than a double count. The window is bounded by finality depth, after which a
+transfer hash cannot recur.
+
+## Confirmations
+
+A detected transfer is not immediately final. Inlet tracks confirmations against
+the chain's finality requirement and reflects that in the transfer's
+`confirmations` and `status` fields. A transfer moves to `confirmed` once it has
+enough confirmations to be considered settled.
+
+See the [transfer lifecycle](/docs/concepts/reconciliation) for the full set of
+states.
+
+## What detection produces
+
+Each detected deposit becomes a transfer object with its on-chain context: the
+chain, transaction hash, event index, sender and receiver addresses, memo,
+amount in base units, block height and hash, and confirmation count. From there
+it enters attribution and reconciliation.

@@ -1,0 +1,65 @@
+---
+title: Amounts
+description: Amounts are base-unit decimal strings. Never parse them as floating point.
+---
+
+Every amount in Inlet is a base-unit integer, represented as a decimal string.
+This is deliberate, and getting it right prevents a whole class of money bugs.
+
+## Why strings, not numbers
+
+A JavaScript `number` is a 64-bit float. It cannot safely hold integers beyond
+2^53, and base-unit token amounts routinely exceed that. Parsing an amount with
+`parseFloat` or `Number` silently loses precision, which for money is a
+correctness bug, not a rounding preference.
+
+So `amountRaw` is a string, and all math on it is done with `BigInt`.
+
+```ts
+// wrong: silently lossy
+const bad = parseFloat(transfer.amountRaw);
+
+// right: exact
+const exact = BigInt(transfer.amountRaw);
+```
+
+## Base units and decimals
+
+An amount is stored in the asset's smallest unit. To show it to a human, you
+apply the asset's decimal precision. For example, XLM has 7 decimals, so
+`25000000000` base units is `2500.0000000` XLM.
+
+Each transfer carries the precision it needs, so you never hard-code it.
+
+## Formatting for display
+
+`formatBaseUnits` converts a base-unit string to a human-readable decimal string.
+Trailing fraction zeros are trimmed.
+
+```ts
+import { formatBaseUnits } from "@inlet/sdk";
+
+formatBaseUnits("25000000000", 7); // "2500"
+formatBaseUnits("25000000", 7);    // "2.5"
+```
+
+## Parsing user input
+
+`parseToBaseUnits` converts a human-entered decimal string back to base units. It
+rejects, rather than truncates, more fraction digits than the asset allows, so a
+typo cannot silently change the amount.
+
+```ts
+import { parseToBaseUnits } from "@inlet/sdk";
+
+parseToBaseUnits("2.5", 7); // "25000000"
+
+// throws: too many fraction digits for 7 decimals
+parseToBaseUnits("2.55555555", 7);
+```
+
+## Displaying amounts in a table
+
+When you show amounts in a column, use a monospace font with tabular figures so
+digits align vertically. Keep the base-unit string as the source of truth and
+format only at the display edge.

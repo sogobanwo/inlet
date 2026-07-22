@@ -1,0 +1,82 @@
+---
+title: Introduction
+description: Inlet is wallet infrastructure for businesses that move money on-chain. Detect deposits, attribute every transfer by memo, and prove settlement.
+---
+
+Inlet detects incoming on-chain deposits, attributes each one to the right
+customer account, reconciles the result, and hands you a settlement record
+your finance team can verify without trusting you. Stellar is supported first,
+and the design is chain-agnostic.
+
+You integrate over a REST API and receive signed webhooks when a transfer
+changes state. A zero-dependency TypeScript SDK verifies those webhooks and
+checks settlement proofs offline.
+
+## The problem Inlet solves
+
+Accepting deposits on-chain usually means one of two painful paths. You mint a
+fresh address per customer and then rotate keys, sweep balances, and explain to
+your auditor why address 4,912 exists. Or you share one address and try to work
+out who sent what after the fact.
+
+Inlet takes the approach large exchanges use. You keep one funding address per
+chain, and each deposit carries a memo that says who it belongs to. Inlet
+watches the chain, matches the memo to a deposit route, and attributes the
+transfer to a customer account. Nothing is guessed. A deposit that does not
+match a route is held for review, never assigned to the wrong account.
+
+## What you get
+
+<Cards>
+  <Card title="Real-time detection" href="/docs/concepts/detection">
+    Inlet ingests each block atomically. A block is processed in full or not at
+    all, so balances never drift into a half-written state.
+  </Card>
+  <Card title="Memo-based attribution" href="/docs/concepts/deposit-routes">
+    One funding address, many customers. A deposit route maps a memo to an
+    account, with every memo type and precedence rule handled for you.
+  </Card>
+  <Card title="Reconciliation" href="/docs/concepts/reconciliation">
+    Every transfer runs through a state machine. Clean matches settle; anything
+    ambiguous waits for a human instead of corrupting a balance.
+  </Card>
+  <Card title="Merkle settlement proofs" href="/docs/concepts/settlement-proofs">
+    Every settled transfer exports with a cryptographic proof that verifies
+    offline with the open SDK. Do not trust the ledger. Verify it.
+  </Card>
+</Cards>
+
+## The pipeline, in one line each
+
+<Steps>
+  <Step>
+    **Detect.** Inlet watches the chain and spots the incoming transfer during
+    atomic per-block ingestion.
+  </Step>
+  <Step>
+    **Attribute.** Route resolution maps the deposit memo to a customer account.
+  </Step>
+  <Step>
+    **Reconcile.** A state machine confirms the transfer, or routes a mismatch
+    to the ops queue.
+  </Step>
+  <Step>
+    **Prove.** The settled transfer is committed to a Merkle tree and a proof is
+    generated.
+  </Step>
+  <Step>
+    **Notify.** A signed, replay-protected webhook fires, with at-least-once
+    delivery and retry.
+  </Step>
+</Steps>
+
+## Where to go next
+
+<Cards>
+  <Card title="Quickstart" href="/docs/getting-started/quickstart">
+    Create a wallet and a deposit route, then watch a test deposit arrive.
+  </Card>
+  <Card title="API reference" href="/docs/api/wallets">
+    Every endpoint, its parameters, and the objects it returns.
+  </Card>
+</Cards>

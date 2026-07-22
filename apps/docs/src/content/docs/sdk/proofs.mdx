@@ -1,0 +1,83 @@
+---
+title: Proof helpers
+description: computeLeaf, verifyProof, and verifyTransferProof for offline settlement verification.
+---
+
+These helpers verify a settlement proof offline. They never call the Inlet API.
+They use the WebCrypto API, so they run in Node 18 and newer, and in the browser.
+See [Settlement proofs](/docs/concepts/settlement-proofs) for the concept.
+
+## verifyTransferProof
+
+The convenience path. Give it the transfer, the proof path, and the root. It
+recomputes the leaf from the transfer's fields and folds the path.
+
+```ts
+import { verifyTransferProof } from "@inlet/sdk";
+
+const valid = await verifyTransferProof(
+  transfer,          // supplies the leaf fields
+  proof.proofPath,
+  proof.merkleRoot,
+);
+```
+
+**Signature**
+
+```ts
+verifyTransferProof(
+  fields: LeafFields,
+  proofPath: ProofPathEntry[],
+  root: string,
+): Promise<boolean>
+```
+
+## computeLeaf
+
+Recomputes the leaf digest from a transfer's fields. Useful if you want to cache
+the leaf or verify the path separately.
+
+```ts
+import { computeLeaf } from "@inlet/sdk";
+
+const leaf = await computeLeaf({
+  chain: transfer.chain,
+  txHash: transfer.txHash,
+  eventIndex: transfer.eventIndex,
+  fromAddress: transfer.fromAddress,
+  toAddress: transfer.toAddress,
+  amountRaw: transfer.amountRaw,
+  assetId: transfer.assetId,
+});
+```
+
+**LeafFields**
+
+<TypeTable
+  type={{
+    chain: { type: "string", description: "The chain identifier." },
+    txHash: { type: "string", description: "On-chain transaction hash." },
+    eventIndex: { type: "number", description: "Index of the payment in the transaction." },
+    fromAddress: { type: "string", description: "Sender address." },
+    toAddress: { type: "string", description: "Receiver address." },
+    amountRaw: { type: "string", description: "Amount in base units, exactly as returned." },
+    assetId: { type: "string", description: "Asset identifier." },
+  }}
+/>
+
+## verifyProof
+
+Verifies a path given a precomputed leaf. An empty path is a single-leaf batch,
+where the leaf must equal the root.
+
+```ts
+import { verifyProof } from "@inlet/sdk";
+
+const valid = await verifyProof(leaf, proof.proofPath, proof.merkleRoot);
+```
+
+## Position semantics
+
+Each `proofPath` entry's `position` is where the sibling sits. `"left"` means the
+parent is `hash(sibling, current)`; `"right"` means `hash(current, sibling)`.
+Hashes are compared case-insensitively.

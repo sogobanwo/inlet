@@ -1,0 +1,89 @@
+---
+title: InletClient
+description: The typed API client. Covers wallets, deposit routes, transfers, proofs, and webhook endpoints.
+---
+
+`InletClient` is the typed entry point to the Inlet API. Each method maps to one
+endpoint in the [API reference](/docs/api/overview).
+
+## Constructing a client
+
+```ts
+import { InletClient } from "@inlet/sdk";
+
+const inlet = new InletClient({
+  apiKey: process.env.INLET_API_KEY!,
+});
+```
+
+**Options**
+
+<TypeTable
+  type={{
+    apiKey: { type: "string", description: "Your API key. Sent as a bearer token. Required." },
+    baseUrl: { type: "string", description: "Override the API base URL, for a self-hosted or sandbox deployment.", required: false },
+    fetch: { type: "typeof fetch", description: "Inject a fetch implementation, for tests or older runtimes.", required: false },
+  }}
+/>
+
+The client throws if `apiKey` is missing. `baseUrl` defaults to the hosted API.
+
+## wallets
+
+```ts
+// create
+const wallet = await inlet.wallets.create({ label: "user-42" });
+
+// retrieve
+const same = await inlet.wallets.get(wallet.id);
+```
+
+## depositRoutes
+
+The memo is assigned by the platform, so `create` takes only the wallet id.
+
+```ts
+// create (memo is returned, not passed)
+const route = await inlet.depositRoutes.create(wallet.id);
+
+// retrieve
+const same = await inlet.depositRoutes.get(route.id);
+
+// deactivate (routes with history are never hard-deleted)
+await inlet.depositRoutes.deactivate(route.id);
+```
+
+## transfers
+
+Transfers are read only. They are created by detection.
+
+```ts
+// list, with optional filters
+const { items } = await inlet.transfers.list({
+  walletId: wallet.id,
+  status: "confirmed",
+});
+
+// retrieve one
+const transfer = await inlet.transfers.get("txn_9f2a41");
+
+// fetch the settlement proof
+const proof = await inlet.transfers.proof("txn_9f2a41");
+```
+
+## webhookEndpoints
+
+```ts
+// create; signingSecret is returned once
+const endpoint = await inlet.webhookEndpoints.create({
+  url: "https://api.yourapp.com/webhooks/inlet",
+});
+
+// deactivate
+await inlet.webhookEndpoints.deactivate(endpoint.id);
+```
+
+## Errors
+
+Non-2xx responses are raised as `InletApiError`, which carries `status`,
+`message`, `requestId`, and the raw `body`. See [Errors](/docs/api/errors).
