@@ -22,7 +22,7 @@ const adminSessionTTL = 12 * time.Hour
 
 // AdminService handles admin login and session validation. Mirrors
 // api_keys' show-once/hash-only convention exactly: the raw session token
-// is returned to the caller once and never stored — only its SHA-256 hash
+// is returned to the caller once and never stored only its SHA-256 hash
 // persists in admin_sessions.
 type AdminService struct {
 	creds    AdminCredentialStore
@@ -54,7 +54,7 @@ func (a *AdminService) Login(ctx context.Context, email, password string) (strin
 		return "", err
 	}
 	if err := a.sessions.TouchAdminLastLogin(ctx, id); err != nil {
-		a.log.Warn("touch admin last_login_at", "admin_user_id", id, "err", err) // non-fatal
+		a.log.Warn("touch admin last_login_at", "admin_user_id", id, "err", err)
 	}
 	return token, nil
 }

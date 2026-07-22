@@ -644,3 +644,49 @@ func isUniqueViolation(err error) bool {
 	var pqErr *pq.Error
 	return errors.As(err, &pqErr) && pqErr.Code == "23505"
 }
+
+func (p *Postgres) APIKeyLookup(ctx context.Context, keyHash string) (userID, environment string, found bool, err error) {
+	row, err := p.queries.APIKeyLookup(ctx, keyHash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", false, nil
+	}
+	if err != nil {
+		return "", "", false, err
+	}
+	return row.UserID.String(), row.Environment, true, nil
+}
+
+func (p *Postgres) CreateWallet(ctx context.Context, userID string, label *string) (entity.Wallet, error) {
+	uid, err := uuid.Parse(userID)
+	if err != nil {
+		return entity.Wallet{}, fmt.Errorf("invalid user id %q: %w", userID, err)
+	}
+	row, err := p.queries.CreateWallet(ctx, sqlcgen.CreateWalletParams{UserID: uid, Label: toNull(label)})
+	if err != nil {
+		return entity.Wallet{}, err
+	}
+	return entity.Wallet{
+		ID: row.ID.String(), UserID: row.UserID.String(),
+		Label: fromNull(row.Label), CreatedAt: row.CreatedAt,
+	}, nil
+}
+
+func (p *Postgres) GetWalletForUser(ctx context.Context, walletID, userID string) (*entity.Wallet, error) {
+	wid, err := uuid.Parse(walletID)
+	if err != nil {
+		return nil, nil // malformed id treated as not-found — no leak distinguishing invalid from nonexistent
+	}
+	uid, err := uuid.Parse(userID)
+	if err != nil {
+		return nil, fmt.Errorf("invalid user id %q: %w", userID, err)
+	}
+	row, err := p.queries.GetWalletForUser(ctx, sqlcgen.GetWalletForUserParams{ID: wid, UserID: uid})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	w := entity.Wallet{ID: row.ID.String(), UserID: row.UserID.String(), Label: fromNull(row.Label), CreatedAt: row.CreatedAt}
+	return &w, nil
+}

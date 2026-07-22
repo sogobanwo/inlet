@@ -1,32 +1,58 @@
-// Package http is the controller layer (starter: gin router; here: stdlib
-// ServeMux with Go 1.22 method+path patterns  see README deviations).
 package http
 
 import (
 	"log/slog"
 	"net/http"
+
+	"github.com/gin-gonic/gin"
 )
 
 // NewRouter assembles middleware and routes.
-func NewRouter(l *slog.Logger, h *Handlers, admin *AdminHandlers, validateSession AdminSessionValidator, rateLimitPerMin int) http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", h.healthz)
-	mux.HandleFunc("GET /v1/transfers", h.listTransfers)
-	mux.HandleFunc("GET /v1/transfers/{id}", h.getTransfer)
-	mux.HandleFunc("GET /v1/transfers/{id}/proof", h.getProof)
-	mux.HandleFunc("POST /v1/wallets/{id}/deposit-routes", h.createDepositRoute)
-	mux.HandleFunc("DELETE /v1/deposit-routes/{id}", h.deactivateDepositRoute)
+func NewRouter(l *slog.Logger, h *Handlers, admin *AdminHandlers, validateSession AdminSessionValidator, lookupAPIKey KeyLookup, rateLimitPerMin int) http.Handler {
+	// Set Gin to release mode in production for maximum throughput
+	gin.SetMode(gin.ReleaseMode)
 
-	// Admin surface (FR-ADM-1): entirely separate auth from customer keys.
-	mux.HandleFunc("POST /admin/login", admin.login)
-	adminAuth := AdminSessionAuth(validateSession)
-	mux.Handle("POST /admin/monitored-accounts", adminAuth(http.HandlerFunc(admin.createMonitoredAccount)))
-	mux.Handle("DELETE /admin/monitored-accounts/{id}", adminAuth(http.HandlerFunc(admin.deactivateMonitoredAccount)))
+	// Create a plain engine without default Logger/Recovery to avoid duplicate processing
+	r := gin.New()
 
-	var handler http.Handler = mux
-	handler = RateLimit(rateLimitPerMin)(handler)
-	handler = Logging(l)(handler)
-	handler = Recover(l)(handler)
-	handler = RequestID(handler)
-	return handler
+	// Global Outer Middleware (matches execution order from stdlib wrap chain):
+	// RequestID -> Recover -> Logging -> RateLimit
+	r.Use(
+		RequestIDMiddleware(),
+		RecoverMiddleware(l),
+		LoggingMiddleware(l),
+		RateLimitMiddleware(rateLimitPerMin),
+	)
+
+	// Public Health Endpoint
+	r.GET("/healthz", h.healthz)
+
+	// Customer Surface (FR-TEN-1/2): API Key Protected Group
+	v1 := r.Group("/v1")
+	v1.Use(APIKeyAuthMiddleware(lookupAPIKey))
+	{
+		v1.POST("/wallets", h.createWallet)
+		v1.GET("/wallets/:id", h.getWallet)
+		v1.GET("/transfers", h.listTransfers)
+		v1.GET("/transfers/:id", h.getTransfer)
+		v1.GET("/transfers/:id/proof", h.getProof)
+		v1.POST("/wallets/:id/deposit-routes", h.createDepositRoute)
+		v1.DELETE("/deposit-routes/:id", h.deactivateDepositRoute)
+	}
+
+	// Admin Surface (FR-ADM-1): Public login + Session Protected Endpoints
+	adminGroup := r.Group("/admin")
+	{
+		adminGroup.POST("/login", admin.login)
+
+		// Session Protected Admin Endpoints
+		adminAuth := adminGroup.Group("")
+		adminAuth.Use(AdminSessionAuthMiddleware(validateSession))
+		{
+			adminAuth.POST("/monitored-accounts", admin.createMonitoredAccount)
+			adminAuth.DELETE("/monitored-accounts/:id", admin.deactivateMonitoredAccount)
+		}
+	}
+
+	return r
 }

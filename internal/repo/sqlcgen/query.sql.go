@@ -15,6 +15,27 @@ import (
 	"github.com/sqlc-dev/pqtype"
 )
 
+const aPIKeyLookup = `-- name: APIKeyLookup :one
+SELECT u.id AS user_id, ak.environment
+FROM api_keys ak
+JOIN users u ON u.id = ak.user_id
+WHERE ak.key_hash = $1 AND ak.active
+`
+
+type APIKeyLookupRow struct {
+	UserID      uuid.UUID
+	Environment string
+}
+
+// Customer auth: key hash -> owning user + environment in one query,
+// mirroring AdminSessionLookup's shape (hash -> identity, not just bool).
+func (q *Queries) APIKeyLookup(ctx context.Context, keyHash string) (APIKeyLookupRow, error) {
+	row := q.db.QueryRowContext(ctx, aPIKeyLookup, keyHash)
+	var i APIKeyLookupRow
+	err := row.Scan(&i.UserID, &i.Environment)
+	return i, err
+}
+
 const activeChains = `-- name: ActiveChains :many
 SELECT id, name, confirmations_required FROM chains WHERE active
 `
@@ -232,6 +253,36 @@ func (q *Queries) CreateMonitoredAccount(ctx context.Context, arg CreateMonitore
 	return id, err
 }
 
+const createWallet = `-- name: CreateWallet :one
+INSERT INTO wallets (user_id, label)
+VALUES ($1, $2)
+RETURNING id, user_id, label, created_at
+`
+
+type CreateWalletParams struct {
+	UserID uuid.UUID
+	Label  sql.NullString
+}
+
+type CreateWalletRow struct {
+	ID        uuid.UUID
+	UserID    uuid.UUID
+	Label     sql.NullString
+	CreatedAt time.Time
+}
+
+func (q *Queries) CreateWallet(ctx context.Context, arg CreateWalletParams) (CreateWalletRow, error) {
+	row := q.db.QueryRowContext(ctx, createWallet, arg.UserID, arg.Label)
+	var i CreateWalletRow
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Label,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const deactivateMonitoredAccount = `-- name: DeactivateMonitoredAccount :execrows
 UPDATE monitored_accounts SET active = false WHERE id = $1
 `
@@ -302,6 +353,38 @@ func (q *Queries) DueWebhooks(ctx context.Context, limit int32) ([]DueWebhooksRo
 		return nil, err
 	}
 	return items, nil
+}
+
+const getWalletForUser = `-- name: GetWalletForUser :one
+SELECT id, user_id, label, created_at FROM wallets WHERE id = $1 AND user_id = $2
+`
+
+type GetWalletForUserParams struct {
+	ID     uuid.UUID
+	UserID uuid.UUID
+}
+
+type GetWalletForUserRow struct {
+	ID        uuid.UUID
+	UserID    uuid.UUID
+	Label     sql.NullString
+	CreatedAt time.Time
+}
+
+// Cross-tenant scoping happens HERE, in the WHERE clause — not as a
+// post-query ownership check. A wallet belonging to a different user is
+// indistinguishable from a nonexistent one (API-1's no-existence-leak
+// criterion: 404, never 403).
+func (q *Queries) GetWalletForUser(ctx context.Context, arg GetWalletForUserParams) (GetWalletForUserRow, error) {
+	row := q.db.QueryRowContext(ctx, getWalletForUser, arg.ID, arg.UserID)
+	var i GetWalletForUserRow
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Label,
+		&i.CreatedAt,
+	)
+	return i, err
 }
 
 const insertAdminAuditLog = `-- name: InsertAdminAuditLog :exec
