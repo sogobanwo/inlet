@@ -9,7 +9,8 @@
     "dev:dashboard": "pnpm --filter @inlet/dashboard dev",
     "dev:console": "pnpm --filter @inlet/console dev",
     "dev:marketing": "pnpm --filter @inlet/marketing dev",
-    "build": "pnpm --filter @inlet/marketing build && pnpm --filter @inlet/dashboard build && pnpm --filter @inlet/console build",
-    "lint": "pnpm --filter @inlet/marketing lint && pnpm --filter @inlet/dashboard lint && pnpm --filter @inlet/console lint"
+    "dev:docs": "pnpm --filter @inlet/docs dev",
+    "build": "pnpm --filter @inlet/marketing build && pnpm --filter @inlet/dashboard build && pnpm --filter @inlet/console build && pnpm --filter @inlet/docs build",
+    "lint": "pnpm --filter @inlet/marketing lint && pnpm --filter @inlet/dashboard lint && pnpm --filter @inlet/console lint && pnpm --filter @inlet/docs lint"
   }
 }
