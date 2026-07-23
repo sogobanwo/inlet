@@ -1,4 +1,4 @@
-import { InletClient } from "../src/index.js";
+import { InletApiError, InletClient } from "../src/index.js";
 
 async function main() {
   const rawKey = process.env.RAW_KEY;
@@ -43,11 +43,10 @@ async function main() {
 
   const otherKey = process.env.OTHER_RAW_KEY;
   if (!otherKey) {
-    console.log(
-      "⚠️ OTHER_RAW_KEY not set. Generating a random second API key to test cross-tenant isolation...",
+    throw new Error(
+      "set OTHER_RAW_KEY to a second tenant's key — falling back to a garbage key tests auth rejection, not cross-tenant isolation",
     );
   }
-
   const clientB = new InletClient({
     // Use a secondary provided key or fall back to an invalid key to simulate a distinct tenant
     apiKey: otherKey || "inlet_sandbox_00000000000000000000000000000000",
@@ -60,14 +59,13 @@ async function main() {
     throw new Error(
       "FAIL: Cross-tenant fetch succeeded! Expected a 404 error.",
     );
-  } catch (err: any) {
-    const statusCode = err?.status || err?.response?.status;
-
-    if (statusCode === 404) {
+  } catch (err) {
+    if (!(err instanceof InletApiError)) throw err;
+    if (err.status === 404) {
       console.log(
         "✓ Test 2 Passed: Cross-tenant fetch returned 404 Not Found (no existence leak)",
       );
-    } else if (statusCode === 403) {
+    } else if (err.status === 403) {
       throw new Error(
         "FAIL: Cross-tenant fetch returned 403 Forbidden! Must return 404 to avoid leaking existence.",
       );
@@ -75,7 +73,6 @@ async function main() {
       throw err;
     }
   }
-
   console.log("\n🎉 All acceptance criteria passed!");
 }
 
