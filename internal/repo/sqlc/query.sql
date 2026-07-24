@@ -158,3 +158,53 @@ RETURNING id, user_id, label, created_at;
 -- indistinguishable from a nonexistent one (API-1's no-existence-leak
 -- criterion: 404, never 403).
 SELECT id, user_id, label, created_at FROM wallets WHERE id = $1 AND user_id = $2;
+
+-- name: ActiveMonitoredAccountForChain :one
+-- v1 simplification: one active shared custodial account per chain. A
+-- future multi-account model (sharding/load-balancing) replaces this;
+-- ORDER BY created_at LIMIT 1 keeps behavior deterministic until then.
+SELECT id, address FROM monitored_accounts WHERE chain_id = $1 AND active ORDER BY created_at LIMIT 1;
+
+-- name: HasWholeAccountRoute :one
+-- The unique index is NULLS NOT DISTINCT regardless of `active` — a
+-- deactivated whole-account route (T15b: deactivate, never delete) still
+-- occupies its slot, so this check must not filter on active either.
+SELECT EXISTS(SELECT 1 FROM deposit_routes WHERE monitored_account_id = $1 AND memo IS NULL) AS taken;
+
+-- name: InsertWholeAccountRoute :one
+INSERT INTO deposit_routes (monitored_account_id, chain_id, wallet_id)
+VALUES ($1, $2, $3)
+RETURNING id, memo_type, memo;
+
+-- name: NextIDMemo :one
+-- IMPLEMENTATION.md §6: monotonically increasing uint64 starting above
+-- 1000. This picks a good candidate; the unique index (T12b) is the actual
+-- collision defense — the caller retries on violation, recomputing this.
+SELECT COALESCE(MAX(memo::numeric), 1000)::bigint AS next_memo
+FROM deposit_routes
+WHERE monitored_account_id = $1 AND memo_type = 'id';
+
+-- name: InsertMemoRoute :one
+INSERT INTO deposit_routes (monitored_account_id, chain_id, wallet_id, memo_type, memo)
+VALUES ($1, $2, $3, 'id', $4)
+RETURNING id, memo_type, memo;
+
+-- name: DeactivateDepositRouteForUser :execrows
+-- Scoped update, not a separate ownership check + update — a route
+-- belonging to a different customer's wallet matches zero rows, same
+-- no-existence-leak pattern as GetWalletForUser.
+UPDATE deposit_routes dr
+SET active = false
+FROM wallets w
+WHERE dr.id = $1 AND dr.wallet_id = w.id AND w.user_id = $2;
+
+-- name: LockAccountForRouteCreation :exec
+-- Serializes deposit-route creation per account, inside the SAME
+-- transaction as the check+insert (pg_advisory_xact_lock auto-releases at
+-- COMMIT/ROLLBACK, never needs manual unlock). The hammer test (API-2)
+-- proved optimistic retry-on-unique-violation alone isn't sufficient under
+-- real concurrency: a losing worker can repeatedly read a stale MAX(memo)
+-- before any winner commits. This closes that race entirely for one
+-- account's allocation queue, while leaving unrelated accounts fully
+-- unserialized (hashtext keys the lock to the account id).
+SELECT pg_advisory_xact_lock(hashtext($1::text)::bigint);

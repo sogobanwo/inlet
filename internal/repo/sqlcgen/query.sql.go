@@ -103,6 +103,25 @@ func (q *Queries) ActiveEndpointsForDepositRoute(ctx context.Context, id uuid.UU
 	return items, nil
 }
 
+const activeMonitoredAccountForChain = `-- name: ActiveMonitoredAccountForChain :one
+SELECT id, address FROM monitored_accounts WHERE chain_id = $1 AND active ORDER BY created_at LIMIT 1
+`
+
+type ActiveMonitoredAccountForChainRow struct {
+	ID      uuid.UUID
+	Address string
+}
+
+// v1 simplification: one active shared custodial account per chain. A
+// future multi-account model (sharding/load-balancing) replaces this;
+// ORDER BY created_at LIMIT 1 keeps behavior deterministic until then.
+func (q *Queries) ActiveMonitoredAccountForChain(ctx context.Context, chainID uuid.UUID) (ActiveMonitoredAccountForChainRow, error) {
+	row := q.db.QueryRowContext(ctx, activeMonitoredAccountForChain, chainID)
+	var i ActiveMonitoredAccountForChainRow
+	err := row.Scan(&i.ID, &i.Address)
+	return i, err
+}
+
 const activeMonitoredAccountID = `-- name: ActiveMonitoredAccountID :one
 SELECT id FROM monitored_accounts WHERE chain_id = $1 AND address = $2 AND active
 `
@@ -283,6 +302,29 @@ func (q *Queries) CreateWallet(ctx context.Context, arg CreateWalletParams) (Cre
 	return i, err
 }
 
+const deactivateDepositRouteForUser = `-- name: DeactivateDepositRouteForUser :execrows
+UPDATE deposit_routes dr
+SET active = false
+FROM wallets w
+WHERE dr.id = $1 AND dr.wallet_id = w.id AND w.user_id = $2
+`
+
+type DeactivateDepositRouteForUserParams struct {
+	ID     uuid.UUID
+	UserID uuid.UUID
+}
+
+// Scoped update, not a separate ownership check + update — a route
+// belonging to a different customer's wallet matches zero rows, same
+// no-existence-leak pattern as GetWalletForUser.
+func (q *Queries) DeactivateDepositRouteForUser(ctx context.Context, arg DeactivateDepositRouteForUserParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deactivateDepositRouteForUser, arg.ID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deactivateMonitoredAccount = `-- name: DeactivateMonitoredAccount :execrows
 UPDATE monitored_accounts SET active = false WHERE id = $1
 `
@@ -387,6 +429,20 @@ func (q *Queries) GetWalletForUser(ctx context.Context, arg GetWalletForUserPara
 	return i, err
 }
 
+const hasWholeAccountRoute = `-- name: HasWholeAccountRoute :one
+SELECT EXISTS(SELECT 1 FROM deposit_routes WHERE monitored_account_id = $1 AND memo IS NULL) AS taken
+`
+
+// The unique index is NULLS NOT DISTINCT regardless of `active` — a
+// deactivated whole-account route (T15b: deactivate, never delete) still
+// occupies its slot, so this check must not filter on active either.
+func (q *Queries) HasWholeAccountRoute(ctx context.Context, monitoredAccountID uuid.UUID) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasWholeAccountRoute, monitoredAccountID)
+	var taken bool
+	err := row.Scan(&taken)
+	return taken, err
+}
+
 const insertAdminAuditLog = `-- name: InsertAdminAuditLog :exec
 INSERT INTO admin_audit_log (admin_user_id, action, entity_type, entity_id, detail, ip_address)
 VALUES ($1, $2, $3, $4, $5, $6)
@@ -416,6 +472,37 @@ func (q *Queries) InsertAdminAuditLog(ctx context.Context, arg InsertAdminAuditL
 		arg.IpAddress,
 	)
 	return err
+}
+
+const insertMemoRoute = `-- name: InsertMemoRoute :one
+INSERT INTO deposit_routes (monitored_account_id, chain_id, wallet_id, memo_type, memo)
+VALUES ($1, $2, $3, 'id', $4)
+RETURNING id, memo_type, memo
+`
+
+type InsertMemoRouteParams struct {
+	MonitoredAccountID uuid.UUID
+	ChainID            uuid.UUID
+	WalletID           uuid.UUID
+	Memo               sql.NullString
+}
+
+type InsertMemoRouteRow struct {
+	ID       uuid.UUID
+	MemoType sql.NullString
+	Memo     sql.NullString
+}
+
+func (q *Queries) InsertMemoRoute(ctx context.Context, arg InsertMemoRouteParams) (InsertMemoRouteRow, error) {
+	row := q.db.QueryRowContext(ctx, insertMemoRoute,
+		arg.MonitoredAccountID,
+		arg.ChainID,
+		arg.WalletID,
+		arg.Memo,
+	)
+	var i InsertMemoRouteRow
+	err := row.Scan(&i.ID, &i.MemoType, &i.Memo)
+	return i, err
 }
 
 const insertTransfer = `-- name: InsertTransfer :one
@@ -494,6 +581,64 @@ func (q *Queries) InsertWebhookEvent(ctx context.Context, arg InsertWebhookEvent
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const insertWholeAccountRoute = `-- name: InsertWholeAccountRoute :one
+INSERT INTO deposit_routes (monitored_account_id, chain_id, wallet_id)
+VALUES ($1, $2, $3)
+RETURNING id, memo_type, memo
+`
+
+type InsertWholeAccountRouteParams struct {
+	MonitoredAccountID uuid.UUID
+	ChainID            uuid.UUID
+	WalletID           uuid.UUID
+}
+
+type InsertWholeAccountRouteRow struct {
+	ID       uuid.UUID
+	MemoType sql.NullString
+	Memo     sql.NullString
+}
+
+func (q *Queries) InsertWholeAccountRoute(ctx context.Context, arg InsertWholeAccountRouteParams) (InsertWholeAccountRouteRow, error) {
+	row := q.db.QueryRowContext(ctx, insertWholeAccountRoute, arg.MonitoredAccountID, arg.ChainID, arg.WalletID)
+	var i InsertWholeAccountRouteRow
+	err := row.Scan(&i.ID, &i.MemoType, &i.Memo)
+	return i, err
+}
+
+const lockAccountForRouteCreation = `-- name: LockAccountForRouteCreation :exec
+SELECT pg_advisory_xact_lock(hashtext($1::text)::bigint)
+`
+
+// Serializes deposit-route creation per account, inside the SAME
+// transaction as the check+insert (pg_advisory_xact_lock auto-releases at
+// COMMIT/ROLLBACK, never needs manual unlock). The hammer test (API-2)
+// proved optimistic retry-on-unique-violation alone isn't sufficient under
+// real concurrency: a losing worker can repeatedly read a stale MAX(memo)
+// before any winner commits. This closes that race entirely for one
+// account's allocation queue, while leaving unrelated accounts fully
+// unserialized (hashtext keys the lock to the account id).
+func (q *Queries) LockAccountForRouteCreation(ctx context.Context, dollar_1 string) error {
+	_, err := q.db.ExecContext(ctx, lockAccountForRouteCreation, dollar_1)
+	return err
+}
+
+const nextIDMemo = `-- name: NextIDMemo :one
+SELECT COALESCE(MAX(memo::numeric), 1000)::bigint AS next_memo
+FROM deposit_routes
+WHERE monitored_account_id = $1 AND memo_type = 'id'
+`
+
+// IMPLEMENTATION.md §6: monotonically increasing uint64 starting above
+// 1000. This picks a good candidate; the unique index (T12b) is the actual
+// collision defense — the caller retries on violation, recomputing this.
+func (q *Queries) NextIDMemo(ctx context.Context, monitoredAccountID uuid.UUID) (int64, error) {
+	row := q.db.QueryRowContext(ctx, nextIDMemo, monitoredAccountID)
+	var next_memo int64
+	err := row.Scan(&next_memo)
+	return next_memo, err
 }
 
 const pollConfirmations = `-- name: PollConfirmations :many

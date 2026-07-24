@@ -31,6 +31,7 @@ type DepositRoute struct {
 	MonitoredAccountID string
 	ChainID            string
 	WalletID           string
+	Address            string  // the monitored account's address, joined at read/create time not a deposit_routes column
 	MemoType, Memo     *string // both nil = whole-account route
 	Active             bool
 }

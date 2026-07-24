@@ -1,17 +1,89 @@
 package http
 
 import (
+	"errors"
+	"io"
+	"net/http"
+
 	"github.com/gin-gonic/gin"
+	"github.com/jes-labs/inlet/internal/repo"
 )
 
-// createDepositRoute: POST /v1/wallets/:id/deposit-routes  allocate a
-// platform-assigned memo (IMPLEMENTATION.md §6) and return address + memo
-// instructions. Memos are never user-supplied (FR-RTE-4).
-func (h *Handlers) createDepositRoute(c *gin.Context) {
-	notImplemented(c, "create deposit route")
+type createDepositRouteRequest struct {
+	Chain string `json:"chain"`
 }
 
+type depositRouteResponse struct {
+	ID       string  `json:"id"`
+	Address  string  `json:"address"`
+	MemoType *string `json:"memo_type,omitempty"`
+	Memo     *string `json:"memo,omitempty"`
+}
+
+// createDepositRoute: POST /v1/wallets/:id/deposit-routes — allocates a
+// platform-assigned memo, or the whole-account slot if unclaimed, inside
+// the route-creation transaction (IMPLEMENTATION.md §6). Memos are NEVER
+// user-supplied (FR-RTE-4) the request only names the chain.
+func (h *Handlers) createDepositRoute(c *gin.Context) {
+	identity, ok := CustomerIdentityFromContext(c.Request.Context())
+	if !ok {
+		respond(c, http.StatusUnauthorized, errorResponse{Error: "missing customer identity"})
+		return
+	}
+	walletID := c.Param("id")
+
+	var req createDepositRouteRequest
+	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
+		respond(c, http.StatusBadRequest, errorResponse{Error: "invalid request body"})
+		return
+	}
+	if req.Chain == "" {
+		respond(c, http.StatusBadRequest, errorResponse{Error: "chain is required"})
+		return
+	}
+
+	route, err := h.Store.CreateDepositRoute(c.Request.Context(), walletID, identity.UserID, req.Chain)
+	if err != nil {
+		switch {
+		case errors.Is(err, repo.ErrWalletNotFound):
+			respond(c, http.StatusNotFound, errorResponse{Error: "wallet not found"})
+		case errors.Is(err, repo.ErrChainNotFound):
+			respond(c, http.StatusBadRequest, errorResponse{Error: "unknown chain"})
+		case errors.Is(err, repo.ErrNoActiveAccount):
+			respond(c, http.StatusInternalServerError, errorResponse{Error: "no active account available for this chain"})
+		case errors.Is(err, repo.ErrMemoAllocationFailed):
+			respond(c, http.StatusServiceUnavailable, errorResponse{Error: "could not allocate a deposit route, please retry"})
+		default:
+			respond(c, http.StatusInternalServerError, errorResponse{Error: "create deposit route failed"})
+		}
+		return
+	}
+
+	respond(c, http.StatusCreated, depositRouteResponse{
+		ID: route.ID, Address: route.Address, MemoType: route.MemoType, Memo: route.Memo,
+	})
+}
+
+// deactivateDepositRoute: DELETE /v1/deposit-routes/:id deactivate,
+// never hard-delete (FR-RTE-6; RESTRICT backstops this at the DB layer
+// too, T15). Scoped by ownership in the update itself cross-tenant is a
+// clean 404, mirroring wallets.
 func (h *Handlers) deactivateDepositRoute(c *gin.Context) {
-	// Deactivate, never hard-delete: FR-RTE-6 (RESTRICT enforces it anyway).
-	notImplemented(c, "deactivate deposit route")
+	identity, ok := CustomerIdentityFromContext(c.Request.Context())
+	if !ok {
+		respond(c, http.StatusUnauthorized, errorResponse{Error: "missing customer identity"})
+		return
+	}
+	id := c.Param("id")
+
+	if err := h.Store.DeactivateDepositRoute(c.Request.Context(), id, identity.UserID); err != nil {
+		if errors.Is(err, repo.ErrRouteNotFound) {
+			respond(c, http.StatusNotFound, errorResponse{Error: "deposit route not found"})
+			return
+		}
+		respond(c, http.StatusInternalServerError, errorResponse{Error: "deactivate failed"})
+		return
+	}
+	c.Status(http.StatusNoContent)
+	c.Writer.WriteHeaderNow()
 }
