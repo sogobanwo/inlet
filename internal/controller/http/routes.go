@@ -85,4 +85,5 @@ func (h *Handlers) deactivateDepositRoute(c *gin.Context) {
 		return
 	}
 	c.Status(http.StatusNoContent)
+	c.Writer.WriteHeaderNow()
 }

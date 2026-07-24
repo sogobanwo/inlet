@@ -137,6 +137,6 @@ func (h *AdminHandlers) deactivateMonitoredAccount(c *gin.Context) {
 		respond(c, http.StatusInternalServerError, errorResponse{Error: "commit failed"})
 		return
 	}
-
 	c.Status(http.StatusNoContent)
+	c.Writer.WriteHeaderNow()
 }
