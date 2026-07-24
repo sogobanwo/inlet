@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -689,4 +690,136 @@ func (p *Postgres) GetWalletForUser(ctx context.Context, walletID, userID string
 	}
 	w := entity.Wallet{ID: row.ID.String(), UserID: row.UserID.String(), Label: fromNull(row.Label), CreatedAt: row.CreatedAt}
 	return &w, nil
+}
+
+var (
+	ErrWalletNotFound       = errors.New("wallet not found")
+	ErrChainNotFound        = errors.New("chain not found")
+	ErrNoActiveAccount      = errors.New("no active monitored account for chain")
+	ErrMemoAllocationFailed = errors.New("could not allocate a deposit route after multiple attempts")
+	ErrRouteNotFound        = errors.New("deposit route not found")
+)
+
+const maxDepositRouteAttempts = 5
+
+func (p *Postgres) CreateDepositRoute(ctx context.Context, walletID, userID, chainName string) (entity.DepositRoute, error) {
+	wallet, err := p.GetWalletForUser(ctx, walletID, userID)
+	if err != nil {
+		return entity.DepositRoute{}, err
+	}
+	if wallet == nil {
+		return entity.DepositRoute{}, ErrWalletNotFound
+	}
+
+	chain, err := p.queries.ChainByName(ctx, chainName)
+	if errors.Is(err, sql.ErrNoRows) {
+		return entity.DepositRoute{}, ErrChainNotFound
+	}
+	if err != nil {
+		return entity.DepositRoute{}, err
+	}
+
+	account, err := p.queries.ActiveMonitoredAccountForChain(ctx, chain.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return entity.DepositRoute{}, ErrNoActiveAccount
+	}
+	if err != nil {
+		return entity.DepositRoute{}, err
+	}
+
+	walletUUID, err := uuid.Parse(wallet.ID)
+	if err != nil {
+		return entity.DepositRoute{}, fmt.Errorf("invalid wallet id %q: %w", wallet.ID, err)
+	}
+
+	for attempt := 0; attempt < maxDepositRouteAttempts; attempt++ {
+		res, err := p.tryCreateDepositRoute(ctx, account.ID, chain.ID, walletUUID)
+		if err == nil {
+			return entity.DepositRoute{
+				ID: res.ID, MonitoredAccountID: account.ID.String(), ChainID: chain.ID.String(),
+				WalletID: wallet.ID, Address: account.Address,
+				MemoType: res.MemoType, Memo: res.Memo, Active: true,
+			}, nil
+		}
+		if !isUniqueViolation(err) {
+			return entity.DepositRoute{}, err
+		}
+	}
+	return entity.DepositRoute{}, ErrMemoAllocationFailed
+}
+
+type routeAttemptResult struct {
+	ID       string
+	MemoType *string
+	Memo     *string
+}
+
+func (p *Postgres) tryCreateDepositRoute(ctx context.Context, accountID, chainID, walletID uuid.UUID) (routeAttemptResult, error) {
+	tx, err := p.db.BeginTx(ctx, nil)
+	if err != nil {
+		return routeAttemptResult{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := p.queries.WithTx(tx)
+
+	// Serialize route creation for THIS account only — closes the race the
+	// hammer test found. Blocks here until any other in-flight route
+	// creation for the same account commits or rolls back.
+	if err := q.LockAccountForRouteCreation(ctx, accountID.String()); err != nil {
+		return routeAttemptResult{}, err
+	}
+
+	taken, err := q.HasWholeAccountRoute(ctx, accountID)
+	if err != nil {
+		return routeAttemptResult{}, err
+	}
+
+	var res routeAttemptResult
+	if !taken {
+		row, err := q.InsertWholeAccountRoute(ctx, sqlcgen.InsertWholeAccountRouteParams{
+			MonitoredAccountID: accountID, ChainID: chainID, WalletID: walletID,
+		})
+		if err != nil {
+			return routeAttemptResult{}, err
+		}
+		res = routeAttemptResult{ID: row.ID.String(), MemoType: fromNull(row.MemoType), Memo: fromNull(row.Memo)}
+	} else {
+		maxMemo, err := q.NextIDMemo(ctx, accountID)
+		if err != nil {
+			return routeAttemptResult{}, err
+		}
+		nextMemo := strconv.FormatInt(maxMemo+1, 10)
+		row, err := q.InsertMemoRoute(ctx, sqlcgen.InsertMemoRouteParams{
+			MonitoredAccountID: accountID, ChainID: chainID, WalletID: walletID,
+			Memo: sql.NullString{String: nextMemo, Valid: true},
+		})
+		if err != nil {
+			return routeAttemptResult{}, err
+		}
+		res = routeAttemptResult{ID: row.ID.String(), MemoType: fromNull(row.MemoType), Memo: fromNull(row.Memo)}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return routeAttemptResult{}, err
+	}
+	return res, nil
+}
+
+func (p *Postgres) DeactivateDepositRoute(ctx context.Context, routeID, userID string) error {
+	rid, err := uuid.Parse(routeID)
+	if err != nil {
+		return ErrRouteNotFound
+	}
+	uid, err := uuid.Parse(userID)
+	if err != nil {
+		return fmt.Errorf("invalid user id %q: %w", userID, err)
+	}
+	n, err := p.queries.DeactivateDepositRouteForUser(ctx, sqlcgen.DeactivateDepositRouteForUserParams{ID: rid, UserID: uid})
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrRouteNotFound
+	}
+	return nil
 }
