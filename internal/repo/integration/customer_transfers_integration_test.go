@@ -110,7 +110,7 @@ func TestCustomerTransfers_Integration(t *testing.T) {
 		// would actually be expensive this is what makes the planner's
 		// index choice meaningful rather than a coincidence of an empty table
 		// (the same lesson learned from PollConfirmations' EXPLAIN test).
-		seedBulkTransactionsWithMemo(t, db, fx, 3000, "confirmed", "noise")
+		seedBulkTransactionsWithMemo(t, db, fx, 3000, "pending", "")
 		seedTestTransfer(t, db, fx.ChainID, fx.AssetID, fx.MonitoredAccountID, &routeID, "confirmed", "1000000", "target-memo")
 
 		if _, err := db.Exec(`ANALYZE transactions`); err != nil {
