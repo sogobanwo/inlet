@@ -397,6 +397,76 @@ func (q *Queries) DueWebhooks(ctx context.Context, limit int32) ([]DueWebhooksRo
 	return items, nil
 }
 
+const getTransferForCustomer = `-- name: GetTransferForCustomer :one
+SELECT t.id, c.name AS chain, t.monitored_account_id, t.deposit_route_id,
+       t.asset_id, a.symbol AS asset_symbol, a.decimals AS asset_decimals,
+       t.tx_hash, t.event_index, t.outer_tx_hash, t.from_address, t.to_address,
+       t.memo_type, t.memo, t.amount_raw, t.status, t.block_height, t.block_hash,
+       t.confirmations, t.created_at
+FROM transactions t
+JOIN deposit_routes dr ON dr.id = t.deposit_route_id
+JOIN wallets w ON w.id = dr.wallet_id
+JOIN chains c ON c.id = t.chain_id
+JOIN assets a ON a.id = t.asset_id
+WHERE t.id = $1 AND w.user_id = $2
+`
+
+type GetTransferForCustomerParams struct {
+	TransferID uuid.UUID
+	UserID     uuid.UUID
+}
+
+type GetTransferForCustomerRow struct {
+	ID                 uuid.UUID
+	Chain              string
+	MonitoredAccountID uuid.UUID
+	DepositRouteID     uuid.NullUUID
+	AssetID            uuid.UUID
+	AssetSymbol        string
+	AssetDecimals      int32
+	TxHash             string
+	EventIndex         int32
+	OuterTxHash        sql.NullString
+	FromAddress        string
+	ToAddress          string
+	MemoType           sql.NullString
+	Memo               sql.NullString
+	AmountRaw          string
+	Status             string
+	BlockHeight        sql.NullInt64
+	BlockHash          sql.NullString
+	Confirmations      int32
+	CreatedAt          time.Time
+}
+
+func (q *Queries) GetTransferForCustomer(ctx context.Context, arg GetTransferForCustomerParams) (GetTransferForCustomerRow, error) {
+	row := q.db.QueryRowContext(ctx, getTransferForCustomer, arg.TransferID, arg.UserID)
+	var i GetTransferForCustomerRow
+	err := row.Scan(
+		&i.ID,
+		&i.Chain,
+		&i.MonitoredAccountID,
+		&i.DepositRouteID,
+		&i.AssetID,
+		&i.AssetSymbol,
+		&i.AssetDecimals,
+		&i.TxHash,
+		&i.EventIndex,
+		&i.OuterTxHash,
+		&i.FromAddress,
+		&i.ToAddress,
+		&i.MemoType,
+		&i.Memo,
+		&i.AmountRaw,
+		&i.Status,
+		&i.BlockHeight,
+		&i.BlockHash,
+		&i.Confirmations,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getWalletForUser = `-- name: GetWalletForUser :one
 SELECT id, user_id, label, created_at FROM wallets WHERE id = $1 AND user_id = $2
 `
@@ -606,6 +676,112 @@ func (q *Queries) InsertWholeAccountRoute(ctx context.Context, arg InsertWholeAc
 	var i InsertWholeAccountRouteRow
 	err := row.Scan(&i.ID, &i.MemoType, &i.Memo)
 	return i, err
+}
+
+const listTransfersForCustomer = `-- name: ListTransfersForCustomer :many
+SELECT t.id, c.name AS chain, t.monitored_account_id, t.deposit_route_id,
+       t.asset_id, a.symbol AS asset_symbol, a.decimals AS asset_decimals,
+       t.tx_hash, t.event_index, t.outer_tx_hash, t.from_address, t.to_address,
+       t.memo_type, t.memo, t.amount_raw, t.status, t.block_height, t.block_hash,
+       t.confirmations, t.created_at
+FROM transactions t
+JOIN deposit_routes dr ON dr.id = t.deposit_route_id
+JOIN wallets w ON w.id = dr.wallet_id
+JOIN chains c ON c.id = t.chain_id
+JOIN assets a ON a.id = t.asset_id
+WHERE w.user_id = $1
+  AND ($2::uuid IS NULL OR dr.wallet_id = $2)
+  AND ($3::text IS NULL OR t.status = $3)
+  AND ($4::text IS NULL OR t.memo = $4)
+ORDER BY t.created_at DESC
+LIMIT $6 OFFSET $5
+`
+
+type ListTransfersForCustomerParams struct {
+	UserID      uuid.UUID
+	WalletID    uuid.NullUUID
+	Status      sql.NullString
+	Memo        sql.NullString
+	OffsetCount int32
+	LimitCount  int32
+}
+
+type ListTransfersForCustomerRow struct {
+	ID                 uuid.UUID
+	Chain              string
+	MonitoredAccountID uuid.UUID
+	DepositRouteID     uuid.NullUUID
+	AssetID            uuid.UUID
+	AssetSymbol        string
+	AssetDecimals      int32
+	TxHash             string
+	EventIndex         int32
+	OuterTxHash        sql.NullString
+	FromAddress        string
+	ToAddress          string
+	MemoType           sql.NullString
+	Memo               sql.NullString
+	AmountRaw          string
+	Status             string
+	BlockHeight        sql.NullInt64
+	BlockHash          sql.NullString
+	Confirmations      int32
+	CreatedAt          time.Time
+}
+
+// Customer-scoped via INNER JOIN through deposit_routes -> wallets: this
+// structurally excludes unrouted transfers (deposit_route_id IS NULL) from
+// ever reaching a customer — the join SHAPE itself, not a WHERE clause
+// someone could omit later (API-3's third acceptance criterion).
+func (q *Queries) ListTransfersForCustomer(ctx context.Context, arg ListTransfersForCustomerParams) ([]ListTransfersForCustomerRow, error) {
+	rows, err := q.db.QueryContext(ctx, listTransfersForCustomer,
+		arg.UserID,
+		arg.WalletID,
+		arg.Status,
+		arg.Memo,
+		arg.OffsetCount,
+		arg.LimitCount,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTransfersForCustomerRow
+	for rows.Next() {
+		var i ListTransfersForCustomerRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Chain,
+			&i.MonitoredAccountID,
+			&i.DepositRouteID,
+			&i.AssetID,
+			&i.AssetSymbol,
+			&i.AssetDecimals,
+			&i.TxHash,
+			&i.EventIndex,
+			&i.OuterTxHash,
+			&i.FromAddress,
+			&i.ToAddress,
+			&i.MemoType,
+			&i.Memo,
+			&i.AmountRaw,
+			&i.Status,
+			&i.BlockHeight,
+			&i.BlockHash,
+			&i.Confirmations,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const lockAccountForRouteCreation = `-- name: LockAccountForRouteCreation :exec

@@ -3,6 +3,7 @@ package http
 import (
 	"context"
 	"net/http"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
 	"github.com/jes-labs/inlet/internal/entity"
@@ -17,6 +18,8 @@ type Store interface {
 	GetWalletForUser(ctx context.Context, walletID, userID string) (*entity.Wallet, error)
 	CreateDepositRoute(ctx context.Context, walletID, userID, chainName string) (entity.DepositRoute, error)
 	DeactivateDepositRoute(ctx context.Context, routeID, userID string) error
+	ListTransfersForCustomer(ctx context.Context, filter entity.ListTransfersFilter) ([]entity.CustomerTransfer, error)
+	GetTransferForCustomer(ctx context.Context, transferID, userID string) (*entity.CustomerTransfer, error)
 }
 
 // Handlers carries the dependencies of the public API surface.
@@ -30,14 +33,94 @@ func (h *Handlers) healthz(c *gin.Context) {
 	respond(c, http.StatusOK, healthOK)
 }
 
+func (h *Handlers) getProof(c *gin.Context) {
+	notImplemented(c, "merkle proof")
+}
+
 func (h *Handlers) listTransfers(c *gin.Context) {
-	notImplemented(c, "list transfers")
+	identity, ok := CustomerIdentityFromContext(c.Request.Context())
+	if !ok {
+		respond(c, http.StatusUnauthorized, errorResponse{Error: "missing customer identity"})
+		return
+	}
+	filter := entity.ListTransfersFilter{UserID: identity.UserID, Limit: 20, Offset: 0}
+
+	if wID := c.Query("wallet_id"); wID != "" {
+		filter.WalletID = &wID
+	}
+	if status := c.Query("status"); status != "" {
+		filter.Status = &status
+	}
+	if memo := c.Query("memo"); memo != "" {
+		filter.Memo = &memo
+	}
+
+	if limitStr := c.Query("limit"); limitStr != "" {
+		if limit, err := strconv.Atoi(limitStr); err == nil && limit > 0 {
+			if limit > 100 {
+				limit = 100
+			}
+			filter.Limit = int32(limit)
+		}
+	}
+
+	if offsetStr := c.Query("offset"); offsetStr != "" {
+		if offset, err := strconv.Atoi(offsetStr); err == nil && offset >= 0 {
+			filter.Offset = int32(offset)
+		}
+	}
+
+	transfers, err := h.Store.ListTransfersForCustomer(c.Request.Context(), filter)
+	if err != nil {
+		respond(c, http.StatusInternalServerError, errorResponse{Error: "failed to list transfers"})
+		return
+	}
+
+	if transfers == nil {
+		transfers = []entity.CustomerTransfer{}
+	}
+
+	respond(c, http.StatusOK, gin.H{"data": transfers})
 }
 
 func (h *Handlers) getTransfer(c *gin.Context) {
-	notImplemented(c, "get transfer")
+	identity, ok := CustomerIdentityFromContext(c.Request.Context())
+	if !ok {
+		respond(c, http.StatusUnauthorized, errorResponse{Error: "missing customer identity"})
+		return
+	}
+
+	transferID := c.Param("id")
+	if transferID == "" {
+		respond(c, http.StatusBadRequest, errorResponse{Error: "transfer id required"})
+		return
+	}
+
+	transfer, err := h.Store.GetTransferForCustomer(c.Request.Context(), transferID, identity.UserID)
+	if err != nil {
+		respond(c, http.StatusInternalServerError, errorResponse{Error: "failed to get transfer"})
+		return
+	}
+	if transfer == nil {
+		respond(c, http.StatusNotFound, errorResponse{Error: "transfer not found"})
+		return
+	}
+
+	respond(c, http.StatusOK, gin.H{"data": transfer})
 }
 
-func (h *Handlers) getProof(c *gin.Context) {
-	notImplemented(c, "merkle proof")
+func getUserIDFromContext(c *gin.Context) string {
+	// 1. Check Gin Context Map
+	if userID, exists := c.Get("user_id"); exists {
+		if idStr, ok := userID.(string); ok && idStr != "" {
+			return idStr
+		}
+	}
+
+	// 2. Check Request Context (CustomerIdentity injected by auth middleware)
+	if identity, ok := c.Request.Context().Value(customerIdentityKey).(*CustomerIdentity); ok && identity != nil {
+		return identity.UserID
+	}
+
+	return ""
 }

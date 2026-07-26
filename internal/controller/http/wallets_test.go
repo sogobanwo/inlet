@@ -18,26 +18,54 @@ func init() { gin.SetMode(gin.TestMode) }
 
 // fakeStore satisfies the Store interface for handler-level tests, no DB.
 type fakeStore struct {
-	createWalletFn func(ctx context.Context, userID string, label *string) (entity.Wallet, error)
-	getWalletFn    func(ctx context.Context, walletID, userID string) (*entity.Wallet, error)
-	createRouteFn  func(ctx context.Context, walletID, userID, chain string) (entity.DepositRoute, error)
-	deactivateFn   func(ctx context.Context, routeID, userID string) error
+	createWalletFn  func(ctx context.Context, userID string, label *string) (entity.Wallet, error)
+	getWalletFn     func(ctx context.Context, walletID, userID string) (*entity.Wallet, error)
+	createRouteFn   func(ctx context.Context, walletID, userID, chain string) (entity.DepositRoute, error)
+	deactivateFn    func(ctx context.Context, routeID, userID string) error
+	listTransfersFn func(ctx context.Context, filter entity.ListTransfersFilter) ([]entity.CustomerTransfer, error)
+	getTransferFn   func(ctx context.Context, transferID, userID string) (*entity.CustomerTransfer, error)
 }
 
 func (f *fakeStore) CreateWallet(ctx context.Context, userID string, label *string) (entity.Wallet, error) {
-	return f.createWalletFn(ctx, userID, label)
+	if f.createWalletFn != nil {
+		return f.createWalletFn(ctx, userID, label)
+	}
+	return entity.Wallet{}, nil
 }
 
 func (f *fakeStore) GetWalletForUser(ctx context.Context, walletID, userID string) (*entity.Wallet, error) {
-	return f.getWalletFn(ctx, walletID, userID)
+	if f.getWalletFn != nil {
+		return f.getWalletFn(ctx, walletID, userID)
+	}
+	return nil, nil
 }
 
 func (f *fakeStore) CreateDepositRoute(ctx context.Context, walletID, userID, chain string) (entity.DepositRoute, error) {
-	return f.createRouteFn(ctx, walletID, userID, chain)
+	if f.createRouteFn != nil {
+		return f.createRouteFn(ctx, walletID, userID, chain)
+	}
+	return entity.DepositRoute{}, nil
 }
 
 func (f *fakeStore) DeactivateDepositRoute(ctx context.Context, routeID, userID string) error {
-	return f.deactivateFn(ctx, routeID, userID)
+	if f.deactivateFn != nil {
+		return f.deactivateFn(ctx, routeID, userID)
+	}
+	return nil
+}
+
+func (f *fakeStore) ListTransfersForCustomer(ctx context.Context, filter entity.ListTransfersFilter) ([]entity.CustomerTransfer, error) {
+	if f.listTransfersFn != nil {
+		return f.listTransfersFn(ctx, filter)
+	}
+	return []entity.CustomerTransfer{}, nil
+}
+
+func (f *fakeStore) GetTransferForCustomer(ctx context.Context, transferID, userID string) (*entity.CustomerTransfer, error) {
+	if f.getTransferFn != nil {
+		return f.getTransferFn(ctx, transferID, userID)
+	}
+	return nil, nil
 }
 
 // newTestContext builds a *gin.Context wired to a recorder, with an

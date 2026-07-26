@@ -208,3 +208,38 @@ WHERE dr.id = $1 AND dr.wallet_id = w.id AND w.user_id = $2;
 -- account's allocation queue, while leaving unrelated accounts fully
 -- unserialized (hashtext keys the lock to the account id).
 SELECT pg_advisory_xact_lock(hashtext($1::text)::bigint);
+
+-- name: ListTransfersForCustomer :many
+-- Customer-scoped via INNER JOIN through deposit_routes -> wallets: this
+-- structurally excludes unrouted transfers (deposit_route_id IS NULL) from
+-- ever reaching a customer — the join SHAPE itself, not a WHERE clause
+-- someone could omit later (API-3's third acceptance criterion).
+SELECT t.id, c.name AS chain, t.monitored_account_id, t.deposit_route_id,
+       t.asset_id, a.symbol AS asset_symbol, a.decimals AS asset_decimals,
+       t.tx_hash, t.event_index, t.outer_tx_hash, t.from_address, t.to_address,
+       t.memo_type, t.memo, t.amount_raw, t.status, t.block_height, t.block_hash,
+       t.confirmations, t.created_at
+FROM transactions t
+JOIN deposit_routes dr ON dr.id = t.deposit_route_id
+JOIN wallets w ON w.id = dr.wallet_id
+JOIN chains c ON c.id = t.chain_id
+JOIN assets a ON a.id = t.asset_id
+WHERE w.user_id = sqlc.arg(user_id)
+  AND (sqlc.narg(wallet_id)::uuid IS NULL OR dr.wallet_id = sqlc.narg(wallet_id))
+  AND (sqlc.narg(status)::text IS NULL OR t.status = sqlc.narg(status))
+  AND (sqlc.narg(memo)::text IS NULL OR t.memo = sqlc.narg(memo))
+ORDER BY t.created_at DESC
+LIMIT sqlc.arg(limit_count) OFFSET sqlc.arg(offset_count);
+
+-- name: GetTransferForCustomer :one
+SELECT t.id, c.name AS chain, t.monitored_account_id, t.deposit_route_id,
+       t.asset_id, a.symbol AS asset_symbol, a.decimals AS asset_decimals,
+       t.tx_hash, t.event_index, t.outer_tx_hash, t.from_address, t.to_address,
+       t.memo_type, t.memo, t.amount_raw, t.status, t.block_height, t.block_hash,
+       t.confirmations, t.created_at
+FROM transactions t
+JOIN deposit_routes dr ON dr.id = t.deposit_route_id
+JOIN wallets w ON w.id = dr.wallet_id
+JOIN chains c ON c.id = t.chain_id
+JOIN assets a ON a.id = t.asset_id
+WHERE t.id = sqlc.arg(transfer_id) AND w.user_id = sqlc.arg(user_id);

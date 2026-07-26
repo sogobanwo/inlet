@@ -823,3 +823,145 @@ func (p *Postgres) DeactivateDepositRoute(ctx context.Context, routeID, userID s
 	}
 	return nil
 }
+
+// internal/repo/postgres.go
+
+func (p *Postgres) ListTransfersForCustomer(ctx context.Context, filter entity.ListTransfersFilter) ([]entity.CustomerTransfer, error) {
+	userUUID, err := uuid.Parse(filter.UserID)
+	if err != nil {
+		return nil, fmt.Errorf("invalid user_id %q: %w", filter.UserID, err)
+	}
+
+	walletUUID, err := toNullUUID(filter.WalletID)
+	if err != nil {
+		return nil, fmt.Errorf("invalid wallet_id filter: %w", err)
+	}
+
+	params := sqlcgen.ListTransfersForCustomerParams{
+		UserID:      userUUID,
+		WalletID:    walletUUID,
+		Status:      toNull(filter.Status),
+		Memo:        toNull(filter.Memo),
+		OffsetCount: filter.Offset,
+		LimitCount:  filter.Limit,
+	}
+
+	rows, err := p.queries.ListTransfersForCustomer(ctx, params)
+	if err != nil {
+		return nil, fmt.Errorf("db list transfers for customer: %w", err)
+	}
+
+	transfers := make([]entity.CustomerTransfer, len(rows))
+	for i, row := range rows {
+		transfers[i] = mapListRowToCustomerTransfer(row)
+	}
+
+	return transfers, nil
+}
+
+func (p *Postgres) GetTransferForCustomer(ctx context.Context, transferID, userID string) (*entity.CustomerTransfer, error) {
+	tUUID, err := uuid.Parse(transferID)
+	if err != nil {
+		return nil, fmt.Errorf("invalid transfer_id %q: %w", transferID, err)
+	}
+	uUUID, err := uuid.Parse(userID)
+	if err != nil {
+		return nil, fmt.Errorf("invalid user_id %q: %w", userID, err)
+	}
+
+	row, err := p.queries.GetTransferForCustomer(ctx, sqlcgen.GetTransferForCustomerParams{
+		TransferID: tUUID,
+		UserID:     uUUID,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil // Return nil so HTTP layer can respond with 404
+	}
+	if err != nil {
+		return nil, fmt.Errorf("db get transfer for customer: %w", err)
+	}
+
+	t := mapGetRowToCustomerTransfer(row)
+	return &t, nil
+}
+
+func mapListRowToCustomerTransfer(row sqlcgen.ListTransfersForCustomerRow) entity.CustomerTransfer {
+	t := entity.CustomerTransfer{
+		ID:                 row.ID.String(),
+		Chain:              row.Chain,
+		MonitoredAccountID: row.MonitoredAccountID.String(),
+		AssetID:            row.AssetID.String(),
+		AssetSymbol:        row.AssetSymbol,
+		AssetDecimals:      int(row.AssetDecimals),
+		TxHash:             row.TxHash,
+		EventIndex:         int(row.EventIndex),
+		From:               row.FromAddress,
+		To:                 row.ToAddress,
+		AmountRaw:          row.AmountRaw,
+		Status:             row.Status,
+		Confirmations:      int(row.Confirmations),
+		CreatedAt:          row.CreatedAt,
+	}
+
+	if row.DepositRouteID.Valid {
+		s := row.DepositRouteID.UUID.String()
+		t.DepositRouteID = &s
+	}
+	if row.OuterTxHash.Valid {
+		t.OuterTxHash = &row.OuterTxHash.String
+	}
+	if row.MemoType.Valid {
+		t.MemoType = &row.MemoType.String
+	}
+	if row.Memo.Valid {
+		t.Memo = &row.Memo.String
+	}
+	if row.BlockHeight.Valid {
+		t.BlockHeight = &row.BlockHeight.Int64
+	}
+	if row.BlockHash.Valid {
+		t.BlockHash = &row.BlockHash.String
+	}
+
+	return t
+}
+
+func mapGetRowToCustomerTransfer(row sqlcgen.GetTransferForCustomerRow) entity.CustomerTransfer {
+	t := entity.CustomerTransfer{
+		ID:                 row.ID.String(),
+		Chain:              row.Chain,
+		MonitoredAccountID: row.MonitoredAccountID.String(),
+		AssetID:            row.AssetID.String(),
+		AssetSymbol:        row.AssetSymbol,
+		AssetDecimals:      int(row.AssetDecimals),
+		TxHash:             row.TxHash,
+		EventIndex:         int(row.EventIndex),
+		From:               row.FromAddress,
+		To:                 row.ToAddress,
+		AmountRaw:          row.AmountRaw,
+		Status:             row.Status,
+		Confirmations:      int(row.Confirmations),
+		CreatedAt:          row.CreatedAt,
+	}
+
+	if row.DepositRouteID.Valid {
+		s := row.DepositRouteID.UUID.String()
+		t.DepositRouteID = &s
+	}
+	if row.OuterTxHash.Valid {
+		t.OuterTxHash = &row.OuterTxHash.String
+	}
+	if row.MemoType.Valid {
+		t.MemoType = &row.MemoType.String
+	}
+	if row.Memo.Valid {
+		t.Memo = &row.Memo.String
+	}
+	if row.BlockHeight.Valid {
+		t.BlockHeight = &row.BlockHeight.Int64
+	}
+	if row.BlockHash.Valid {
+		t.BlockHash = &row.BlockHash.String
+	}
+
+	return t
+}

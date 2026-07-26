@@ -4,6 +4,39 @@ package entity
 
 import "time"
 
+// internal/entity/transfer.go
+
+type ListTransfersFilter struct {
+	UserID   string
+	WalletID *string
+	Status   *string
+	Memo     *string
+	Offset   int32
+	Limit    int32
+}
+
+// CustomerTransfer carries transfer facts joined with human-readable chain and asset attributes.
+type CustomerTransfer struct {
+	ID                 string
+	Chain              string
+	MonitoredAccountID string
+	DepositRouteID     *string
+	AssetID            string
+	AssetSymbol        string
+	AssetDecimals      int
+	TxHash             string
+	EventIndex         int
+	OuterTxHash        *string
+	From, To           string
+	MemoType, Memo     *string
+	AmountRaw          string // base units as decimal string (uint256-safe)
+	Status             string
+	BlockHeight        *int64
+	BlockHash          *string
+	Confirmations      int
+	CreatedAt          time.Time
+}
+
 // Transfer is one value-movement event (FR-ING-1): an ERC-20 log, a Stellar
 // payment operation, a Solana instruction  never a whole transaction.
 type Transfer struct {
