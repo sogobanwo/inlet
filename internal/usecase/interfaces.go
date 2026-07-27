@@ -13,7 +13,7 @@ type AdminIdentity struct {
 	Role        string
 }
 
-// AdminMutationMeta carries the actor/request context an audit row needs 
+// AdminMutationMeta carries the actor/request context an audit row needs
 // supplied by the HTTP layer from AdminSessionAuth's context, never
 // invented by usecase/repo.
 type AdminMutationMeta struct {
@@ -31,7 +31,7 @@ type AdminCredentialStore interface {
 type AdminSessionStore interface {
 	CreateAdminSession(ctx context.Context, adminUserID, tokenHash string, expiresAt time.Time) error
 	TouchAdminLastLogin(ctx context.Context, adminUserID string) error
-	// ValidateAdminSession returns (nil, nil) for missing/expired/inactive 
+	// ValidateAdminSession returns (nil, nil) for missing/expired/inactive
 	// not found is not an error.
 	ValidateAdminSession(ctx context.Context, tokenHash string) (*AdminIdentity, error)
 }
