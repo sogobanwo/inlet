@@ -227,7 +227,7 @@ func seedTestTransfer(t *testing.T, db *sql.DB, chainID, assetID, accountID stri
 }
 
 // seedBulkTransactionsWithMemo inserts n unrelated, noisy transactions
-// (different tx_hash per row, no deposit_route_id — so they're irrelevant
+// (different tx_hash per row, no deposit_route_id  so they're irrelevant
 // to any one customer's scoping) to make the target row's index lookup
 // actually cheaper than a sequential scan, the same way the ING-6 partial-
 // index test needed realistic volume rather than a near-empty table.

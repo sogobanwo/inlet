@@ -509,7 +509,7 @@ func (p *Postgres) MonitoredAccountID(ctx context.Context, chainID, address stri
 		Address: address,
 	})
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil // not monitored — skip silently (ING-5)
+		return nil, nil // not monitored  skip silently (ING-5)
 	}
 	if err != nil {
 		return nil, err
@@ -675,7 +675,7 @@ func (p *Postgres) CreateWallet(ctx context.Context, userID string, label *strin
 func (p *Postgres) GetWalletForUser(ctx context.Context, walletID, userID string) (*entity.Wallet, error) {
 	wid, err := uuid.Parse(walletID)
 	if err != nil {
-		return nil, nil // malformed id treated as not-found — no leak distinguishing invalid from nonexistent
+		return nil, nil // malformed id treated as not-found  no leak distinguishing invalid from nonexistent
 	}
 	uid, err := uuid.Parse(userID)
 	if err != nil {
@@ -762,7 +762,7 @@ func (p *Postgres) tryCreateDepositRoute(ctx context.Context, accountID, chainID
 	defer func() { _ = tx.Rollback() }()
 	q := p.queries.WithTx(tx)
 
-	// Serialize route creation for THIS account only — closes the race the
+	// Serialize route creation for THIS account only  closes the race the
 	// hammer test found. Blocks here until any other in-flight route
 	// creation for the same account commits or rolls back.
 	if err := q.LockAccountForRouteCreation(ctx, accountID.String()); err != nil {

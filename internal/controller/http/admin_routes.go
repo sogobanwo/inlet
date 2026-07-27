@@ -15,7 +15,7 @@ type adminAuther interface {
 }
 
 type AdminHandlers struct {
-	Auth adminAuther // was *usecase.AdminService — *usecase.AdminService already satisfies this
+	Auth adminAuther // was *usecase.AdminService *usecase.AdminService already satisfies this
 	Tx   usecase.AdminMutationTxBeginner
 }
 
@@ -101,7 +101,7 @@ func (h *AdminHandlers) createMonitoredAccount(c *gin.Context) {
 	respond(c, http.StatusCreated, monitoredAccountResponse{ID: id})
 }
 
-// deactivateMonitoredAccount: DELETE /admin/monitored-accounts/:id — never
+// deactivateMonitoredAccount: DELETE /admin/monitored-accounts/:id never
 // hard-delete, matching this schema's RESTRICT convention elsewhere.
 func (h *AdminHandlers) deactivateMonitoredAccount(c *gin.Context) {
 	identity, ok := AdminIdentityFromContext(c.Request.Context())

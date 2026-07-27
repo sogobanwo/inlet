@@ -78,7 +78,7 @@ WHERE dr.id = $1 AND we.active
 `
 
 // webhook_endpoints.user_id references the WALLET'S OWNING USER, not the
-// wallet directly — fan-out is per-user, matching the FK the schema
+// wallet directly  fan-out is per-user, matching the FK the schema
 // actually has.
 func (q *Queries) ActiveEndpointsForDepositRoute(ctx context.Context, id uuid.UUID) ([]uuid.UUID, error) {
 	rows, err := q.db.QueryContext(ctx, activeEndpointsForDepositRoute, id)
@@ -227,7 +227,7 @@ SELECT last_processed_height FROM chain_sync_status WHERE chain_id = $1
 `
 
 // Tip proxy for confirmation math is the INGESTER'S OWN cursor, never a
-// live RPC call — see usecase.ChainTipReader doc for why.
+// live RPC call  see usecase.ChainTipReader doc for why.
 func (q *Queries) ChainTipHeight(ctx context.Context, chainID uuid.UUID) (int64, error) {
 	row := q.db.QueryRowContext(ctx, chainTipHeight, chainID)
 	var last_processed_height int64
@@ -314,7 +314,7 @@ type DeactivateDepositRouteForUserParams struct {
 	UserID uuid.UUID
 }
 
-// Scoped update, not a separate ownership check + update — a route
+// Scoped update, not a separate ownership check + update  a route
 // belonging to a different customer's wallet matches zero rows, same
 // no-existence-leak pattern as GetWalletForUser.
 func (q *Queries) DeactivateDepositRouteForUser(ctx context.Context, arg DeactivateDepositRouteForUserParams) (int64, error) {
@@ -483,7 +483,7 @@ type GetWalletForUserRow struct {
 	CreatedAt time.Time
 }
 
-// Cross-tenant scoping happens HERE, in the WHERE clause — not as a
+// Cross-tenant scoping happens HERE, in the WHERE clause  not as a
 // post-query ownership check. A wallet belonging to a different user is
 // indistinguishable from a nonexistent one (API-1's no-existence-leak
 // criterion: 404, never 403).
@@ -503,7 +503,7 @@ const hasWholeAccountRoute = `-- name: HasWholeAccountRoute :one
 SELECT EXISTS(SELECT 1 FROM deposit_routes WHERE monitored_account_id = $1 AND memo IS NULL) AS taken
 `
 
-// The unique index is NULLS NOT DISTINCT regardless of `active` — a
+// The unique index is NULLS NOT DISTINCT regardless of `active`  a
 // deactivated whole-account route (T15b: deactivate, never delete) still
 // occupies its slot, so this check must not filter on active either.
 func (q *Queries) HasWholeAccountRoute(ctx context.Context, monitoredAccountID uuid.UUID) (bool, error) {
@@ -528,7 +528,7 @@ type InsertAdminAuditLogParams struct {
 }
 
 // Written inside the SAME transaction as the mutation it records
-// (AdminMutationTx), satisfying FR-AUD-2's atomicity requirement — the
+// (AdminMutationTx), satisfying FR-AUD-2's atomicity requirement  the
 // prior AdminAudit HTTP-middleware design couldn't deliver this, since it
 // wrapped a handler whose own transaction had already committed by the
 // time the middleware ran.
@@ -731,7 +731,7 @@ type ListTransfersForCustomerRow struct {
 
 // Customer-scoped via INNER JOIN through deposit_routes -> wallets: this
 // structurally excludes unrouted transfers (deposit_route_id IS NULL) from
-// ever reaching a customer — the join SHAPE itself, not a WHERE clause
+// ever reaching a customer  the join SHAPE itself, not a WHERE clause
 // someone could omit later (API-3's third acceptance criterion).
 func (q *Queries) ListTransfersForCustomer(ctx context.Context, arg ListTransfersForCustomerParams) ([]ListTransfersForCustomerRow, error) {
 	rows, err := q.db.QueryContext(ctx, listTransfersForCustomer,
@@ -809,7 +809,7 @@ WHERE monitored_account_id = $1 AND memo_type = 'id'
 
 // IMPLEMENTATION.md §6: monotonically increasing uint64 starting above
 // 1000. This picks a good candidate; the unique index (T12b) is the actual
-// collision defense — the caller retries on violation, recomputing this.
+// collision defense  the caller retries on violation, recomputing this.
 func (q *Queries) NextIDMemo(ctx context.Context, monitoredAccountID uuid.UUID) (int64, error) {
 	row := q.db.QueryRowContext(ctx, nextIDMemo, monitoredAccountID)
 	var next_memo int64
@@ -856,7 +856,7 @@ type PollConfirmationsRow struct {
 // already flipped by a concurrent transaction no longer matches
 // status='pending' and simply won't appear here. Every returned row WAS
 // pending before this statement ran, so status='confirmed' in the result
-// IS "just confirmed" — no separate flag needed.
+// IS "just confirmed"  no separate flag needed.
 func (q *Queries) PollConfirmations(ctx context.Context, arg PollConfirmationsParams) ([]PollConfirmationsRow, error) {
 	rows, err := q.db.QueryContext(ctx, pollConfirmations, arg.Tip, arg.ConfirmationsRequired, arg.ChainID)
 	if err != nil {
@@ -920,7 +920,7 @@ type ResolveOrCreateAssetRow struct {
 
 // ING-7 unknown-asset policy: atomic resolve-or-auto-provision. The no-op
 // DO UPDATE (rather than DO NOTHING) is required to get RETURNING on the
-// conflict path too — and critically, it must NOT touch decimals/active on
+// conflict path too  and critically, it must NOT touch decimals/active on
 // conflict, so a race between two ingesters (or a legitimate re-seed)
 // never silently downgrades an already-verified (active=true) asset back
 // toward the inserted values.

@@ -117,7 +117,7 @@ func TestCreateDepositRoute_DifferentCustomerAfterWholeAccountTaken(t *testing.T
 
 // TestCreateDepositRoute_DeactivatedWholeAccountRoute_StillBlocksNewOne
 // proves the slot stays occupied even after deactivation (T15b: deactivate,
-// never delete) — HasWholeAccountRoute must not filter on active.
+// never delete)  HasWholeAccountRoute must not filter on active.
 func TestCreateDepositRoute_DeactivatedWholeAccountRoute_StillBlocksNewOne(t *testing.T) {
 	db := openTestDB(t)
 	fx := seedFixture(t, db, false, nil, nil)
@@ -139,7 +139,7 @@ func TestCreateDepositRoute_DeactivatedWholeAccountRoute_StillBlocksNewOne(t *te
 		t.Fatalf("create after deactivated whole-account: %v", err)
 	}
 	if routeB.MemoType == nil {
-		t.Fatal("expected a memo route — the whole-account slot must stay occupied even after deactivation")
+		t.Fatal("expected a memo route  the whole-account slot must stay occupied even after deactivation")
 	}
 }
 
@@ -174,7 +174,7 @@ func TestCreateDepositRoute_CrossTenantWallet_ReturnsWalletNotFound(t *testing.T
 	otherUser, _ := seedSecondWalletUser(t, db)
 
 	// otherUser trying to create a route on fx's wallet, which belongs to a
-	// different user — same no-existence-leak pattern as GetWalletForUser.
+	// different user  same no-existence-leak pattern as GetWalletForUser.
 	_, err := pg.CreateDepositRoute(context.Background(), fx.WalletID, otherUser, chainName(t, db, fx.ChainID))
 	if !errors.Is(err, repo.ErrWalletNotFound) {
 		t.Fatalf("expected ErrWalletNotFound for cross-tenant wallet access, got %v", err)
@@ -244,7 +244,7 @@ func TestDeactivateDepositRoute_Nonexistent_ReturnsNotFound(t *testing.T) {
 // TestCreateDepositRoute_ConcurrentCreations_NoDuplicateMemos is the actual
 // point of this issue: many goroutines racing to create routes on the SAME
 // account must never produce duplicate memos, and exactly one of them
-// (whoever wins the race) gets the whole-account slot — proven under a
+// (whoever wins the race) gets the whole-account slot  proven under a
 // real race with the Go race detector watching, not asserted by argument.
 func TestCreateDepositRoute_ConcurrentCreations_NoDuplicateMemos(t *testing.T) {
 	db := openTestDB(t)

@@ -70,7 +70,7 @@ func (f *fakeStore) GetTransferForCustomer(ctx context.Context, transferID, user
 
 // newTestContext builds a *gin.Context wired to a recorder, with an
 // optional customer identity injected the same way AdminSessionAuth/
-// APIKeyAuth attach it in production — via the request's context, not
+// APIKeyAuth attach it in production  via the request's context, not
 // gin's own key/value map (see the fix in middleware.go).
 func newTestContext(method, path string, body any, identity *CustomerIdentity, params gin.Params) (*gin.Context, *httptest.ResponseRecorder) {
 	rec := httptest.NewRecorder()
@@ -170,7 +170,7 @@ func TestGetWallet_Success_Returns200(t *testing.T) {
 // TestGetWallet_NotFoundOrCrossTenant_Returns404NotLeaked is the
 // acceptance-criteria test: whether the wallet doesn't exist at all, or
 // belongs to a different customer, GetWalletForUser returns nil either
-// way (that's the whole point — see GetWalletForUser's own doc comment)
+// way (that's the whole point  see GetWalletForUser's own doc comment)
 // and the handler must map BOTH to an identical 404, never a 403.
 func TestGetWallet_NotFoundOrCrossTenant_Returns404NotLeaked(t *testing.T) {
 	store := &fakeStore{getWalletFn: func(context.Context, string, string) (*entity.Wallet, error) {

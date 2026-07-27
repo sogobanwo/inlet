@@ -20,7 +20,7 @@ type depositRouteResponse struct {
 	Memo     *string `json:"memo,omitempty"`
 }
 
-// createDepositRoute: POST /v1/wallets/:id/deposit-routes — allocates a
+// createDepositRoute: POST /v1/wallets/:id/deposit-routes  allocates a
 // platform-assigned memo, or the whole-account slot if unclaimed, inside
 // the route-creation transaction (IMPLEMENTATION.md §6). Memos are NEVER
 // user-supplied (FR-RTE-4) the request only names the chain.
