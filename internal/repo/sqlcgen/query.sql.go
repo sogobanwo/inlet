@@ -78,7 +78,7 @@ WHERE dr.id = $1 AND we.active
 `
 
 // webhook_endpoints.user_id references the WALLET'S OWNING USER, not the
-// wallet directly  fan-out is per-user, matching the FK the schema
+// wallet directly — fan-out is per-user, matching the FK the schema
 // actually has.
 func (q *Queries) ActiveEndpointsForDepositRoute(ctx context.Context, id uuid.UUID) ([]uuid.UUID, error) {
 	rows, err := q.db.QueryContext(ctx, activeEndpointsForDepositRoute, id)
@@ -227,7 +227,7 @@ SELECT last_processed_height FROM chain_sync_status WHERE chain_id = $1
 `
 
 // Tip proxy for confirmation math is the INGESTER'S OWN cursor, never a
-// live RPC call  see usecase.ChainTipReader doc for why.
+// live RPC call — see usecase.ChainTipReader doc for why.
 func (q *Queries) ChainTipHeight(ctx context.Context, chainID uuid.UUID) (int64, error) {
 	row := q.db.QueryRowContext(ctx, chainTipHeight, chainID)
 	var last_processed_height int64
@@ -273,33 +273,48 @@ func (q *Queries) CreateMonitoredAccount(ctx context.Context, arg CreateMonitore
 }
 
 const createWallet = `-- name: CreateWallet :one
-INSERT INTO wallets (user_id, label)
-VALUES ($1, $2)
-RETURNING id, user_id, label, created_at
+INSERT INTO wallets (user_id, environment, label)
+VALUES ($1, $2, $3)
+RETURNING id, user_id, environment, label, created_at
 `
 
 type CreateWalletParams struct {
-	UserID uuid.UUID
-	Label  sql.NullString
+	UserID      uuid.UUID
+	Environment string
+	Label       sql.NullString
 }
 
 type CreateWalletRow struct {
-	ID        uuid.UUID
-	UserID    uuid.UUID
-	Label     sql.NullString
-	CreatedAt time.Time
+	ID          uuid.UUID
+	UserID      uuid.UUID
+	Environment string
+	Label       sql.NullString
+	CreatedAt   time.Time
 }
 
 func (q *Queries) CreateWallet(ctx context.Context, arg CreateWalletParams) (CreateWalletRow, error) {
-	row := q.db.QueryRowContext(ctx, createWallet, arg.UserID, arg.Label)
+	row := q.db.QueryRowContext(ctx, createWallet, arg.UserID, arg.Environment, arg.Label)
 	var i CreateWalletRow
 	err := row.Scan(
 		&i.ID,
 		&i.UserID,
+		&i.Environment,
 		&i.Label,
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const deactivateAPIKey = `-- name: DeactivateAPIKey :execrows
+UPDATE api_keys SET active = false WHERE id = $1
+`
+
+func (q *Queries) DeactivateAPIKey(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deactivateAPIKey, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const deactivateDepositRouteForUser = `-- name: DeactivateDepositRouteForUser :execrows
@@ -314,7 +329,7 @@ type DeactivateDepositRouteForUserParams struct {
 	UserID uuid.UUID
 }
 
-// Scoped update, not a separate ownership check + update  a route
+// Scoped update, not a separate ownership check + update — a route
 // belonging to a different customer's wallet matches zero rows, same
 // no-existence-leak pattern as GetWalletForUser.
 func (q *Queries) DeactivateDepositRouteForUser(ctx context.Context, arg DeactivateDepositRouteForUserParams) (int64, error) {
@@ -408,12 +423,13 @@ JOIN deposit_routes dr ON dr.id = t.deposit_route_id
 JOIN wallets w ON w.id = dr.wallet_id
 JOIN chains c ON c.id = t.chain_id
 JOIN assets a ON a.id = t.asset_id
-WHERE t.id = $1 AND w.user_id = $2
+WHERE t.id = $1 AND w.user_id = $2 AND w.environment = $3
 `
 
 type GetTransferForCustomerParams struct {
-	TransferID uuid.UUID
-	UserID     uuid.UUID
+	TransferID  uuid.UUID
+	UserID      uuid.UUID
+	Environment string
 }
 
 type GetTransferForCustomerRow struct {
@@ -440,7 +456,7 @@ type GetTransferForCustomerRow struct {
 }
 
 func (q *Queries) GetTransferForCustomer(ctx context.Context, arg GetTransferForCustomerParams) (GetTransferForCustomerRow, error) {
-	row := q.db.QueryRowContext(ctx, getTransferForCustomer, arg.TransferID, arg.UserID)
+	row := q.db.QueryRowContext(ctx, getTransferForCustomer, arg.TransferID, arg.UserID, arg.Environment)
 	var i GetTransferForCustomerRow
 	err := row.Scan(
 		&i.ID,
@@ -468,31 +484,34 @@ func (q *Queries) GetTransferForCustomer(ctx context.Context, arg GetTransferFor
 }
 
 const getWalletForUser = `-- name: GetWalletForUser :one
-SELECT id, user_id, label, created_at FROM wallets WHERE id = $1 AND user_id = $2
+SELECT id, user_id, environment, label, created_at
+FROM wallets WHERE id = $1 AND user_id = $2 AND environment = $3
 `
 
 type GetWalletForUserParams struct {
-	ID     uuid.UUID
-	UserID uuid.UUID
+	ID          uuid.UUID
+	UserID      uuid.UUID
+	Environment string
 }
 
 type GetWalletForUserRow struct {
-	ID        uuid.UUID
-	UserID    uuid.UUID
-	Label     sql.NullString
-	CreatedAt time.Time
+	ID          uuid.UUID
+	UserID      uuid.UUID
+	Environment string
+	Label       sql.NullString
+	CreatedAt   time.Time
 }
 
-// Cross-tenant scoping happens HERE, in the WHERE clause  not as a
-// post-query ownership check. A wallet belonging to a different user is
-// indistinguishable from a nonexistent one (API-1's no-existence-leak
-// criterion: 404, never 403).
+// Environment scoping happens HERE, same principle as the existing
+// user_id scoping: a sandbox key querying a production wallet must be
+// indistinguishable from that wallet not existing (FR-TEN-2 / API-4).
 func (q *Queries) GetWalletForUser(ctx context.Context, arg GetWalletForUserParams) (GetWalletForUserRow, error) {
-	row := q.db.QueryRowContext(ctx, getWalletForUser, arg.ID, arg.UserID)
+	row := q.db.QueryRowContext(ctx, getWalletForUser, arg.ID, arg.UserID, arg.Environment)
 	var i GetWalletForUserRow
 	err := row.Scan(
 		&i.ID,
 		&i.UserID,
+		&i.Environment,
 		&i.Label,
 		&i.CreatedAt,
 	)
@@ -503,7 +522,7 @@ const hasWholeAccountRoute = `-- name: HasWholeAccountRoute :one
 SELECT EXISTS(SELECT 1 FROM deposit_routes WHERE monitored_account_id = $1 AND memo IS NULL) AS taken
 `
 
-// The unique index is NULLS NOT DISTINCT regardless of `active`  a
+// The unique index is NULLS NOT DISTINCT regardless of `active` — a
 // deactivated whole-account route (T15b: deactivate, never delete) still
 // occupies its slot, so this check must not filter on active either.
 func (q *Queries) HasWholeAccountRoute(ctx context.Context, monitoredAccountID uuid.UUID) (bool, error) {
@@ -511,6 +530,25 @@ func (q *Queries) HasWholeAccountRoute(ctx context.Context, monitoredAccountID u
 	var taken bool
 	err := row.Scan(&taken)
 	return taken, err
+}
+
+const insertAPIKey = `-- name: InsertAPIKey :one
+INSERT INTO api_keys (user_id, key_hash, environment, active)
+VALUES ($1, $2, $3, true)
+RETURNING id
+`
+
+type InsertAPIKeyParams struct {
+	UserID      uuid.UUID
+	KeyHash     string
+	Environment string
+}
+
+func (q *Queries) InsertAPIKey(ctx context.Context, arg InsertAPIKeyParams) (uuid.UUID, error) {
+	row := q.db.QueryRowContext(ctx, insertAPIKey, arg.UserID, arg.KeyHash, arg.Environment)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const insertAdminAuditLog = `-- name: InsertAdminAuditLog :exec
@@ -528,7 +566,7 @@ type InsertAdminAuditLogParams struct {
 }
 
 // Written inside the SAME transaction as the mutation it records
-// (AdminMutationTx), satisfying FR-AUD-2's atomicity requirement  the
+// (AdminMutationTx), satisfying FR-AUD-2's atomicity requirement — the
 // prior AdminAudit HTTP-middleware design couldn't deliver this, since it
 // wrapped a handler whose own transaction had already committed by the
 // time the middleware ran.
@@ -690,15 +728,17 @@ JOIN wallets w ON w.id = dr.wallet_id
 JOIN chains c ON c.id = t.chain_id
 JOIN assets a ON a.id = t.asset_id
 WHERE w.user_id = $1
-  AND ($2::uuid IS NULL OR dr.wallet_id = $2)
-  AND ($3::text IS NULL OR t.status = $3)
-  AND ($4::text IS NULL OR t.memo = $4)
+  AND w.environment = $2
+  AND ($3::uuid IS NULL OR dr.wallet_id = $3)
+  AND ($4::text IS NULL OR t.status = $4)
+  AND ($5::text IS NULL OR t.memo = $5)
 ORDER BY t.created_at DESC
-LIMIT $6 OFFSET $5
+LIMIT $7 OFFSET $6
 `
 
 type ListTransfersForCustomerParams struct {
 	UserID      uuid.UUID
+	Environment string
 	WalletID    uuid.NullUUID
 	Status      sql.NullString
 	Memo        sql.NullString
@@ -729,13 +769,10 @@ type ListTransfersForCustomerRow struct {
 	CreatedAt          time.Time
 }
 
-// Customer-scoped via INNER JOIN through deposit_routes -> wallets: this
-// structurally excludes unrouted transfers (deposit_route_id IS NULL) from
-// ever reaching a customer  the join SHAPE itself, not a WHERE clause
-// someone could omit later (API-3's third acceptance criterion).
 func (q *Queries) ListTransfersForCustomer(ctx context.Context, arg ListTransfersForCustomerParams) ([]ListTransfersForCustomerRow, error) {
 	rows, err := q.db.QueryContext(ctx, listTransfersForCustomer,
 		arg.UserID,
+		arg.Environment,
 		arg.WalletID,
 		arg.Status,
 		arg.Memo,
@@ -809,7 +846,7 @@ WHERE monitored_account_id = $1 AND memo_type = 'id'
 
 // IMPLEMENTATION.md §6: monotonically increasing uint64 starting above
 // 1000. This picks a good candidate; the unique index (T12b) is the actual
-// collision defense  the caller retries on violation, recomputing this.
+// collision defense — the caller retries on violation, recomputing this.
 func (q *Queries) NextIDMemo(ctx context.Context, monitoredAccountID uuid.UUID) (int64, error) {
 	row := q.db.QueryRowContext(ctx, nextIDMemo, monitoredAccountID)
 	var next_memo int64
@@ -856,7 +893,7 @@ type PollConfirmationsRow struct {
 // already flipped by a concurrent transaction no longer matches
 // status='pending' and simply won't appear here. Every returned row WAS
 // pending before this statement ran, so status='confirmed' in the result
-// IS "just confirmed"  no separate flag needed.
+// IS "just confirmed" — no separate flag needed.
 func (q *Queries) PollConfirmations(ctx context.Context, arg PollConfirmationsParams) ([]PollConfirmationsRow, error) {
 	rows, err := q.db.QueryContext(ctx, pollConfirmations, arg.Tip, arg.ConfirmationsRequired, arg.ChainID)
 	if err != nil {
@@ -920,7 +957,7 @@ type ResolveOrCreateAssetRow struct {
 
 // ING-7 unknown-asset policy: atomic resolve-or-auto-provision. The no-op
 // DO UPDATE (rather than DO NOTHING) is required to get RETURNING on the
-// conflict path too  and critically, it must NOT touch decimals/active on
+// conflict path too — and critically, it must NOT touch decimals/active on
 // conflict, so a race between two ingesters (or a legitimate re-seed)
 // never silently downgrades an already-verified (active=true) asset back
 // toward the inserted values.

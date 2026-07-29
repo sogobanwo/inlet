@@ -227,11 +227,12 @@ type User struct {
 }
 
 type Wallet struct {
-	ID        uuid.UUID
-	UserID    uuid.UUID
-	Label     sql.NullString
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	ID          uuid.UUID
+	UserID      uuid.UUID
+	Label       sql.NullString
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	Environment string
 }
 
 type WebhookEndpoint struct {

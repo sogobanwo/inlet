@@ -44,6 +44,7 @@ type fixture struct {
 	MonitoredAccountID string
 	AssetID            string
 	WalletID           string
+	UserID             string
 }
 
 func seedFixture(t *testing.T, db *sql.DB, withRoute bool, routeMemoType, routeMemo *string) fixture {

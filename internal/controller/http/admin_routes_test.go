@@ -26,31 +26,52 @@ type fakeAdminMutationTx struct {
 	committed     bool
 	rolledBack    bool
 	commitErr     error
+
+	// API key mocks
+	rawAPIKey   string
+	apiKeyID    string
+	apiKeyErr   error
+	deactKeyErr error
+
+	createAPIKeyFn     func(ctx context.Context, meta usecase.AdminMutationMeta, userID, environment string) (string, string, error)
+	deactivateAPIKeyFn func(ctx context.Context, meta usecase.AdminMutationMeta, keyID string) error
 }
 
-func (f *fakeAdminMutationTx) CreateMonitoredAccount(_ context.Context, _ usecase.AdminMutationMeta, _, _ string) (string, error) {
+func (f *fakeAdminMutationTx) CreateMonitoredAccount(ctx context.Context, meta usecase.AdminMutationMeta, chainID, address string) (string, error) {
 	if f.createErr != nil {
 		return "", f.createErr
 	}
-	return f.createID, nil
+	if f.createID != "" {
+		return f.createID, nil
+	}
+	return "acct-1", nil
 }
 
-func (f *fakeAdminMutationTx) DeactivateMonitoredAccount(_ context.Context, _ usecase.AdminMutationMeta, _ string) error {
+func (f *fakeAdminMutationTx) DeactivateMonitoredAccount(ctx context.Context, meta usecase.AdminMutationMeta, accountID string) error {
 	return f.deactivateErr
 }
 
-func (f *fakeAdminMutationTx) Commit() error {
-	if f.commitErr != nil {
-		return f.commitErr
+func (f *fakeAdminMutationTx) CreateAPIKey(ctx context.Context, meta usecase.AdminMutationMeta, userID, environment string) (string, string, error) {
+	if f.createAPIKeyFn != nil {
+		return f.createAPIKeyFn(ctx, meta, userID, environment)
 	}
-	f.committed = true
+	return "", "", nil
+}
+
+func (f *fakeAdminMutationTx) DeactivateAPIKey(ctx context.Context, meta usecase.AdminMutationMeta, keyID string) error {
+	if f.deactivateAPIKeyFn != nil {
+		return f.deactivateAPIKeyFn(ctx, meta, keyID)
+	}
 	return nil
 }
 
+func (f *fakeAdminMutationTx) Commit() error {
+	f.committed = true
+	return f.commitErr
+}
+
 func (f *fakeAdminMutationTx) Rollback() error {
-	if !f.committed {
-		f.rolledBack = true
-	}
+	f.rolledBack = true
 	return nil
 }
 

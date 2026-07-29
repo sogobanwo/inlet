@@ -44,6 +44,12 @@ type AdminSessionStore interface {
 type AdminMutationTx interface {
 	CreateMonitoredAccount(ctx context.Context, meta AdminMutationMeta, chainID, address string) (accountID string, err error)
 	DeactivateMonitoredAccount(ctx context.Context, meta AdminMutationMeta, accountID string) error
+	// CreateAPIKey mints a key (32 random bytes, inlet_sandbox_/inlet_live_
+	// prefix), storing only its SHA-256 hash. rawKey is returned exactly
+	// once here — nothing else in this codebase ever reconstructs or
+	// re-displays it (FR-TEN-2).
+	CreateAPIKey(ctx context.Context, meta AdminMutationMeta, userID, environment string) (rawKey, keyID string, err error)
+	DeactivateAPIKey(ctx context.Context, meta AdminMutationMeta, keyID string) error
 	Commit() error
 	Rollback() error
 }

@@ -148,16 +148,16 @@ JOIN users u ON u.id = ak.user_id
 WHERE ak.key_hash = $1 AND ak.active;
 
 -- name: CreateWallet :one
-INSERT INTO wallets (user_id, label)
-VALUES ($1, $2)
-RETURNING id, user_id, label, created_at;
+INSERT INTO wallets (user_id, environment, label)
+VALUES ($1, $2, $3)
+RETURNING id, user_id, environment, label, created_at;
 
 -- name: GetWalletForUser :one
--- Cross-tenant scoping happens HERE, in the WHERE clause — not as a
--- post-query ownership check. A wallet belonging to a different user is
--- indistinguishable from a nonexistent one (API-1's no-existence-leak
--- criterion: 404, never 403).
-SELECT id, user_id, label, created_at FROM wallets WHERE id = $1 AND user_id = $2;
+-- Environment scoping happens HERE, same principle as the existing
+-- user_id scoping: a sandbox key querying a production wallet must be
+-- indistinguishable from that wallet not existing (FR-TEN-2 / API-4).
+SELECT id, user_id, environment, label, created_at
+FROM wallets WHERE id = $1 AND user_id = $2 AND environment = $3;
 
 -- name: ActiveMonitoredAccountForChain :one
 -- v1 simplification: one active shared custodial account per chain. A
@@ -210,10 +210,6 @@ WHERE dr.id = $1 AND dr.wallet_id = w.id AND w.user_id = $2;
 SELECT pg_advisory_xact_lock(hashtext($1::text)::bigint);
 
 -- name: ListTransfersForCustomer :many
--- Customer-scoped via INNER JOIN through deposit_routes -> wallets: this
--- structurally excludes unrouted transfers (deposit_route_id IS NULL) from
--- ever reaching a customer — the join SHAPE itself, not a WHERE clause
--- someone could omit later (API-3's third acceptance criterion).
 SELECT t.id, c.name AS chain, t.monitored_account_id, t.deposit_route_id,
        t.asset_id, a.symbol AS asset_symbol, a.decimals AS asset_decimals,
        t.tx_hash, t.event_index, t.outer_tx_hash, t.from_address, t.to_address,
@@ -225,6 +221,7 @@ JOIN wallets w ON w.id = dr.wallet_id
 JOIN chains c ON c.id = t.chain_id
 JOIN assets a ON a.id = t.asset_id
 WHERE w.user_id = sqlc.arg(user_id)
+  AND w.environment = sqlc.arg(environment)
   AND (sqlc.narg(wallet_id)::uuid IS NULL OR dr.wallet_id = sqlc.narg(wallet_id))
   AND (sqlc.narg(status)::text IS NULL OR t.status = sqlc.narg(status))
   AND (sqlc.narg(memo)::text IS NULL OR t.memo = sqlc.narg(memo))
@@ -242,4 +239,12 @@ JOIN deposit_routes dr ON dr.id = t.deposit_route_id
 JOIN wallets w ON w.id = dr.wallet_id
 JOIN chains c ON c.id = t.chain_id
 JOIN assets a ON a.id = t.asset_id
-WHERE t.id = sqlc.arg(transfer_id) AND w.user_id = sqlc.arg(user_id);
+WHERE t.id = sqlc.arg(transfer_id) AND w.user_id = sqlc.arg(user_id) AND w.environment = sqlc.arg(environment);
+
+-- name: InsertAPIKey :one
+INSERT INTO api_keys (user_id, key_hash, environment, active)
+VALUES ($1, $2, $3, true)
+RETURNING id;
+
+-- name: DeactivateAPIKey :execrows
+UPDATE api_keys SET active = false WHERE id = $1;

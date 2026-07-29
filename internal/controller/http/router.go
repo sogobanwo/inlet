@@ -51,6 +51,8 @@ func NewRouter(l *slog.Logger, h *Handlers, admin *AdminHandlers, validateSessio
 		{
 			adminAuth.POST("/monitored-accounts", admin.createMonitoredAccount)
 			adminAuth.DELETE("/monitored-accounts/:id", admin.deactivateMonitoredAccount)
+			adminAuth.POST("/api-keys", admin.createAPIKey)
+			adminAuth.DELETE("/api-keys/:id", admin.deactivateAPIKey)
 		}
 	}
 

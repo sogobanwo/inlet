@@ -646,6 +646,11 @@ func isUniqueViolation(err error) bool {
 	return errors.As(err, &pqErr) && pqErr.Code == "23505"
 }
 
+func isForeignKeyViolation(err error) bool {
+	var pqErr *pq.Error
+	return errors.As(err, &pqErr) && pqErr.Code == "23503"
+}
+
 func (p *Postgres) APIKeyLookup(ctx context.Context, keyHash string) (userID, environment string, found bool, err error) {
 	row, err := p.queries.APIKeyLookup(ctx, keyHash)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -657,38 +662,45 @@ func (p *Postgres) APIKeyLookup(ctx context.Context, keyHash string) (userID, en
 	return row.UserID.String(), row.Environment, true, nil
 }
 
-func (p *Postgres) CreateWallet(ctx context.Context, userID string, label *string) (entity.Wallet, error) {
+func (p *Postgres) CreateWallet(ctx context.Context, userID, environment string, label *string) (entity.Wallet, error) {
 	uid, err := uuid.Parse(userID)
 	if err != nil {
 		return entity.Wallet{}, fmt.Errorf("invalid user id %q: %w", userID, err)
 	}
-	row, err := p.queries.CreateWallet(ctx, sqlcgen.CreateWalletParams{UserID: uid, Label: toNull(label)})
+	row, err := p.queries.CreateWallet(ctx, sqlcgen.CreateWalletParams{
+		UserID: uid, Environment: environment, Label: toNull(label),
+	})
 	if err != nil {
 		return entity.Wallet{}, err
 	}
 	return entity.Wallet{
-		ID: row.ID.String(), UserID: row.UserID.String(),
+		ID: row.ID.String(), UserID: row.UserID.String(), Environment: row.Environment,
 		Label: fromNull(row.Label), CreatedAt: row.CreatedAt,
 	}, nil
 }
 
-func (p *Postgres) GetWalletForUser(ctx context.Context, walletID, userID string) (*entity.Wallet, error) {
+func (p *Postgres) GetWalletForUser(ctx context.Context, walletID, userID, environment string) (*entity.Wallet, error) {
 	wid, err := uuid.Parse(walletID)
 	if err != nil {
-		return nil, nil // malformed id treated as not-found  no leak distinguishing invalid from nonexistent
+		return nil, nil
 	}
 	uid, err := uuid.Parse(userID)
 	if err != nil {
 		return nil, fmt.Errorf("invalid user id %q: %w", userID, err)
 	}
-	row, err := p.queries.GetWalletForUser(ctx, sqlcgen.GetWalletForUserParams{ID: wid, UserID: uid})
+	row, err := p.queries.GetWalletForUser(ctx, sqlcgen.GetWalletForUserParams{
+		ID: wid, UserID: uid, Environment: environment,
+	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	w := entity.Wallet{ID: row.ID.String(), UserID: row.UserID.String(), Label: fromNull(row.Label), CreatedAt: row.CreatedAt}
+	w := entity.Wallet{
+		ID: row.ID.String(), UserID: row.UserID.String(), Environment: row.Environment,
+		Label: fromNull(row.Label), CreatedAt: row.CreatedAt,
+	}
 	return &w, nil
 }
 
@@ -702,8 +714,8 @@ var (
 
 const maxDepositRouteAttempts = 5
 
-func (p *Postgres) CreateDepositRoute(ctx context.Context, walletID, userID, chainName string) (entity.DepositRoute, error) {
-	wallet, err := p.GetWalletForUser(ctx, walletID, userID)
+func (p *Postgres) CreateDepositRoute(ctx context.Context, walletID, userID, environment, chainName string) (entity.DepositRoute, error) {
+	wallet, err := p.GetWalletForUser(ctx, walletID, userID, environment)
 	if err != nil {
 		return entity.DepositRoute{}, err
 	}
@@ -831,14 +843,13 @@ func (p *Postgres) ListTransfersForCustomer(ctx context.Context, filter entity.L
 	if err != nil {
 		return nil, fmt.Errorf("invalid user_id %q: %w", filter.UserID, err)
 	}
-
 	walletUUID, err := toNullUUID(filter.WalletID)
 	if err != nil {
 		return nil, fmt.Errorf("invalid wallet_id filter: %w", err)
 	}
-
 	params := sqlcgen.ListTransfersForCustomerParams{
 		UserID:      userUUID,
+		Environment: filter.Environment,
 		WalletID:    walletUUID,
 		Status:      toNull(filter.Status),
 		Memo:        toNull(filter.Memo),
@@ -859,7 +870,7 @@ func (p *Postgres) ListTransfersForCustomer(ctx context.Context, filter entity.L
 	return transfers, nil
 }
 
-func (p *Postgres) GetTransferForCustomer(ctx context.Context, transferID, userID string) (*entity.CustomerTransfer, error) {
+func (p *Postgres) GetTransferForCustomer(ctx context.Context, transferID, userID, environment string) (*entity.CustomerTransfer, error) {
 	tUUID, err := uuid.Parse(transferID)
 	if err != nil {
 		return nil, fmt.Errorf("invalid transfer_id %q: %w", transferID, err)
@@ -868,11 +879,10 @@ func (p *Postgres) GetTransferForCustomer(ctx context.Context, transferID, userI
 	if err != nil {
 		return nil, fmt.Errorf("invalid user_id %q: %w", userID, err)
 	}
-
 	row, err := p.queries.GetTransferForCustomer(ctx, sqlcgen.GetTransferForCustomerParams{
-		TransferID: tUUID,
-		UserID:     uUUID,
+		TransferID: tUUID, UserID: uUUID, Environment: environment,
 	})
+
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil // Return nil so HTTP layer can respond with 404
 	}
@@ -964,4 +974,57 @@ func mapGetRowToCustomerTransfer(row sqlcgen.GetTransferForCustomerRow) entity.C
 	}
 
 	return t
+}
+
+func (b *postgresAdminMutationTx) CreateAPIKey(ctx context.Context, meta usecase.AdminMutationMeta, userID, environment string) (string, string, error) {
+	if environment != "sandbox" && environment != "production" {
+		return "", "", usecase.ErrInvalidEnvironment
+	}
+	uid, err := uuid.Parse(userID)
+	if err != nil {
+		return "", "", usecase.ErrUserNotFound // malformed id treated as not-found, no leak
+	}
+
+	raw, err := generateRawAPIKey(environment)
+	if err != nil {
+		return "", "", err
+	}
+	hash := hashAPIKey(raw)
+
+	id, err := b.q.InsertAPIKey(ctx, sqlcgen.InsertAPIKeyParams{
+		UserID: uid, KeyHash: hash, Environment: environment,
+	})
+	if err != nil {
+		if isForeignKeyViolation(err) {
+			return "", "", usecase.ErrUserNotFound
+		}
+		return "", "", err
+	}
+
+	// Audit detail excludes BOTH the raw key and its hash. A hash is still
+	// sensitive — it's the exact value the auth lookup matches against, so
+	// logging it anywhere would defeat half the point of hashing it in the
+	// first place (FR-TEN-2). Only who/what/when is recorded.
+	detail, _ := json.Marshal(map[string]string{"user_id": userID, "environment": environment})
+	if err := b.writeAudit(ctx, meta, "api_key.create", "api_keys", id.String(), detail); err != nil {
+		return "", "", err
+	}
+
+	return raw, id.String(), nil
+}
+
+func (b *postgresAdminMutationTx) DeactivateAPIKey(ctx context.Context, meta usecase.AdminMutationMeta, keyID string) error {
+	id, err := uuid.Parse(keyID)
+	if err != nil {
+		return usecase.ErrNotFound
+	}
+	n, err := b.q.DeactivateAPIKey(ctx, id)
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return usecase.ErrNotFound
+	}
+	detail, _ := json.Marshal(map[string]string{"api_key_id": keyID})
+	return b.writeAudit(ctx, meta, "api_key.deactivate", "api_keys", keyID, detail)
 }

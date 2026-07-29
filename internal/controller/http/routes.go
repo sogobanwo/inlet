@@ -42,7 +42,7 @@ func (h *Handlers) createDepositRoute(c *gin.Context) {
 		return
 	}
 
-	route, err := h.Store.CreateDepositRoute(c.Request.Context(), walletID, identity.UserID, req.Chain)
+	route, err := h.Store.CreateDepositRoute(c.Request.Context(), walletID, identity.UserID, identity.Environment, req.Chain)
 	if err != nil {
 		switch {
 		case errors.Is(err, repo.ErrWalletNotFound):

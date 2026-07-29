@@ -7,12 +7,13 @@ import "time"
 // internal/entity/transfer.go
 
 type ListTransfersFilter struct {
-	UserID   string
-	WalletID *string
-	Status   *string
-	Memo     *string
-	Offset   int32
-	Limit    int32
+	UserID      string
+	Environment string
+	WalletID    *string
+	Status      *string
+	Memo        *string
+	Limit       int32
+	Offset      int32
 }
 
 // CustomerTransfer carries transfer facts joined with human-readable chain and asset attributes.
@@ -117,8 +118,9 @@ type Asset struct {
 
 // Wallet is a customer's logical grouping of deposit routes (FR-ACC/FR-RTE).
 type Wallet struct {
-	ID        string
-	UserID    string
-	Label     *string
-	CreatedAt time.Time
+	ID          string
+	UserID      string
+	Environment string
+	Label       *string
+	CreatedAt   time.Time
 }

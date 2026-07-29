@@ -18,31 +18,31 @@ func init() { gin.SetMode(gin.TestMode) }
 
 // fakeStore satisfies the Store interface for handler-level tests, no DB.
 type fakeStore struct {
-	createWalletFn  func(ctx context.Context, userID string, label *string) (entity.Wallet, error)
-	getWalletFn     func(ctx context.Context, walletID, userID string) (*entity.Wallet, error)
-	createRouteFn   func(ctx context.Context, walletID, userID, chain string) (entity.DepositRoute, error)
+	createWalletFn  func(ctx context.Context, userID, environment string, label *string) (entity.Wallet, error)
+	getWalletFn     func(ctx context.Context, walletID, userID, environment string) (*entity.Wallet, error)
+	createRouteFn   func(ctx context.Context, walletID, userID, environment, chain string) (entity.DepositRoute, error)
 	deactivateFn    func(ctx context.Context, routeID, userID string) error
 	listTransfersFn func(ctx context.Context, filter entity.ListTransfersFilter) ([]entity.CustomerTransfer, error)
-	getTransferFn   func(ctx context.Context, transferID, userID string) (*entity.CustomerTransfer, error)
+	getTransferFn   func(ctx context.Context, transferID, userID, environment string) (*entity.CustomerTransfer, error)
 }
 
-func (f *fakeStore) CreateWallet(ctx context.Context, userID string, label *string) (entity.Wallet, error) {
+func (f *fakeStore) CreateWallet(ctx context.Context, userID, environment string, label *string) (entity.Wallet, error) {
 	if f.createWalletFn != nil {
-		return f.createWalletFn(ctx, userID, label)
+		return f.createWalletFn(ctx, userID, environment, label)
 	}
-	return entity.Wallet{}, nil
+	return entity.Wallet{UserID: userID, Environment: environment}, nil
 }
 
-func (f *fakeStore) GetWalletForUser(ctx context.Context, walletID, userID string) (*entity.Wallet, error) {
+func (f *fakeStore) GetWalletForUser(ctx context.Context, walletID, userID, environment string) (*entity.Wallet, error) {
 	if f.getWalletFn != nil {
-		return f.getWalletFn(ctx, walletID, userID)
+		return f.getWalletFn(ctx, walletID, userID, environment)
 	}
 	return nil, nil
 }
 
-func (f *fakeStore) CreateDepositRoute(ctx context.Context, walletID, userID, chain string) (entity.DepositRoute, error) {
+func (f *fakeStore) CreateDepositRoute(ctx context.Context, walletID, userID, environment, chain string) (entity.DepositRoute, error) {
 	if f.createRouteFn != nil {
-		return f.createRouteFn(ctx, walletID, userID, chain)
+		return f.createRouteFn(ctx, walletID, userID, environment, chain)
 	}
 	return entity.DepositRoute{}, nil
 }
@@ -61,9 +61,9 @@ func (f *fakeStore) ListTransfersForCustomer(ctx context.Context, filter entity.
 	return []entity.CustomerTransfer{}, nil
 }
 
-func (f *fakeStore) GetTransferForCustomer(ctx context.Context, transferID, userID string) (*entity.CustomerTransfer, error) {
+func (f *fakeStore) GetTransferForCustomer(ctx context.Context, transferID, userID, environment string) (*entity.CustomerTransfer, error) {
 	if f.getTransferFn != nil {
-		return f.getTransferFn(ctx, transferID, userID)
+		return f.getTransferFn(ctx, transferID, userID, environment)
 	}
 	return nil, nil
 }
@@ -102,15 +102,15 @@ func decodeJSON[T any](t *testing.T, rec *httptest.ResponseRecorder) T {
 
 func TestCreateWallet_Success_Returns201(t *testing.T) {
 	label := "Payroll"
-	store := &fakeStore{createWalletFn: func(_ context.Context, userID string, l *string) (entity.Wallet, error) {
+	store := &fakeStore{createWalletFn: func(_ context.Context, userID, environment string, l *string) (entity.Wallet, error) {
 		if userID != "user-1" || l == nil || *l != label {
 			t.Fatalf("unexpected args: userID=%s label=%v", userID, l)
 		}
-		return entity.Wallet{ID: "wal-1", UserID: userID, Label: l, CreatedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}, nil
+		return entity.Wallet{ID: "wal-1", UserID: userID, Environment: environment, Label: l, CreatedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}, nil
 	}}
 	h := &Handlers{Store: store}
 
-	c, rec := newTestContext("POST", "/v1/wallets", createWalletRequest{Label: &label}, &CustomerIdentity{UserID: "user-1"}, nil)
+	c, rec := newTestContext("POST", "/v1/wallets", createWalletRequest{Label: &label}, &CustomerIdentity{UserID: "user-1", Environment: "sandbox"}, nil)
 	h.createWallet(c)
 
 	if rec.Code != 201 {
@@ -132,11 +132,11 @@ func TestCreateWallet_MissingIdentity_Returns401(t *testing.T) {
 }
 
 func TestCreateWallet_StoreError_Returns500(t *testing.T) {
-	store := &fakeStore{createWalletFn: func(context.Context, string, *string) (entity.Wallet, error) {
+	store := &fakeStore{createWalletFn: func(context.Context, string, string, *string) (entity.Wallet, error) {
 		return entity.Wallet{}, errors.New("db boom")
 	}}
 	h := &Handlers{Store: store}
-	c, rec := newTestContext("POST", "/v1/wallets", createWalletRequest{}, &CustomerIdentity{UserID: "u1"}, nil)
+	c, rec := newTestContext("POST", "/v1/wallets", createWalletRequest{}, &CustomerIdentity{UserID: "u1", Environment: "sandbox"}, nil)
 	h.createWallet(c)
 	if rec.Code != 500 {
 		t.Fatalf("expected 500, got %d", rec.Code)
@@ -147,15 +147,15 @@ func TestCreateWallet_StoreError_Returns500(t *testing.T) {
 
 func TestGetWallet_Success_Returns200(t *testing.T) {
 	created := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	store := &fakeStore{getWalletFn: func(_ context.Context, walletID, userID string) (*entity.Wallet, error) {
+	store := &fakeStore{getWalletFn: func(_ context.Context, walletID, userID, environment string) (*entity.Wallet, error) {
 		if walletID != "wal-1" || userID != "user-1" {
 			t.Fatalf("unexpected args: %s %s", walletID, userID)
 		}
-		return &entity.Wallet{ID: "wal-1", UserID: userID, CreatedAt: created}, nil
+		return &entity.Wallet{ID: "wal-1", UserID: userID, Environment: environment, CreatedAt: created}, nil
 	}}
 	h := &Handlers{Store: store}
 
-	c, rec := newTestContext("GET", "/v1/wallets/wal-1", nil, &CustomerIdentity{UserID: "user-1"}, gin.Params{{Key: "id", Value: "wal-1"}})
+	c, rec := newTestContext("GET", "/v1/wallets/wal-1", nil, &CustomerIdentity{UserID: "user-1", Environment: "sandbox"}, gin.Params{{Key: "id", Value: "wal-1"}})
 	h.getWallet(c)
 
 	if rec.Code != 200 {
@@ -173,12 +173,12 @@ func TestGetWallet_Success_Returns200(t *testing.T) {
 // way (that's the whole point  see GetWalletForUser's own doc comment)
 // and the handler must map BOTH to an identical 404, never a 403.
 func TestGetWallet_NotFoundOrCrossTenant_Returns404NotLeaked(t *testing.T) {
-	store := &fakeStore{getWalletFn: func(context.Context, string, string) (*entity.Wallet, error) {
+	store := &fakeStore{getWalletFn: func(context.Context, string, string, string) (*entity.Wallet, error) {
 		return nil, nil
 	}}
 	h := &Handlers{Store: store}
 
-	c, rec := newTestContext("GET", "/v1/wallets/someone-elses", nil, &CustomerIdentity{UserID: "user-1"}, gin.Params{{Key: "id", Value: "someone-elses"}})
+	c, rec := newTestContext("GET", "/v1/wallets/someone-elses", nil, &CustomerIdentity{UserID: "user-1", Environment: "sandbox"}, gin.Params{{Key: "id", Value: "someone-elses"}})
 	h.getWallet(c)
 
 	if rec.Code != 404 {
@@ -196,11 +196,11 @@ func TestGetWallet_MissingIdentity_Returns401(t *testing.T) {
 }
 
 func TestGetWallet_StoreError_Returns500(t *testing.T) {
-	store := &fakeStore{getWalletFn: func(context.Context, string, string) (*entity.Wallet, error) {
+	store := &fakeStore{getWalletFn: func(context.Context, string, string, string) (*entity.Wallet, error) {
 		return nil, errors.New("db boom")
 	}}
 	h := &Handlers{Store: store}
-	c, rec := newTestContext("GET", "/v1/wallets/wal-1", nil, &CustomerIdentity{UserID: "u1"}, gin.Params{{Key: "id", Value: "wal-1"}})
+	c, rec := newTestContext("GET", "/v1/wallets/wal-1", nil, &CustomerIdentity{UserID: "u1", Environment: "sandbox"}, gin.Params{{Key: "id", Value: "wal-1"}})
 	h.getWallet(c)
 	if rec.Code != 500 {
 		t.Fatalf("expected 500, got %d", rec.Code)

@@ -51,7 +51,7 @@ func TestCreateDepositRoute_FirstOnAccount_GetsWholeAccount(t *testing.T) {
 	userID := seedUserForWallet(t, db, fx.WalletID)
 	pg := repo.NewPostgres(db)
 
-	route, err := pg.CreateDepositRoute(context.Background(), fx.WalletID, userID, chainName(t, db, fx.ChainID))
+	route, err := pg.CreateDepositRoute(context.Background(), fx.WalletID, userID, "sandbox", chainName(t, db, fx.ChainID))
 	if err != nil {
 		t.Fatalf("CreateDepositRoute: %v", err)
 	}
@@ -70,7 +70,7 @@ func TestCreateDepositRoute_SecondOnAccount_GetsMemoRoute(t *testing.T) {
 	pg := repo.NewPostgres(db)
 	chain := chainName(t, db, fx.ChainID)
 
-	first, err := pg.CreateDepositRoute(context.Background(), fx.WalletID, userID, chain)
+	first, err := pg.CreateDepositRoute(context.Background(), fx.WalletID, userID, "sandbox", chain)
 	if err != nil {
 		t.Fatalf("first CreateDepositRoute: %v", err)
 	}
@@ -78,7 +78,7 @@ func TestCreateDepositRoute_SecondOnAccount_GetsMemoRoute(t *testing.T) {
 		t.Fatal("expected the first route to be whole-account")
 	}
 
-	second, err := pg.CreateDepositRoute(context.Background(), fx.WalletID, userID, chain)
+	second, err := pg.CreateDepositRoute(context.Background(), fx.WalletID, userID, "sandbox", chain)
 	if err != nil {
 		t.Fatalf("second CreateDepositRoute: %v", err)
 	}
@@ -101,12 +101,12 @@ func TestCreateDepositRoute_DifferentCustomerAfterWholeAccountTaken(t *testing.T
 	pg := repo.NewPostgres(db)
 	chain := chainName(t, db, fx.ChainID)
 
-	if _, err := pg.CreateDepositRoute(context.Background(), fx.WalletID, userA, chain); err != nil {
+	if _, err := pg.CreateDepositRoute(context.Background(), fx.WalletID, userA, "sandbox", chain); err != nil {
 		t.Fatalf("customer A's whole-account create: %v", err)
 	}
 
 	userB, walletB := seedSecondWalletUser(t, db)
-	routeB, err := pg.CreateDepositRoute(context.Background(), walletB, userB, chain)
+	routeB, err := pg.CreateDepositRoute(context.Background(), walletB, userB, "sandbox", chain)
 	if err != nil {
 		t.Fatalf("customer B's create: %v", err)
 	}
@@ -125,7 +125,7 @@ func TestCreateDepositRoute_DeactivatedWholeAccountRoute_StillBlocksNewOne(t *te
 	pg := repo.NewPostgres(db)
 	chain := chainName(t, db, fx.ChainID)
 
-	whole, err := pg.CreateDepositRoute(context.Background(), fx.WalletID, userA, chain)
+	whole, err := pg.CreateDepositRoute(context.Background(), fx.WalletID, userA, "sandbox", chain)
 	if err != nil {
 		t.Fatalf("create whole-account route: %v", err)
 	}
@@ -134,12 +134,12 @@ func TestCreateDepositRoute_DeactivatedWholeAccountRoute_StillBlocksNewOne(t *te
 	}
 
 	userB, walletB := seedSecondWalletUser(t, db)
-	routeB, err := pg.CreateDepositRoute(context.Background(), walletB, userB, chain)
+	routeB, err := pg.CreateDepositRoute(context.Background(), walletB, userB, "sandbox", chain)
 	if err != nil {
 		t.Fatalf("create after deactivated whole-account: %v", err)
 	}
 	if routeB.MemoType == nil {
-		t.Fatal("expected a memo route  the whole-account slot must stay occupied even after deactivation")
+		t.Fatal("expected a memo route — the whole-account slot must stay occupied even after deactivation")
 	}
 }
 
@@ -149,7 +149,7 @@ func TestCreateDepositRoute_UnknownChain_ReturnsCleanError(t *testing.T) {
 	userID := seedUserForWallet(t, db, fx.WalletID)
 	pg := repo.NewPostgres(db)
 
-	_, err := pg.CreateDepositRoute(context.Background(), fx.WalletID, userID, "does-not-exist")
+	_, err := pg.CreateDepositRoute(context.Background(), fx.WalletID, userID, "sandbox", "does-not-exist")
 	if !errors.Is(err, repo.ErrChainNotFound) {
 		t.Fatalf("expected ErrChainNotFound, got %v", err)
 	}
@@ -161,7 +161,7 @@ func TestCreateDepositRoute_UnknownWallet_ReturnsCleanError(t *testing.T) {
 	userID := seedUserForWallet(t, db, fx.WalletID)
 	pg := repo.NewPostgres(db)
 
-	_, err := pg.CreateDepositRoute(context.Background(), "00000000-0000-0000-0000-000000000000", userID, chainName(t, db, fx.ChainID))
+	_, err := pg.CreateDepositRoute(context.Background(), "00000000-0000-0000-0000-000000000000", userID, "sandbox", chainName(t, db, fx.ChainID))
 	if !errors.Is(err, repo.ErrWalletNotFound) {
 		t.Fatalf("expected ErrWalletNotFound, got %v", err)
 	}
@@ -173,9 +173,7 @@ func TestCreateDepositRoute_CrossTenantWallet_ReturnsWalletNotFound(t *testing.T
 	pg := repo.NewPostgres(db)
 	otherUser, _ := seedSecondWalletUser(t, db)
 
-	// otherUser trying to create a route on fx's wallet, which belongs to a
-	// different user  same no-existence-leak pattern as GetWalletForUser.
-	_, err := pg.CreateDepositRoute(context.Background(), fx.WalletID, otherUser, chainName(t, db, fx.ChainID))
+	_, err := pg.CreateDepositRoute(context.Background(), fx.WalletID, otherUser, "sandbox", chainName(t, db, fx.ChainID))
 	if !errors.Is(err, repo.ErrWalletNotFound) {
 		t.Fatalf("expected ErrWalletNotFound for cross-tenant wallet access, got %v", err)
 	}
@@ -187,7 +185,7 @@ func TestDeactivateDepositRoute_Success(t *testing.T) {
 	userID := seedUserForWallet(t, db, fx.WalletID)
 	pg := repo.NewPostgres(db)
 
-	route, err := pg.CreateDepositRoute(context.Background(), fx.WalletID, userID, chainName(t, db, fx.ChainID))
+	route, err := pg.CreateDepositRoute(context.Background(), fx.WalletID, userID, "sandbox", chainName(t, db, fx.ChainID))
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -210,7 +208,7 @@ func TestDeactivateDepositRoute_CrossTenant_ReturnsNotFound(t *testing.T) {
 	userA := seedUserForWallet(t, db, fx.WalletID)
 	pg := repo.NewPostgres(db)
 
-	route, err := pg.CreateDepositRoute(context.Background(), fx.WalletID, userA, chainName(t, db, fx.ChainID))
+	route, err := pg.CreateDepositRoute(context.Background(), fx.WalletID, userA, "sandbox", chainName(t, db, fx.ChainID))
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -271,7 +269,7 @@ func TestCreateDepositRoute_ConcurrentCreations_NoDuplicateMemos(t *testing.T) {
 		go func(i int) {
 			defer wg.Done()
 			<-start
-			route, err := pg.CreateDepositRoute(context.Background(), wallets[i].walletID, wallets[i].userID, chain)
+			route, err := pg.CreateDepositRoute(context.Background(), wallets[i].walletID, wallets[i].userID, "sandbox", chain)
 			errs[i] = err
 			if err == nil {
 				memoTypes[i] = route.MemoType
@@ -310,7 +308,6 @@ func TestCreateDepositRoute_ConcurrentCreations_NoDuplicateMemos(t *testing.T) {
 		t.Fatalf("expected %d distinct memos, got %d", workers-1, len(seenMemos))
 	}
 
-	// Cross-check against the DB directly, not just the returned values.
 	var dbCount int
 	if err := db.QueryRow(`SELECT count(*) FROM deposit_routes WHERE monitored_account_id = $1`, fx.MonitoredAccountID).Scan(&dbCount); err != nil {
 		t.Fatalf("query: %v", err)

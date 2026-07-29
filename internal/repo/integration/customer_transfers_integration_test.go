@@ -46,9 +46,10 @@ func TestCustomerTransfers_Integration(t *testing.T) {
 		_ = seedTestTransfer(t, db, fx.ChainID, fx.AssetID, fx.MonitoredAccountID, nil, "confirmed", "5000000", memoVal) // unrouted transfer
 
 		transfers, err := pg.ListTransfersForCustomer(ctx, entity.ListTransfersFilter{
-			UserID: userID,
-			Limit:  10,
-			Offset: 0,
+			UserID:      userID,
+			Environment: "sandbox",
+			Limit:       10,
+			Offset:      0,
 		})
 		if err != nil {
 			t.Fatalf("failed to list transfers: %v", err)
@@ -83,7 +84,7 @@ func TestCustomerTransfers_Integration(t *testing.T) {
 		maxUint256 := "115792089237316195423570985008687907853269984665640564039457584007913129639935"
 		txID := seedTestTransfer(t, db, fx.ChainID, fx.AssetID, fx.MonitoredAccountID, &routeID, "confirmed", maxUint256, memoVal)
 
-		transfer, err := pg.GetTransferForCustomer(ctx, txID, userID)
+		transfer, err := pg.GetTransferForCustomer(ctx, txID, userID, "sandbox")
 		if err != nil {
 			t.Fatalf("failed to get transfer: %v", err)
 		}
@@ -123,8 +124,8 @@ func TestCustomerTransfers_Integration(t *testing.T) {
 		FROM transactions t
 		JOIN deposit_routes dr ON dr.id = t.deposit_route_id
 		JOIN wallets w ON w.id = dr.wallet_id
-		WHERE w.user_id = $1 AND t.memo = $2`,
-			userID, "target-memo")
+		WHERE w.user_id = $1 AND w.environment = $2 AND t.memo = $3`,
+			userID, "sandbox", "target-memo")
 		if err != nil {
 			t.Fatalf("explain: %v", err)
 		}
@@ -169,8 +170,8 @@ func TestCustomerTransfers_Integration(t *testing.T) {
 		FROM transactions t
 		JOIN deposit_routes dr ON dr.id = t.deposit_route_id
 		JOIN wallets w ON w.id = dr.wallet_id
-		WHERE w.user_id = $1 AND t.status = 'pending'`,
-			userID)
+		WHERE w.user_id = $1 AND w.environment = $2 AND t.status = 'pending'`,
+			userID, "sandbox")
 		if err != nil {
 			t.Fatalf("explain: %v", err)
 		}
