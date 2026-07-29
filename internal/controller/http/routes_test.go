@@ -30,6 +30,33 @@ func TestCreateDepositRoute_MissingIdentity_Returns401(t *testing.T) {
 	}
 }
 
+func TestCreateDepositRoute_Success_Returns201(t *testing.T) {
+	memo := "1001"
+	memoType := "id"
+	store := &fakeStore{
+		// Updated signature order: (ctx, walletID, userID, environment, chain)
+		createRouteFn: func(_ context.Context, walletID, userID, environment, chain string) (entity.DepositRoute, error) {
+			if walletID != "wal-1" || userID != "user-1" || environment != "sandbox" || chain != "stellar" {
+				t.Fatalf("unexpected args: walletID=%s userID=%s env=%s chain=%s", walletID, userID, environment, chain)
+			}
+			return entity.DepositRoute{ID: "route-1", Address: "GADDR", MemoType: &memoType, Memo: &memo}, nil
+		},
+	}
+	h := &Handlers{Store: store}
+
+	c, rec := newTestContext("POST", "/v1/wallets/wal-1/deposit-routes", createDepositRouteRequest{Chain: "stellar"},
+		&CustomerIdentity{UserID: "user-1", Environment: "sandbox"}, gin.Params{{Key: "id", Value: "wal-1"}})
+	h.createDepositRoute(c)
+
+	if rec.Code != 201 {
+		t.Fatalf("expected 201, got %d: %s", rec.Code, rec.Body.String())
+	}
+	resp := decodeJSON[depositRouteResponse](t, rec)
+	if resp.Address != "GADDR" || resp.Memo == nil || *resp.Memo != memo {
+		t.Fatalf("unexpected response: %+v", resp)
+	}
+}
+
 // errorMappingCase drives every repo.Err* -> HTTP status mapping in one
 // table, so adding a new error case later is a one-line addition here.
 func TestCreateDepositRoute_ErrorMapping(t *testing.T) {
