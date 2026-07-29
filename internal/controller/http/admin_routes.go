@@ -15,7 +15,7 @@ type adminAuther interface {
 }
 
 type AdminHandlers struct {
-	Auth adminAuther // was *usecase.AdminService — *usecase.AdminService already satisfies this
+	Auth adminAuther // was *usecase.AdminService *usecase.AdminService already satisfies this
 	Tx   usecase.AdminMutationTxBeginner
 }
 
@@ -26,6 +26,96 @@ type loginRequest struct {
 
 type loginResponse struct {
 	Token string `json:"token"`
+}
+
+type createAPIKeyRequest struct {
+	UserID      string `json:"user_id"`
+	Environment string `json:"environment"`
+}
+
+type apiKeyResponse struct {
+	ID  string `json:"id"`
+	Key string `json:"key"` // raw key shown exactly once, never again, never logged
+}
+
+func (h *AdminHandlers) createAPIKey(c *gin.Context) {
+	identity, ok := AdminIdentityFromContext(c.Request.Context())
+	if !ok {
+		respond(c, http.StatusUnauthorized, errorResponse{Error: "missing admin identity"})
+		return
+	}
+	var req createAPIKeyRequest
+	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
+		respond(c, http.StatusBadRequest, errorResponse{Error: "invalid request body"})
+		return
+	}
+	if req.UserID == "" || (req.Environment != "sandbox" && req.Environment != "production") {
+		respond(c, http.StatusBadRequest, errorResponse{Error: "user_id and a valid environment (sandbox|production) are required"})
+		return
+	}
+
+	tx, err := h.Tx.BeginAdminMutationTx(c.Request.Context())
+	if err != nil {
+		respond(c, http.StatusInternalServerError, errorResponse{Error: "could not start mutation"})
+		return
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	meta := usecase.AdminMutationMeta{AdminUserID: identity.AdminUserID, IPAddress: c.Request.RemoteAddr}
+	rawKey, id, err := tx.CreateAPIKey(c.Request.Context(), meta, req.UserID, req.Environment)
+	if err != nil {
+		switch {
+		case errors.Is(err, usecase.ErrInvalidEnvironment):
+			respond(c, http.StatusBadRequest, errorResponse{Error: "environment must be sandbox or production"})
+		case errors.Is(err, usecase.ErrUserNotFound):
+			respond(c, http.StatusNotFound, errorResponse{Error: "user not found"})
+		default:
+			respond(c, http.StatusInternalServerError, errorResponse{Error: "create api key failed"})
+		}
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		respond(c, http.StatusInternalServerError, errorResponse{Error: "commit failed"})
+		return
+	}
+
+	respond(c, http.StatusCreated, apiKeyResponse{ID: id, Key: rawKey})
+}
+
+func (h *AdminHandlers) deactivateAPIKey(c *gin.Context) {
+	identity, ok := AdminIdentityFromContext(c.Request.Context())
+	if !ok {
+		respond(c, http.StatusUnauthorized, errorResponse{Error: "missing admin identity"})
+		return
+	}
+	id := c.Param("id")
+	if id == "" {
+		respond(c, http.StatusBadRequest, errorResponse{Error: "missing id"})
+		return
+	}
+
+	tx, err := h.Tx.BeginAdminMutationTx(c.Request.Context())
+	if err != nil {
+		respond(c, http.StatusInternalServerError, errorResponse{Error: "could not start mutation"})
+		return
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	meta := usecase.AdminMutationMeta{AdminUserID: identity.AdminUserID, IPAddress: c.Request.RemoteAddr}
+	if err := tx.DeactivateAPIKey(c.Request.Context(), meta, id); err != nil {
+		if errors.Is(err, usecase.ErrNotFound) {
+			respond(c, http.StatusNotFound, errorResponse{Error: "api key not found"})
+			return
+		}
+		respond(c, http.StatusInternalServerError, errorResponse{Error: "deactivate failed"})
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		respond(c, http.StatusInternalServerError, errorResponse{Error: "commit failed"})
+		return
+	}
+	c.Status(http.StatusNoContent)
+	c.Writer.WriteHeaderNow()
 }
 
 func (h *AdminHandlers) login(c *gin.Context) {
@@ -101,7 +191,7 @@ func (h *AdminHandlers) createMonitoredAccount(c *gin.Context) {
 	respond(c, http.StatusCreated, monitoredAccountResponse{ID: id})
 }
 
-// deactivateMonitoredAccount: DELETE /admin/monitored-accounts/:id — never
+// deactivateMonitoredAccount: DELETE /admin/monitored-accounts/:id never
 // hard-delete, matching this schema's RESTRICT convention elsewhere.
 func (h *AdminHandlers) deactivateMonitoredAccount(c *gin.Context) {
 	identity, ok := AdminIdentityFromContext(c.Request.Context())

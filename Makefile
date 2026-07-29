@@ -63,6 +63,9 @@ test-integration-no-db:
 
 TEST_DATABASE_URL ?= postgres://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@localhost:$(or $(POSTGRES_TEST_PORT),5439)/$(POSTGRES_DB)?sslmode=disable
 
+test-http:
+	go test -v ./internal/controller/http
+
 test-integration:
 	docker compose --profile test up -d postgres-test
 	@echo "waiting for postgres-test..."

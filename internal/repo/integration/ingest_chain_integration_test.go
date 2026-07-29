@@ -14,7 +14,7 @@ import (
 )
 
 // mapBlockForTest mirrors cmd/ingester's mapBlock exactly (unexported there,
-// so duplicated here against the same usecase interfaces) — this is what
+// so duplicated here against the same usecase interfaces)  this is what
 // proves the real repo.Postgres implementations of MonitoredAccountResolver
 // and AssetResolver behave correctly together, not just individually.
 func mapBlockForTest(ctx context.Context, accounts usecase.MonitoredAccountResolver, assets usecase.AssetResolver, chainID string, confirmationsRequired, finalityDepth int, block adapters.Block) ([]entity.Transfer, int) {
@@ -190,7 +190,7 @@ func TestIngestChain_NewMonitoredAccount_PickedUpWithoutRestart(t *testing.T) {
 		t.Fatal("expected nil before the account exists")
 	}
 
-	// Simulate ops adding it via the admin surface (ING-8) — same pg
+	// Simulate ops adding it via the admin surface (ING-8)  same pg
 	// instance, no restart, no re-init.
 	if _, err := db.Exec(`INSERT INTO monitored_accounts (chain_id, address) VALUES ($1, $2)`, fx.ChainID, newAddr); err != nil {
 		t.Fatalf("insert new monitored account: %v", err)
@@ -205,7 +205,7 @@ func TestIngestChain_NewMonitoredAccount_PickedUpWithoutRestart(t *testing.T) {
 	}
 }
 
-// TestIngestChain_DeactivatedAccount_NoLongerMatches — the mirror case:
+// TestIngestChain_DeactivatedAccount_NoLongerMatches  the mirror case:
 // ops deactivating an account (ING-8) must also take effect immediately.
 func TestIngestChain_DeactivatedAccount_NoLongerMatches(t *testing.T) {
 	db := openTestDB(t)

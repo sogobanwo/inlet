@@ -33,7 +33,7 @@ func (h *Handlers) createWallet(c *gin.Context) {
 		return
 	}
 
-	wallet, err := h.Store.CreateWallet(c.Request.Context(), identity.UserID, req.Label)
+	wallet, err := h.Store.CreateWallet(c.Request.Context(), identity.UserID, identity.Environment, req.Label)
 	if err != nil {
 		respond(c, http.StatusInternalServerError, errorResponse{Error: "create wallet failed"})
 		return
@@ -58,7 +58,7 @@ func (h *Handlers) getWallet(c *gin.Context) {
 	}
 
 	id := c.Param("id")
-	wallet, err := h.Store.GetWalletForUser(c.Request.Context(), id, identity.UserID)
+	wallet, err := h.Store.GetWalletForUser(c.Request.Context(), id, identity.UserID, identity.Environment)
 	if err != nil {
 		respond(c, http.StatusInternalServerError, errorResponse{Error: "lookup failed"})
 		return

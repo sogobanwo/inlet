@@ -45,7 +45,7 @@ func TestListTransfers_Success_Returns200AndData(t *testing.T) {
 
 func TestGetTransfer_NotFoundOrCrossTenant_Returns404(t *testing.T) {
 	store := &fakeStore{
-		getTransferFn: func(ctx context.Context, transferID, userID string) (*entity.CustomerTransfer, error) {
+		getTransferFn: func(ctx context.Context, transferID, userID, environment string) (*entity.CustomerTransfer, error) {
 			// Simulates either missing ID or tenant mismatch
 			return nil, nil
 		},
@@ -53,7 +53,7 @@ func TestGetTransfer_NotFoundOrCrossTenant_Returns404(t *testing.T) {
 
 	h := &Handlers{Store: store}
 	c, rec := newTestContext("GET", "/v1/transfers/tx-other-user", nil,
-		&CustomerIdentity{UserID: "user-1"}, gin.Params{{Key: "id", Value: "tx-other-user"}})
+		&CustomerIdentity{UserID: "user-1", Environment: "sandbox"}, gin.Params{{Key: "id", Value: "tx-other-user"}})
 
 	h.getTransfer(c)
 
@@ -88,14 +88,14 @@ func TestGetTransfer_MissingIdentity_Returns401(t *testing.T) {
 
 func TestGetTransfer_StoreError_Returns500(t *testing.T) {
 	store := &fakeStore{
-		getTransferFn: func(ctx context.Context, transferID, userID string) (*entity.CustomerTransfer, error) {
+		getTransferFn: func(ctx context.Context, transferID, userID, environment string) (*entity.CustomerTransfer, error) {
 			return nil, errors.New("database connection failed")
 		},
 	}
 	h := &Handlers{Store: store}
 
 	c, rec := newTestContext("GET", "/v1/transfers/tr_123", nil,
-		&CustomerIdentity{UserID: "usr_123"}, gin.Params{{Key: "id", Value: "tr_123"}})
+		&CustomerIdentity{UserID: "usr_123", Environment: "sandbox"}, gin.Params{{Key: "id", Value: "tr_123"}})
 
 	h.getTransfer(c)
 

@@ -87,7 +87,7 @@ func TestAdminMutationTx_DuplicateAddress_CleanError(t *testing.T) {
 // TestAdminMutationTx_AuditFailure_RollsBackMutationToo is the real proof
 // the atomicity fix works: force the audit-log insert to fail (invalid
 // admin id) AFTER the account insert succeeded within the same
-// transaction, and confirm NEITHER row exists once rolled back — this is
+// transaction, and confirm NEITHER row exists once rolled back  this is
 // exactly what the old AdminAudit middleware could never guarantee.
 func TestAdminMutationTx_AuditFailure_RollsBackMutationToo(t *testing.T) {
 	db := openTestDB(t)

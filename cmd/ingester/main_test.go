@@ -141,7 +141,7 @@ func TestMapBlock_AccountLookupError_SkipsTransferNotCrash(t *testing.T) {
 		t.Fatalf("expected 0 transfers on account lookup error, got %d", len(transfers))
 	}
 	if skipped != 0 {
-		t.Fatalf("a lookup error is not the same as 'unmonitored' — expected skipped=0, got %d", skipped)
+		t.Fatalf("a lookup error is not the same as 'unmonitored'  expected skipped=0, got %d", skipped)
 	}
 }
 

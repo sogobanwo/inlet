@@ -16,6 +16,8 @@ var (
 	ErrInvalidCredentials = errors.New("invalid email or password")
 	ErrDuplicateAddress   = errors.New("address already monitored on this chain")
 	ErrNotFound           = errors.New("not found")
+	ErrInvalidEnvironment = errors.New("environment must be sandbox or production")
+	ErrUserNotFound       = errors.New("user not found")
 )
 
 const adminSessionTTL = 12 * time.Hour

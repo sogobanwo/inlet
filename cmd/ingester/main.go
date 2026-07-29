@@ -25,7 +25,7 @@ import (
 // stellarChainName must match the seeded row in migrations/000001_baseline.sql.
 const stellarChainName = "stellar"
 
-// stellarDecimals is a Stellar protocol constant, not a lookup — every
+// stellarDecimals is a Stellar protocol constant, not a lookup  every
 // asset on Stellar, native or issued, uses 7 decimal places (ING-7). This
 // binary is intentionally Stellar-specific; a future non-Stellar adapter
 // needs its own decimals source.

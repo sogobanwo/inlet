@@ -25,7 +25,7 @@ type AuditWriter interface {
 
 // Superseded by AdminMutationTx (ING-8): this middleware wraps a handler
 // AFTER that handler's own transaction has committed, so it can never
-// actually satisfy FR-AUD-2's "same transaction" requirement — kept here
+// actually satisfy FR-AUD-2's "same transaction" requirement  kept here
 // for reference/history, not wired into the router.
 //
 // AdminAudit wraps admin mutating handlers so an unaudited admin write is

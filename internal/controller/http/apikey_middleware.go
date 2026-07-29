@@ -21,7 +21,7 @@ const customerIdentityKey customerCtxKey = "customer_identity"
 
 // KeyLookup resolves a SHA-256 key hash to the owning customer, or nil if no
 // active api_keys row matches (FR-TEN-2: only hashes are stored; the raw
-// key is shown once). nil, nil means "not found" — mirrors
+// key is shown once). nil, nil means "not found"  mirrors
 // AdminSessionValidator's convention, not an error.
 type KeyLookup func(ctx context.Context, keyHash string) (*CustomerIdentity, error)
 

@@ -13,7 +13,7 @@ type AdminIdentity struct {
 	Role        string
 }
 
-// AdminMutationMeta carries the actor/request context an audit row needs —
+// AdminMutationMeta carries the actor/request context an audit row needs
 // supplied by the HTTP layer from AdminSessionAuth's context, never
 // invented by usecase/repo.
 type AdminMutationMeta struct {
@@ -31,7 +31,7 @@ type AdminCredentialStore interface {
 type AdminSessionStore interface {
 	CreateAdminSession(ctx context.Context, adminUserID, tokenHash string, expiresAt time.Time) error
 	TouchAdminLastLogin(ctx context.Context, adminUserID string) error
-	// ValidateAdminSession returns (nil, nil) for missing/expired/inactive —
+	// ValidateAdminSession returns (nil, nil) for missing/expired/inactive
 	// not found is not an error.
 	ValidateAdminSession(ctx context.Context, tokenHash string) (*AdminIdentity, error)
 }
@@ -39,11 +39,17 @@ type AdminSessionStore interface {
 // AdminMutationTx is one atomic admin write: the mutation and its
 // admin_audit_log row, committed together (FR-AUD-2). Replaces the old
 // AdminAudit HTTP middleware, which wrapped a handler AFTER that handler's
-// own transaction had already committed — structurally unable to be atomic
+// own transaction had already committed  structurally unable to be atomic
 // with the mutation it audited.
 type AdminMutationTx interface {
 	CreateMonitoredAccount(ctx context.Context, meta AdminMutationMeta, chainID, address string) (accountID string, err error)
 	DeactivateMonitoredAccount(ctx context.Context, meta AdminMutationMeta, accountID string) error
+	// CreateAPIKey mints a key (32 random bytes, inlet_sandbox_/inlet_live_
+	// prefix), storing only its SHA-256 hash. rawKey is returned exactly
+	// once here — nothing else in this codebase ever reconstructs or
+	// re-displays it (FR-TEN-2).
+	CreateAPIKey(ctx context.Context, meta AdminMutationMeta, userID, environment string) (rawKey, keyID string, err error)
+	DeactivateAPIKey(ctx context.Context, meta AdminMutationMeta, keyID string) error
 	Commit() error
 	Rollback() error
 }
@@ -134,7 +140,7 @@ type AssetResolver interface {
 }
 
 // MonitoredAccountResolver looks up whether an address is actively
-// monitored on a chain. Queried fresh per call, never cached — a newly
+// monitored on a chain. Queried fresh per call, never cached  a newly
 // added account (ING-8) must be picked up without an ingester restart.
 // nil, nil means the address isn't monitored: skip the transfer silently,
 // most on-chain activity isn't ours (ING-5).
