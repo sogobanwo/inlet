@@ -320,51 +320,54 @@ func (b *postgresConfirmationTx) PollChain(ctx context.Context, chainID string, 
 		justConfirmed = append(justConfirmed, row.ID.String())
 
 		if !row.DepositRouteID.Valid {
-			// Unrouted: status flip is unconditional (audit trail per
-			// FR-ING-2's record-first philosophy), but there is no wallet
-			// to notify deliberately no webhook. See ING-6 design notes:
-			// ingestion is permissive, notification is strict.
 			continue
 		}
-		if err := b.enqueueConfirmedWebhook(ctx, row); err != nil {
+		if err := enqueueTransferWebhook(ctx, b.q, "tx.confirmed", row.ID, row.DepositRouteID); err != nil {
 			return nil, fmt.Errorf("enqueue webhook for transfer %s: %w", row.ID, err)
 		}
 	}
 	return justConfirmed, nil
 }
 
-func (b *postgresConfirmationTx) enqueueConfirmedWebhook(ctx context.Context, row sqlcgen.PollConfirmationsRow) error {
-	walletID, err := b.q.DepositRouteWalletID(ctx, row.DepositRouteID.UUID)
-	if err != nil {
-		return fmt.Errorf("resolve wallet for route %s: %w", row.DepositRouteID.UUID, err)
+// enqueueTransferWebhook inserts one webhook_events row per active endpoint
+// for a routed transfer's owning wallet (WHK-1). Reusable across any
+// state-change caller sharing the same *sql.Tx — the confirmation poller
+// today, the future reorg reconciler's tx.failed transition later — since
+// it re-reads the transfer's current row fresh by id rather than trusting
+// a caller-specific query shape. Unrouted transfers and wallets with no
+// active endpoints are valid no-ops (ING-6 design), not errors.
+func enqueueTransferWebhook(ctx context.Context, q *sqlcgen.Queries, eventType string, transferID uuid.UUID, depositRouteID uuid.NullUUID) error {
+	if !depositRouteID.Valid {
+		return nil
 	}
-
-	endpoints, err := b.q.ActiveEndpointsForDepositRoute(ctx, row.DepositRouteID.UUID)
+	walletID, err := q.DepositRouteWalletID(ctx, depositRouteID.UUID)
+	if err != nil {
+		return fmt.Errorf("resolve wallet for route %s: %w", depositRouteID.UUID, err)
+	}
+	endpoints, err := q.ActiveEndpointsForDepositRoute(ctx, depositRouteID.UUID)
 	if err != nil {
 		return err
 	}
 	if len(endpoints) == 0 {
-		return nil // valid state: wallet has no webhook endpoint configured
+		return nil
 	}
 
-	chainAsset, err := b.q.TransferChainAndAsset(ctx, row.ID)
+	row, err := q.TransferByID(ctx, transferID)
 	if err != nil {
-		return fmt.Errorf("resolve chain/asset for transfer %s: %w", row.ID, err)
+		return fmt.Errorf("resolve transfer %s: %w", transferID, err)
 	}
 
-	payload, err := buildTxConfirmedPayload(row, walletID, chainAsset)
+	payload, err := buildTransferWebhookPayload(eventType, row, walletID)
 	if err != nil {
 		return fmt.Errorf("build payload: %w", err)
 	}
 
-	txID := uuid.NullUUID{UUID: row.ID, Valid: true}
-	// One row per active endpoint (fan-out)  each gets independent
-	// retry/backoff bookkeeping, per the product decision on fan-out.
+	txID := uuid.NullUUID{UUID: transferID, Valid: true}
 	for _, endpointID := range endpoints {
-		if _, err := b.q.InsertWebhookEvent(ctx, sqlcgen.InsertWebhookEventParams{
+		if _, err := q.InsertWebhookEvent(ctx, sqlcgen.InsertWebhookEventParams{
 			WebhookEndpointID: endpointID,
 			TransactionID:     txID,
-			EventType:         "tx.confirmed",
+			EventType:         eventType,
 			Payload:           payload,
 		}); err != nil {
 			return fmt.Errorf("insert webhook event for endpoint %s: %w", endpointID, err)
@@ -410,18 +413,18 @@ type webhookTxData struct {
 // buildTxConfirmedPayload assigns event_id ONCE, at enqueue time  it is
 // stored in the payload bytes, so retries resend an identical body
 // (FR-WHK-2), never a freshly-generated id per delivery attempt.
-func buildTxConfirmedPayload(row sqlcgen.PollConfirmationsRow, walletID uuid.UUID, ca sqlcgen.TransferChainAndAssetRow) (json.RawMessage, error) {
+func buildTransferWebhookPayload(eventType string, row sqlcgen.TransferByIDRow, walletID uuid.UUID) (json.RawMessage, error) {
 	env := webhookEnvelope{
-		EventType:  "tx.confirmed",
+		EventType:  eventType,
 		EventID:    uuid.NewString(),
 		OccurredAt: time.Now().UTC().Format(time.RFC3339),
 		Data: webhookTxData{
 			TransferID:     row.ID.String(),
-			Chain:          ca.ChainName,
+			Chain:          row.Chain,
 			TxHash:         row.TxHash,
 			EventIndex:     row.EventIndex,
 			OuterTxHash:    fromNull(row.OuterTxHash),
-			Asset:          webhookAsset{Symbol: ca.AssetSymbol, Decimals: ca.AssetDecimals},
+			Asset:          webhookAsset{Symbol: row.AssetSymbol, Decimals: row.AssetDecimals},
 			AmountRaw:      row.AmountRaw,
 			From:           row.FromAddress,
 			To:             row.ToAddress,

@@ -248,3 +248,18 @@ RETURNING id;
 
 -- name: DeactivateAPIKey :execrows
 UPDATE api_keys SET active = false WHERE id = $1;
+
+-- name: TransferByID :one
+-- Internal/admin-context fetch (no customer scoping) — used by the
+-- webhook-enqueue primitive to build a payload from the transfer's
+-- CURRENT state, re-read fresh inside the same transaction as whatever
+-- state change (confirmation, future failure) triggered the enqueue.
+SELECT t.id, c.name AS chain, t.monitored_account_id, t.deposit_route_id,
+       t.asset_id, a.symbol AS asset_symbol, a.decimals AS asset_decimals,
+       t.tx_hash, t.event_index, t.outer_tx_hash, t.from_address, t.to_address,
+       t.memo_type, t.memo, t.amount_raw, t.status, t.block_height, t.block_hash,
+       t.confirmations, t.created_at
+FROM transactions t
+JOIN chains c ON c.id = t.chain_id
+JOIN assets a ON a.id = t.asset_id
+WHERE t.id = $1;
