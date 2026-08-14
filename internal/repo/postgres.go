@@ -332,9 +332,9 @@ func (b *postgresConfirmationTx) PollChain(ctx context.Context, chainID string, 
 // enqueueTransferWebhook inserts one webhook_events row per active endpoint
 // for a routed transfer's owning wallet (WHK-1). Reusable across any
 // state-change caller sharing the same *sql.Tx — the confirmation poller
-// today, the future reorg reconciler's tx.failed transition later — since
-// it re-reads the transfer's current row fresh by id rather than trusting
-// a caller-specific query shape. Unrouted transfers and wallets with no
+// today, a future reorg reconciler's tx.failed transition later — since it
+// re-reads the transfer's current row fresh by id rather than trusting a
+// caller-specific query shape. Unrouted transfers and wallets with no
 // active endpoints are valid no-ops (ING-6 design), not errors.
 func enqueueTransferWebhook(ctx context.Context, q *sqlcgen.Queries, eventType string, transferID uuid.UUID, depositRouteID uuid.NullUUID) error {
 	if !depositRouteID.Valid {
