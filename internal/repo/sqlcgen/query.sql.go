@@ -1008,6 +1008,73 @@ func (q *Queries) TouchAdminLastLogin(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
+const transferByID = `-- name: TransferByID :one
+SELECT t.id, c.name AS chain, t.monitored_account_id, t.deposit_route_id,
+       t.asset_id, a.symbol AS asset_symbol, a.decimals AS asset_decimals,
+       t.tx_hash, t.event_index, t.outer_tx_hash, t.from_address, t.to_address,
+       t.memo_type, t.memo, t.amount_raw, t.status, t.block_height, t.block_hash,
+       t.confirmations, t.created_at
+FROM transactions t
+JOIN chains c ON c.id = t.chain_id
+JOIN assets a ON a.id = t.asset_id
+WHERE t.id = $1
+`
+
+type TransferByIDRow struct {
+	ID                 uuid.UUID
+	Chain              string
+	MonitoredAccountID uuid.UUID
+	DepositRouteID     uuid.NullUUID
+	AssetID            uuid.UUID
+	AssetSymbol        string
+	AssetDecimals      int32
+	TxHash             string
+	EventIndex         int32
+	OuterTxHash        sql.NullString
+	FromAddress        string
+	ToAddress          string
+	MemoType           sql.NullString
+	Memo               sql.NullString
+	AmountRaw          string
+	Status             string
+	BlockHeight        sql.NullInt64
+	BlockHash          sql.NullString
+	Confirmations      int32
+	CreatedAt          time.Time
+}
+
+// Internal/admin-context fetch (no customer scoping) — used by the
+// webhook-enqueue primitive to build a payload from the transfer's
+// CURRENT state, re-read fresh inside the same transaction as whatever
+// state change (confirmation, future failure) triggered the enqueue.
+func (q *Queries) TransferByID(ctx context.Context, id uuid.UUID) (TransferByIDRow, error) {
+	row := q.db.QueryRowContext(ctx, transferByID, id)
+	var i TransferByIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.Chain,
+		&i.MonitoredAccountID,
+		&i.DepositRouteID,
+		&i.AssetID,
+		&i.AssetSymbol,
+		&i.AssetDecimals,
+		&i.TxHash,
+		&i.EventIndex,
+		&i.OuterTxHash,
+		&i.FromAddress,
+		&i.ToAddress,
+		&i.MemoType,
+		&i.Memo,
+		&i.AmountRaw,
+		&i.Status,
+		&i.BlockHeight,
+		&i.BlockHash,
+		&i.Confirmations,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const transferChainAndAsset = `-- name: TransferChainAndAsset :one
 SELECT c.name AS chain_name, a.symbol AS asset_symbol, a.decimals AS asset_decimals
 FROM transactions t
