@@ -235,6 +235,52 @@ func (q *Queries) ChainTipHeight(ctx context.Context, chainID uuid.UUID) (int64,
 	return last_processed_height, err
 }
 
+const claimDueWebhook = `-- name: ClaimDueWebhook :one
+SELECT e.id, e.webhook_endpoint_id, e.event_type, e.payload, e.retry_count,
+       ep.url, ep.signing_secret
+FROM webhook_events e
+JOIN webhook_endpoints ep ON ep.id = e.webhook_endpoint_id
+WHERE e.delivery_status = 'pending'
+  AND (e.next_retry_at IS NULL OR e.next_retry_at <= now())
+  AND ep.active
+ORDER BY e.created_at
+LIMIT 1
+FOR UPDATE OF e SKIP LOCKED
+`
+
+type ClaimDueWebhookRow struct {
+	ID                uuid.UUID
+	WebhookEndpointID uuid.UUID
+	EventType         string
+	Payload           json.RawMessage
+	RetryCount        int32
+	Url               string
+	SigningSecret     string
+}
+
+// Claims exactly one due webhook event, joined with its endpoint's URL and
+// signing secret. FOR UPDATE OF e SKIP LOCKED lets concurrent dispatcher
+// replicas each grab a different row without blocking each other (WHK-2's
+// no-double-delivery guarantee) — must run inside the SAME transaction
+// that eventually marks the row delivered/retried/failed, since the lock
+// releases at COMMIT, not at SELECT. Only active endpoints are eligible —
+// a customer-deactivated endpoint's events stay pending rather than being
+// attempted, distinct from a "dead" endpoint (still active, but failing).
+func (q *Queries) ClaimDueWebhook(ctx context.Context) (ClaimDueWebhookRow, error) {
+	row := q.db.QueryRowContext(ctx, claimDueWebhook)
+	var i ClaimDueWebhookRow
+	err := row.Scan(
+		&i.ID,
+		&i.WebhookEndpointID,
+		&i.EventType,
+		&i.Payload,
+		&i.RetryCount,
+		&i.Url,
+		&i.SigningSecret,
+	)
+	return i, err
+}
+
 const createAdminSession = `-- name: CreateAdminSession :one
 INSERT INTO admin_sessions (admin_user_id, token_hash, expires_at)
 VALUES ($1, $2, $3)
@@ -361,55 +407,6 @@ func (q *Queries) DepositRouteWalletID(ctx context.Context, id uuid.UUID) (uuid.
 	var wallet_id uuid.UUID
 	err := row.Scan(&wallet_id)
 	return wallet_id, err
-}
-
-const dueWebhooks = `-- name: DueWebhooks :many
-SELECT id, webhook_endpoint_id, event_type, payload, delivery_status, retry_count
-FROM webhook_events
-WHERE delivery_status = 'pending'
-  AND (next_retry_at IS NULL OR next_retry_at <= now())
-ORDER BY created_at
-LIMIT $1
-FOR UPDATE SKIP LOCKED
-`
-
-type DueWebhooksRow struct {
-	ID                uuid.UUID
-	WebhookEndpointID uuid.UUID
-	EventType         string
-	Payload           json.RawMessage
-	DeliveryStatus    string
-	RetryCount        int32
-}
-
-func (q *Queries) DueWebhooks(ctx context.Context, limit int32) ([]DueWebhooksRow, error) {
-	rows, err := q.db.QueryContext(ctx, dueWebhooks, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []DueWebhooksRow
-	for rows.Next() {
-		var i DueWebhooksRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.WebhookEndpointID,
-			&i.EventType,
-			&i.Payload,
-			&i.DeliveryStatus,
-			&i.RetryCount,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const getTransferForCustomer = `-- name: GetTransferForCustomer :one
@@ -838,6 +835,44 @@ func (q *Queries) LockAccountForRouteCreation(ctx context.Context, dollar_1 stri
 	return err
 }
 
+const markWebhookDelivered = `-- name: MarkWebhookDelivered :exec
+UPDATE webhook_events
+SET delivery_status = 'delivered', delivered_at = now(), last_attempted_at = now()
+WHERE id = $1
+`
+
+func (q *Queries) MarkWebhookDelivered(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.ExecContext(ctx, markWebhookDelivered, id)
+	return err
+}
+
+const markWebhookFailed = `-- name: MarkWebhookFailed :exec
+UPDATE webhook_events
+SET delivery_status = 'failed', retry_count = retry_count + 1, last_attempted_at = now()
+WHERE id = $1
+`
+
+func (q *Queries) MarkWebhookFailed(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.ExecContext(ctx, markWebhookFailed, id)
+	return err
+}
+
+const markWebhookRetry = `-- name: MarkWebhookRetry :exec
+UPDATE webhook_events
+SET retry_count = retry_count + 1, next_retry_at = $2, last_attempted_at = now()
+WHERE id = $1
+`
+
+type MarkWebhookRetryParams struct {
+	ID          uuid.UUID
+	NextRetryAt sql.NullTime
+}
+
+func (q *Queries) MarkWebhookRetry(ctx context.Context, arg MarkWebhookRetryParams) error {
+	_, err := q.db.ExecContext(ctx, markWebhookRetry, arg.ID, arg.NextRetryAt)
+	return err
+}
+
 const nextIDMemo = `-- name: NextIDMemo :one
 SELECT COALESCE(MAX(memo::numeric), 1000)::bigint AS next_memo
 FROM deposit_routes
@@ -855,6 +890,7 @@ func (q *Queries) NextIDMemo(ctx context.Context, monitoredAccountID uuid.UUID) 
 }
 
 const pollConfirmations = `-- name: PollConfirmations :many
+
 UPDATE transactions t
 SET confirmations = $1::bigint - t.block_height + 1,
     status = CASE WHEN $1::bigint - t.block_height + 1 >= $2::int
@@ -889,6 +925,16 @@ type PollConfirmationsRow struct {
 	ChainID        uuid.UUID
 }
 
+// -- name: DueWebhooks :many
+// SELECT id, webhook_endpoint_id, event_type, payload, delivery_status, retry_count
+// FROM webhook_events
+// WHERE delivery_status = 'pending'
+//
+//	AND (next_retry_at IS NULL OR next_retry_at <= now())
+//
+// ORDER BY created_at
+// LIMIT $1
+// FOR UPDATE SKIP LOCKED;
 // IMPLEMENTATION.md §4.2. Idempotent under concurrent poller ticks: a row
 // already flipped by a concurrent transaction no longer matches
 // status='pending' and simply won't appear here. Every returned row WAS
