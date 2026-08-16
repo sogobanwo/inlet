@@ -242,6 +242,7 @@ type WebhookEndpoint struct {
 	SigningSecret string
 	Active        bool
 	CreatedAt     time.Time
+	Environment   string
 }
 
 type WebhookEvent struct {
