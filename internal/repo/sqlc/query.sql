@@ -26,14 +26,14 @@ SET last_processed_height = $2,
     last_error = NULL
 WHERE chain_id = $1;
 
--- name: DueWebhooks :many
-SELECT id, webhook_endpoint_id, event_type, payload, delivery_status, retry_count
-FROM webhook_events
-WHERE delivery_status = 'pending'
-  AND (next_retry_at IS NULL OR next_retry_at <= now())
-ORDER BY created_at
-LIMIT $1
-FOR UPDATE SKIP LOCKED;
+-- -- name: DueWebhooks :many
+-- SELECT id, webhook_endpoint_id, event_type, payload, delivery_status, retry_count
+-- FROM webhook_events
+-- WHERE delivery_status = 'pending'
+--   AND (next_retry_at IS NULL OR next_retry_at <= now())
+-- ORDER BY created_at
+-- LIMIT $1
+-- FOR UPDATE SKIP LOCKED;
 
 -- name: PollConfirmations :many
 -- IMPLEMENTATION.md §4.2. Idempotent under concurrent poller ticks: a row
@@ -263,3 +263,38 @@ FROM transactions t
 JOIN chains c ON c.id = t.chain_id
 JOIN assets a ON a.id = t.asset_id
 WHERE t.id = $1;
+
+-- name: ClaimDueWebhook :one
+-- Claims exactly one due webhook event, joined with its endpoint's URL and
+-- signing secret. FOR UPDATE OF e SKIP LOCKED lets concurrent dispatcher
+-- replicas each grab a different row without blocking each other (WHK-2's
+-- no-double-delivery guarantee) — must run inside the SAME transaction
+-- that eventually marks the row delivered/retried/failed, since the lock
+-- releases at COMMIT, not at SELECT. Only active endpoints are eligible —
+-- a customer-deactivated endpoint's events stay pending rather than being
+-- attempted, distinct from a "dead" endpoint (still active, but failing).
+SELECT e.id, e.webhook_endpoint_id, e.event_type, e.payload, e.retry_count,
+       ep.url, ep.signing_secret
+FROM webhook_events e
+JOIN webhook_endpoints ep ON ep.id = e.webhook_endpoint_id
+WHERE e.delivery_status = 'pending'
+  AND (e.next_retry_at IS NULL OR e.next_retry_at <= now())
+  AND ep.active
+ORDER BY e.created_at
+LIMIT 1
+FOR UPDATE OF e SKIP LOCKED;
+
+-- name: MarkWebhookDelivered :exec
+UPDATE webhook_events
+SET delivery_status = 'delivered', delivered_at = now(), last_attempted_at = now()
+WHERE id = $1;
+
+-- name: MarkWebhookRetry :exec
+UPDATE webhook_events
+SET retry_count = retry_count + 1, next_retry_at = $2, last_attempted_at = now()
+WHERE id = $1;
+
+-- name: MarkWebhookFailed :exec
+UPDATE webhook_events
+SET delivery_status = 'failed', retry_count = retry_count + 1, last_attempted_at = now()
+WHERE id = $1;

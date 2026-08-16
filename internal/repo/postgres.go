@@ -3,12 +3,16 @@
 package repo
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
+	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 
@@ -22,13 +26,26 @@ import (
 
 // Postgres additionally holds a base sqlcgen.Queries for non-transactional
 // reads; BeginBlockTx rebinds queries to a *sql.Tx for the atomic path.
+// httpClient is used for webhook delivery (WHK-2) — SSRF-safe by default
+// (see webhook_transport.go), overridable via WithHTTPClient for tests.
 type Postgres struct {
-	db      *sql.DB
-	queries *sqlcgen.Queries
+	db         *sql.DB
+	queries    *sqlcgen.Queries
+	httpClient *http.Client
 }
 
-func NewPostgres(db *sql.DB) *Postgres {
-	return &Postgres{db: db, queries: sqlcgen.New(db)}
+type PostgresOption func(*Postgres)
+
+func WithHTTPClient(c *http.Client) PostgresOption {
+	return func(p *Postgres) { p.httpClient = c }
+}
+
+func NewPostgres(db *sql.DB, opts ...PostgresOption) *Postgres {
+	p := &Postgres{db: db, queries: sqlcgen.New(db), httpClient: newSecureWebhookHTTPClient(10 * time.Second)}
+	for _, opt := range opts {
+		opt(p)
+	}
+	return p
 }
 
 func (p *Postgres) BeginBlockTx(ctx context.Context) (usecase.BlockTx, error) {
@@ -149,6 +166,7 @@ func nullIfEmpty(s string) sql.NullString {
 	}
 	return sql.NullString{String: s, Valid: true}
 } // RoutesForAccount feeds usecase.Ingest.ResolveRoute (reference path).
+
 func (p *Postgres) RoutesForAccount(ctx context.Context, accountID string) ([]entity.DepositRoute, error) {
 	rows, err := p.db.QueryContext(ctx, `
 		SELECT id, monitored_account_id, chain_id, wallet_id, memo_type, memo, active
@@ -1031,3 +1049,81 @@ func (b *postgresAdminMutationTx) DeactivateAPIKey(ctx context.Context, meta use
 	detail, _ := json.Marshal(map[string]string{"api_key_id": keyID})
 	return b.writeAudit(ctx, meta, "api_key.deactivate", "api_keys", keyID, detail)
 }
+
+func (p *Postgres) BeginWebhookDispatchTx(ctx context.Context) (usecase.WebhookDispatchTx, error) {
+	tx, err := p.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	return &postgresWebhookDispatchTx{tx: tx, q: p.queries.WithTx(tx), httpClient: p.httpClient}, nil
+}
+
+type postgresWebhookDispatchTx struct {
+	tx         *sql.Tx
+	q          *sqlcgen.Queries
+	httpClient *http.Client
+}
+
+func (b *postgresWebhookDispatchTx) ClaimAndDeliver(ctx context.Context) (usecase.DispatchResult, error) {
+	row, err := b.q.ClaimDueWebhook(ctx)
+	if errors.Is(err, sql.ErrNoRows) {
+		return usecase.DispatchNone, nil
+	}
+	if err != nil {
+		return usecase.DispatchNone, err
+	}
+
+	if u, parseErr := url.Parse(row.Url); parseErr != nil || u.Scheme != "https" {
+		// HTTPS-only enforced at request-construction time too, not just
+		// inside the dial — defense in depth (IMPLEMENTATION.md §10).
+		return b.recordFailureOrRetry(ctx, row.ID, row.RetryCount)
+	}
+
+	ts := time.Now().Unix()
+	sig := usecase.SignatureHeader(row.SigningSecret, ts, row.Payload)
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, row.Url, bytes.NewReader(row.Payload))
+	if err != nil {
+		return usecase.DispatchNone, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Inlet-Signature", sig)
+
+	resp, err := b.httpClient.Do(req)
+	if err != nil {
+		return b.recordFailureOrRetry(ctx, row.ID, row.RetryCount)
+	}
+	defer func() {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+	}()
+
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		if err := b.q.MarkWebhookDelivered(ctx, row.ID); err != nil {
+			return usecase.DispatchNone, err
+		}
+		return usecase.DispatchDelivered, nil
+	}
+	return b.recordFailureOrRetry(ctx, row.ID, row.RetryCount)
+}
+
+func (b *postgresWebhookDispatchTx) recordFailureOrRetry(ctx context.Context, id uuid.UUID, retryCount int32) (usecase.DispatchResult, error) {
+	delay, terminal := usecase.NextRetry(int(retryCount))
+	if terminal {
+		if err := b.q.MarkWebhookFailed(ctx, id); err != nil {
+			return usecase.DispatchNone, err
+		}
+		return usecase.DispatchFailedTerminal, nil
+	}
+	nextAt := time.Now().Add(delay)
+	if err := b.q.MarkWebhookRetry(ctx, sqlcgen.MarkWebhookRetryParams{
+		ID:          id,
+		NextRetryAt: sql.NullTime{Time: nextAt, Valid: true},
+	}); err != nil {
+		return usecase.DispatchNone, err
+	}
+	return usecase.DispatchRetried, nil
+}
+
+func (b *postgresWebhookDispatchTx) Commit() error   { return b.tx.Commit() }
+func (b *postgresWebhookDispatchTx) Rollback() error { return b.tx.Rollback() }
