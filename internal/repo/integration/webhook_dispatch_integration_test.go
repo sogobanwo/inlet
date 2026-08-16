@@ -82,7 +82,6 @@ func TestDispatcher_TwoReplicas_NoDoubleDelivery(t *testing.T) {
 	userID, _ := seedSecondWalletUser(t, db)
 
 	var deliveryCount int32
-	// TestDispatcher_TwoReplicas_NoDoubleDelivery
 	srv, client := newTestWebhookServer(func(w http.ResponseWriter, r *http.Request) {
 		atomic.AddInt32(&deliveryCount, 1)
 		time.Sleep(200 * time.Millisecond)
@@ -125,7 +124,6 @@ func TestDispatcher_SuccessMarksDelivered(t *testing.T) {
 	clearPendingWebhookEvents(t, db)
 	userID, _ := seedSecondWalletUser(t, db)
 
-	// TestDispatcher_SuccessMarksDelivered
 	srv, client := newTestWebhookServer(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-Inlet-Signature") == "" {
 			t.Error("expected X-Inlet-Signature header on delivery")
@@ -163,7 +161,6 @@ func TestDispatcher_BackoffProgressionToTerminalFailed(t *testing.T) {
 	clearPendingWebhookEvents(t, db)
 	userID, _ := seedSecondWalletUser(t, db)
 
-	// TestDispatcher_BackoffProgressionToTerminalFailed
 	srv, client := newTestWebhookServer(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 	})
@@ -231,7 +228,6 @@ func TestDispatcher_DeactivatedEndpoint_NeverClaimed(t *testing.T) {
 	userID, _ := seedSecondWalletUser(t, db)
 
 	called := false
-	// TestDispatcher_DeactivatedEndpoint_NeverClaimed
 	srv, client := newTestWebhookServer(func(w http.ResponseWriter, r *http.Request) {
 		called = true
 		w.WriteHeader(http.StatusOK)
@@ -262,7 +258,6 @@ func TestAdminVWebhookHealth_ReflectsDeadEndpoint(t *testing.T) {
 	clearPendingWebhookEvents(t, db)
 	userID, _ := seedSecondWalletUser(t, db)
 
-	// TestAdminVWebhookHealth_ReflectsDeadEndpoint
 	deadSrv, client := newTestWebhookServer(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 	})
