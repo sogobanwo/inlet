@@ -38,6 +38,8 @@ func NewRouter(l *slog.Logger, h *Handlers, admin *AdminHandlers, validateSessio
 		v1.GET("/transfers/:id/proof", h.getProof)
 		v1.POST("/wallets/:id/deposit-routes", h.createDepositRoute)
 		v1.DELETE("/deposit-routes/:id", h.deactivateDepositRoute)
+		v1.POST("/webhook-endpoints", h.createWebhookEndpoint)
+		v1.DELETE("/webhook-endpoints/:id", h.deactivateWebhookEndpoint)
 	}
 
 	// Admin Surface (FR-ADM-1): Public login + Session Protected Endpoints

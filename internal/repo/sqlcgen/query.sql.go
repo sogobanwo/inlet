@@ -73,13 +73,15 @@ const activeEndpointsForDepositRoute = `-- name: ActiveEndpointsForDepositRoute 
 SELECT we.id AS endpoint_id
 FROM deposit_routes dr
 JOIN wallets w ON w.id = dr.wallet_id
-JOIN webhook_endpoints we ON we.user_id = w.user_id
+JOIN webhook_endpoints we ON we.user_id = w.user_id AND we.environment = w.environment
 WHERE dr.id = $1 AND we.active
 `
 
 // webhook_endpoints.user_id references the WALLET'S OWNING USER, not the
 // wallet directly — fan-out is per-user, matching the FK the schema
-// actually has.
+// actually has. Also matched on environment (WHK-3): a sandbox transfer
+// must never fire a production endpoint even for the same user, and
+// vice versa.
 func (q *Queries) ActiveEndpointsForDepositRoute(ctx context.Context, id uuid.UUID) ([]uuid.UUID, error) {
 	rows, err := q.db.QueryContext(ctx, activeEndpointsForDepositRoute, id)
 	if err != nil {
@@ -398,6 +400,23 @@ func (q *Queries) DeactivateMonitoredAccount(ctx context.Context, id uuid.UUID) 
 	return result.RowsAffected()
 }
 
+const deactivateWebhookEndpointForUser = `-- name: DeactivateWebhookEndpointForUser :execrows
+UPDATE webhook_endpoints SET active = false WHERE id = $1 AND user_id = $2
+`
+
+type DeactivateWebhookEndpointForUserParams struct {
+	ID     uuid.UUID
+	UserID uuid.UUID
+}
+
+func (q *Queries) DeactivateWebhookEndpointForUser(ctx context.Context, arg DeactivateWebhookEndpointForUserParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deactivateWebhookEndpointForUser, arg.ID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const depositRouteWalletID = `-- name: DepositRouteWalletID :one
 SELECT wallet_id FROM deposit_routes WHERE id = $1
 `
@@ -661,6 +680,43 @@ func (q *Queries) InsertTransfer(ctx context.Context, arg InsertTransferParams) 
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const insertWebhookEndpoint = `-- name: InsertWebhookEndpoint :one
+INSERT INTO webhook_endpoints (user_id, url, signing_secret, environment)
+VALUES ($1, $2, $3, $4)
+RETURNING id, url, environment, active
+`
+
+type InsertWebhookEndpointParams struct {
+	UserID        uuid.UUID
+	Url           string
+	SigningSecret string
+	Environment   string
+}
+
+type InsertWebhookEndpointRow struct {
+	ID          uuid.UUID
+	Url         string
+	Environment string
+	Active      bool
+}
+
+func (q *Queries) InsertWebhookEndpoint(ctx context.Context, arg InsertWebhookEndpointParams) (InsertWebhookEndpointRow, error) {
+	row := q.db.QueryRowContext(ctx, insertWebhookEndpoint,
+		arg.UserID,
+		arg.Url,
+		arg.SigningSecret,
+		arg.Environment,
+	)
+	var i InsertWebhookEndpointRow
+	err := row.Scan(
+		&i.ID,
+		&i.Url,
+		&i.Environment,
+		&i.Active,
+	)
+	return i, err
 }
 
 const insertWebhookEvent = `-- name: InsertWebhookEvent :one

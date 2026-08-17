@@ -28,3 +28,18 @@ func hashAPIKey(raw string) string {
 	sum := sha256.Sum256([]byte(raw))
 	return hex.EncodeToString(sum[:])
 }
+
+const webhookSecretByteLen = 32
+
+// generateWebhookSigningSecret is plaintext by design, unlike API keys —
+// the dispatcher needs the actual secret value to COMPUTE HMAC signatures
+// on every delivery (WHK-2's ClaimDueWebhook already selects it in
+// plaintext), not compare against a hash. Shown to the customer exactly
+// once at creation, same as Stripe's webhook-secret model.
+func generateWebhookSigningSecret() (string, error) {
+	b := make([]byte, webhookSecretByteLen)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return "whsec_" + hex.EncodeToString(b), nil
+}

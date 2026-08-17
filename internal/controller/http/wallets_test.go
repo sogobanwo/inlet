@@ -18,12 +18,14 @@ func init() { gin.SetMode(gin.TestMode) }
 
 // fakeStore satisfies the Store interface for handler-level tests, no DB.
 type fakeStore struct {
-	createWalletFn  func(ctx context.Context, userID, environment string, label *string) (entity.Wallet, error)
-	getWalletFn     func(ctx context.Context, walletID, userID, environment string) (*entity.Wallet, error)
-	createRouteFn   func(ctx context.Context, walletID, userID, environment, chain string) (entity.DepositRoute, error)
-	deactivateFn    func(ctx context.Context, routeID, userID string) error
-	listTransfersFn func(ctx context.Context, filter entity.ListTransfersFilter) ([]entity.CustomerTransfer, error)
-	getTransferFn   func(ctx context.Context, transferID, userID, environment string) (*entity.CustomerTransfer, error)
+	createWalletFn              func(ctx context.Context, userID, environment string, label *string) (entity.Wallet, error)
+	getWalletFn                 func(ctx context.Context, walletID, userID, environment string) (*entity.Wallet, error)
+	createRouteFn               func(ctx context.Context, walletID, userID, environment, chain string) (entity.DepositRoute, error)
+	deactivateFn                func(ctx context.Context, routeID, userID string) error
+	listTransfersFn             func(ctx context.Context, filter entity.ListTransfersFilter) ([]entity.CustomerTransfer, error)
+	getTransferFn               func(ctx context.Context, transferID, userID, environment string) (*entity.CustomerTransfer, error)
+	createWebhookEndpointFn     func(ctx context.Context, userID, environment, url string) (entity.WebhookEndpoint, string, error)
+	deactivateWebhookEndpointFn func(ctx context.Context, endpointID, userID string) error
 }
 
 func (f *fakeStore) CreateWallet(ctx context.Context, userID, environment string, label *string) (entity.Wallet, error) {
@@ -66,6 +68,20 @@ func (f *fakeStore) GetTransferForCustomer(ctx context.Context, transferID, user
 		return f.getTransferFn(ctx, transferID, userID, environment)
 	}
 	return nil, nil
+}
+
+func (f *fakeStore) CreateWebhookEndpoint(ctx context.Context, userID, environment, url string) (entity.WebhookEndpoint, string, error) {
+	if f.createWebhookEndpointFn != nil {
+		return f.createWebhookEndpointFn(ctx, userID, environment, url)
+	}
+	return entity.WebhookEndpoint{UserID: userID, Environment: environment, URL: url}, "whsec_testsecret", nil
+}
+
+func (f *fakeStore) DeactivateWebhookEndpoint(ctx context.Context, endpointID, userID string) error {
+	if f.deactivateWebhookEndpointFn != nil {
+		return f.deactivateWebhookEndpointFn(ctx, endpointID, userID)
+	}
+	return nil
 }
 
 // newTestContext builds a *gin.Context wired to a recorder, with an

@@ -20,6 +20,8 @@ type Store interface {
 	DeactivateDepositRoute(ctx context.Context, routeID, userID string) error
 	ListTransfersForCustomer(ctx context.Context, filter entity.ListTransfersFilter) ([]entity.CustomerTransfer, error)
 	GetTransferForCustomer(ctx context.Context, transferID, userID, environment string) (*entity.CustomerTransfer, error)
+	CreateWebhookEndpoint(ctx context.Context, userID, environment, url string) (entity.WebhookEndpoint, string, error)
+	DeactivateWebhookEndpoint(ctx context.Context, endpointID, userID string) error
 }
 
 // Handlers carries the dependencies of the public API surface.

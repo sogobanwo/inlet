@@ -124,3 +124,11 @@ type Wallet struct {
 	Label       *string
 	CreatedAt   time.Time
 }
+
+type WebhookEndpoint struct {
+	ID          string
+	UserID      string
+	URL         string
+	Environment string
+	Active      bool
+}

@@ -53,11 +53,13 @@ RETURNING t.id, t.deposit_route_id, t.status, t.confirmations, t.block_height,
 -- name: ActiveEndpointsForDepositRoute :many
 -- webhook_endpoints.user_id references the WALLET'S OWNING USER, not the
 -- wallet directly — fan-out is per-user, matching the FK the schema
--- actually has.
+-- actually has. Also matched on environment (WHK-3): a sandbox transfer
+-- must never fire a production endpoint even for the same user, and
+-- vice versa.
 SELECT we.id AS endpoint_id
 FROM deposit_routes dr
 JOIN wallets w ON w.id = dr.wallet_id
-JOIN webhook_endpoints we ON we.user_id = w.user_id
+JOIN webhook_endpoints we ON we.user_id = w.user_id AND we.environment = w.environment
 WHERE dr.id = $1 AND we.active;
 
 -- name: InsertWebhookEvent :one
@@ -298,3 +300,11 @@ WHERE id = $1;
 UPDATE webhook_events
 SET delivery_status = 'failed', retry_count = retry_count + 1, last_attempted_at = now()
 WHERE id = $1;
+
+-- name: InsertWebhookEndpoint :one
+INSERT INTO webhook_endpoints (user_id, url, signing_secret, environment)
+VALUES ($1, $2, $3, $4)
+RETURNING id, url, environment, active;
+
+-- name: DeactivateWebhookEndpointForUser :execrows
+UPDATE webhook_endpoints SET active = false WHERE id = $1 AND user_id = $2;

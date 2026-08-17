@@ -26,7 +26,7 @@ import (
 
 // Postgres additionally holds a base sqlcgen.Queries for non-transactional
 // reads; BeginBlockTx rebinds queries to a *sql.Tx for the atomic path.
-// httpClient is used for webhook delivery (WHK-2) — SSRF-safe by default
+// httpClient is used for webhook delivery (WHK-2) SSRF-safe by default
 // (see webhook_transport.go), overridable via WithHTTPClient for tests.
 type Postgres struct {
 	db         *sql.DB
@@ -349,8 +349,8 @@ func (b *postgresConfirmationTx) PollChain(ctx context.Context, chainID string, 
 
 // enqueueTransferWebhook inserts one webhook_events row per active endpoint
 // for a routed transfer's owning wallet (WHK-1). Reusable across any
-// state-change caller sharing the same *sql.Tx — the confirmation poller
-// today, a future reorg reconciler's tx.failed transition later — since it
+// state-change caller sharing the same *sql.Tx the confirmation poller
+// today, a future reorg reconciler's tx.failed transition later since it
 // re-reads the transfer's current row fresh by id rather than trusting a
 // caller-specific query shape. Unrouted transfers and wallets with no
 // active endpoints are valid no-ops (ING-6 design), not errors.
@@ -1127,3 +1127,75 @@ func (b *postgresWebhookDispatchTx) recordFailureOrRetry(ctx context.Context, id
 
 func (b *postgresWebhookDispatchTx) Commit() error   { return b.tx.Commit() }
 func (b *postgresWebhookDispatchTx) Rollback() error { return b.tx.Rollback() }
+
+var (
+	ErrInvalidWebhookURL       = errors.New("webhook url must be https")
+	ErrWebhookEndpointNotFound = errors.New("webhook endpoint not found")
+)
+
+func (p *Postgres) CreateWebhookEndpoint(ctx context.Context, userID, environment, rawURL string) (entity.WebhookEndpoint, string, error) {
+	u, err := url.Parse(rawURL)
+	if err != nil || u.Scheme != "https" {
+		// Early, user-facing rejection at creation time delivery-time
+		// SSRF enforcement (WHK-2's transport) still applies regardless,
+		// this just avoids silently queuing something that can never
+		// succeed and giving the customer a confusing later failure.
+		return entity.WebhookEndpoint{}, "", ErrInvalidWebhookURL
+	}
+	uid, err := uuid.Parse(userID)
+	if err != nil {
+		return entity.WebhookEndpoint{}, "", fmt.Errorf("invalid user id %q: %w", userID, err)
+	}
+
+	secret, err := generateWebhookSigningSecret()
+	if err != nil {
+		return entity.WebhookEndpoint{}, "", err
+	}
+
+	row, err := p.queries.InsertWebhookEndpoint(ctx, sqlcgen.InsertWebhookEndpointParams{
+		UserID: uid, Url: rawURL, SigningSecret: secret, Environment: environment,
+	})
+	if err != nil {
+		return entity.WebhookEndpoint{}, "", err
+	}
+
+	return entity.WebhookEndpoint{
+		ID: row.ID.String(), UserID: userID, URL: row.Url,
+		Environment: row.Environment, Active: row.Active,
+	}, secret, nil
+}
+
+func (p *Postgres) DeactivateWebhookEndpoint(ctx context.Context, endpointID, userID string) error {
+	eid, err := uuid.Parse(endpointID)
+	if err != nil {
+		return ErrWebhookEndpointNotFound // reuse existing not-found sentinel family; malformed id, no leak
+	}
+	uid, err := uuid.Parse(userID)
+	if err != nil {
+		return fmt.Errorf("invalid user id %q: %w", userID, err)
+	}
+	n, err := p.queries.DeactivateWebhookEndpointForUser(ctx, sqlcgen.DeactivateWebhookEndpointForUserParams{ID: eid, UserID: uid})
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrWebhookEndpointNotFound
+	}
+	return nil
+}
+
+func (p *Postgres) ActiveEndpointsForDepositRoute(ctx context.Context, routeID string) ([]string, error) {
+	rid, err := uuid.Parse(routeID)
+	if err != nil {
+		return nil, fmt.Errorf("invalid route id %q: %w", routeID, err)
+	}
+	ids, err := p.queries.ActiveEndpointsForDepositRoute(ctx, rid)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, len(ids))
+	for i, id := range ids {
+		out[i] = id.String()
+	}
+	return out, nil
+}
