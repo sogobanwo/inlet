@@ -298,7 +298,7 @@ WHERE id = $1;
 
 -- name: MarkWebhookFailed :exec
 UPDATE webhook_events
-SET delivery_status = 'failed', retry_count = retry_count + 1, last_attempted_at = now()
+SET delivery_status = 'failed', retry_count = retry_count + 1, last_attempted_at = now(), failure_reason = $2
 WHERE id = $1;
 
 -- name: InsertWebhookEndpoint :one

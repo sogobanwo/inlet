@@ -258,4 +258,5 @@ type WebhookEvent struct {
 	LastAttemptedAt   sql.NullTime
 	DeliveredAt       sql.NullTime
 	CreatedAt         time.Time
+	FailureReason     sql.NullString
 }

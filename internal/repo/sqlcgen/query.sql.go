@@ -904,12 +904,17 @@ func (q *Queries) MarkWebhookDelivered(ctx context.Context, id uuid.UUID) error 
 
 const markWebhookFailed = `-- name: MarkWebhookFailed :exec
 UPDATE webhook_events
-SET delivery_status = 'failed', retry_count = retry_count + 1, last_attempted_at = now()
+SET delivery_status = 'failed', retry_count = retry_count + 1, last_attempted_at = now(), failure_reason = $2
 WHERE id = $1
 `
 
-func (q *Queries) MarkWebhookFailed(ctx context.Context, id uuid.UUID) error {
-	_, err := q.db.ExecContext(ctx, markWebhookFailed, id)
+type MarkWebhookFailedParams struct {
+	ID            uuid.UUID
+	FailureReason sql.NullString
+}
+
+func (q *Queries) MarkWebhookFailed(ctx context.Context, arg MarkWebhookFailedParams) error {
+	_, err := q.db.ExecContext(ctx, markWebhookFailed, arg.ID, arg.FailureReason)
 	return err
 }
 

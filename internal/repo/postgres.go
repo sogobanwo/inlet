@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -1074,9 +1073,7 @@ func (b *postgresWebhookDispatchTx) ClaimAndDeliver(ctx context.Context) (usecas
 	}
 
 	if u, parseErr := url.Parse(row.Url); parseErr != nil || u.Scheme != "https" {
-		// HTTPS-only enforced at request-construction time too, not just
-		// inside the dial — defense in depth (IMPLEMENTATION.md §10).
-		return b.recordFailureOrRetry(ctx, row.ID, row.RetryCount)
+		return b.markPolicyBlocked(ctx, row.ID, "non-HTTPS destination URL")
 	}
 
 	ts := time.Now().Unix()
@@ -1091,12 +1088,12 @@ func (b *postgresWebhookDispatchTx) ClaimAndDeliver(ctx context.Context) (usecas
 
 	resp, err := b.httpClient.Do(req)
 	if err != nil {
-		return b.recordFailureOrRetry(ctx, row.ID, row.RetryCount)
+		if errors.Is(err, errWebhookPolicyBlocked) {
+			return b.markPolicyBlocked(ctx, row.ID, err.Error())
+		}
+		return b.recordFailureOrRetry(ctx, row.ID, row.RetryCount, err.Error())
 	}
-	defer func() {
-		_, _ = io.Copy(io.Discard, resp.Body)
-		_ = resp.Body.Close()
-	}()
+	defer drainCapped(resp.Body)
 
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		if err := b.q.MarkWebhookDelivered(ctx, row.ID); err != nil {
@@ -1104,17 +1101,38 @@ func (b *postgresWebhookDispatchTx) ClaimAndDeliver(ctx context.Context) (usecas
 		}
 		return usecase.DispatchDelivered, nil
 	}
-	return b.recordFailureOrRetry(ctx, row.ID, row.RetryCount)
+	return b.recordFailureOrRetry(ctx, row.ID, row.RetryCount, fmt.Sprintf("HTTP %d", resp.StatusCode))
 }
 
-func (b *postgresWebhookDispatchTx) recordFailureOrRetry(ctx context.Context, id uuid.UUID, retryCount int32) (usecase.DispatchResult, error) {
+// markPolicyBlocked skips the normal backoff schedule entirely — a policy
+// rejection (non-HTTPS, private/reserved IP) can never succeed on retry,
+// so retrying it would only waste time and delay the operator seeing why.
+func (b *postgresWebhookDispatchTx) markPolicyBlocked(ctx context.Context, id uuid.UUID, reason string) (usecase.DispatchResult, error) {
+	if err := b.q.MarkWebhookFailed(ctx, sqlcgen.MarkWebhookFailedParams{
+		ID: id, FailureReason: sql.NullString{String: reason, Valid: true},
+	}); err != nil {
+		return usecase.DispatchNone, err
+	}
+	return usecase.DispatchFailedTerminal, nil
+}
+
+func (b *postgresWebhookDispatchTx) recordFailureOrRetry(ctx context.Context, id uuid.UUID, retryCount int32, reason string) (usecase.DispatchResult, error) {
 	delay, terminal := usecase.NextRetry(int(retryCount))
 	if terminal {
-		if err := b.q.MarkWebhookFailed(ctx, id); err != nil {
+		var failureReason sql.NullString
+		if reason != "" {
+			failureReason = sql.NullString{String: reason, Valid: true}
+		}
+
+		if err := b.q.MarkWebhookFailed(ctx, sqlcgen.MarkWebhookFailedParams{
+			ID:            id,
+			FailureReason: failureReason,
+		}); err != nil {
 			return usecase.DispatchNone, err
 		}
 		return usecase.DispatchFailedTerminal, nil
 	}
+
 	nextAt := time.Now().Add(delay)
 	if err := b.q.MarkWebhookRetry(ctx, sqlcgen.MarkWebhookRetryParams{
 		ID:          id,
