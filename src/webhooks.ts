@@ -12,22 +12,30 @@ import { WebhookVerificationError } from "./errors.js";
 
 export const DEFAULT_TOLERANCE_SECONDS = 300;
 
-/** Hex HMAC-SHA256 over `<ts>.` + payload — mirrors Go usecase.Sign. */
-export function signPayload(secret: string, timestamp: number, payload: string | Uint8Array): string {
+/** Hex HMAC-SHA256 over `<ts>.` + payload mirrors Go usecase.Sign. */
+export function signPayload(
+  secret: string,
+  timestamp: number,
+  payload: string | Uint8Array,
+): string {
   const mac = createHmac("sha256", secret);
   mac.update(`${timestamp}.`);
   mac.update(payload);
   return mac.digest("hex");
 }
 
-/** Renders the header value — mirrors Go usecase.SignatureHeader. */
-export function signatureHeader(secret: string, timestamp: number, payload: string | Uint8Array): string {
+/** Renders the header value mirrors Go usecase.SignatureHeader. */
+export function signatureHeader(
+  secret: string,
+  timestamp: number,
+  payload: string | Uint8Array,
+): string {
   return `t=${timestamp}, v1=${signPayload(secret, timestamp, payload)}`;
 }
 
 export interface VerifyOptions {
   toleranceSeconds?: number;
-  /** Unix seconds "now" — injectable for tests. */
+  /** Unix seconds "now" injectable for tests. */
   now?: number;
 }
 
@@ -73,6 +81,9 @@ export function constructEvent<T = unknown>(
   opts: VerifyOptions = {},
 ): T {
   verifySignature(payload, header, secret, opts);
-  const text = typeof payload === "string" ? payload : Buffer.from(payload).toString("utf8");
+  const text =
+    typeof payload === "string"
+      ? payload
+      : Buffer.from(payload).toString("utf8");
   return JSON.parse(text) as T;
 }
