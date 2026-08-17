@@ -53,6 +53,29 @@ async function main() {
     baseUrl: "http://localhost:8080",
   });
 
+  console.log("--- Test 3: Webhook Endpoint Create/Deactivate ---");
+  console.log("Creating webhook endpoint...");
+  const endpoint = await clientA.webhookEndpoints.create({
+    url: "https://example.com/webhook-receiver",
+  });
+  console.log(endpoint);
+
+  if (!endpoint.signingSecret || typeof endpoint.signingSecret !== "string") {
+    throw new Error(
+      "REGRESSION: endpoint.signingSecret is missing check the JSON field name matches the SDK's snake_case->camelCase transform",
+    );
+  }
+  if (!endpoint.signingSecret.startsWith("whsec_")) {
+    throw new Error(`unexpected secret shape: ${endpoint.signingSecret}`);
+  }
+
+  console.log("Deactivating it...");
+  await clientA.webhookEndpoints.deactivate(endpoint.id);
+
+  console.log(
+    "✓ Test 3 Passed: webhook endpoint created with a real signingSecret, deactivated cleanly",
+  );
+
   try {
     console.log(`Attempting to fetch Wallet (${wallet.id}) as Tenant B...`);
     await clientB.wallets.get(wallet.id);
