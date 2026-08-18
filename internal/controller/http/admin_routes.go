@@ -291,3 +291,120 @@ func (h *AdminHandlers) deactivateMonitoredAccount(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 	c.Writer.WriteHeaderNow()
 }
+
+type createStaffRequest struct {
+	Email       string `json:"email"`
+	DisplayName string `json:"display_name,omitempty"`
+	Role        string `json:"role"`
+}
+
+type staffResponse struct {
+	ID       string `json:"id"`
+	Password string `json:"password"` // shown once, never again
+}
+
+// @Summary      Create a staff account
+// @Description  Superadmin-only. Creates a new admin_users row with a server-generated password, shown exactly once and never logged.
+// @Tags         admin
+// @Accept       json
+// @Produce      json
+// @Param        request body createStaffRequest true "Email, display name, and role (superadmin|ops|support|read_only)"
+// @Success      201 {object} staffResponse
+// @Failure      400 {object} errorResponse
+// @Failure      401 {object} errorResponse
+// @Failure      403 {object} errorResponse
+// @Failure      409 {object} errorResponse
+// @Failure      500 {object} errorResponse
+// @Security     AdminSessionAuth
+// @Router       /admin/staff [post]
+func (h *AdminHandlers) createStaff(c *gin.Context) {
+	identity, ok := AdminIdentityFromContext(c.Request.Context())
+	if !ok {
+		respond(c, http.StatusUnauthorized, errorResponse{Error: "missing admin identity"})
+		return
+	}
+	var req createStaffRequest
+	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
+		respond(c, http.StatusBadRequest, errorResponse{Error: "invalid request body"})
+		return
+	}
+	role := usecase.AdminRole(req.Role)
+	switch role {
+	case usecase.RoleSuperadmin, usecase.RoleOps, usecase.RoleSupport, usecase.RoleReadOnly:
+	default:
+		respond(c, http.StatusBadRequest, errorResponse{Error: "role must be one of superadmin, ops, support, read_only"})
+		return
+	}
+	if req.Email == "" {
+		respond(c, http.StatusBadRequest, errorResponse{Error: "email is required"})
+		return
+	}
+
+	tx, err := h.Tx.BeginAdminMutationTx(c.Request.Context())
+	if err != nil {
+		respond(c, http.StatusInternalServerError, errorResponse{Error: "could not start mutation"})
+		return
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	meta := usecase.AdminMutationMeta{AdminUserID: identity.AdminUserID, IPAddress: c.Request.RemoteAddr}
+	id, rawPassword, err := tx.CreateStaff(c.Request.Context(), meta, req.Email, req.DisplayName, role)
+	if err != nil {
+		if errors.Is(err, usecase.ErrDuplicateEmail) {
+			respond(c, http.StatusConflict, errorResponse{Error: "email already in use"})
+			return
+		}
+		respond(c, http.StatusInternalServerError, errorResponse{Error: "create staff failed"})
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		respond(c, http.StatusInternalServerError, errorResponse{Error: "commit failed"})
+		return
+	}
+
+	respond(c, http.StatusCreated, staffResponse{ID: id, Password: rawPassword})
+}
+
+// @Summary      Deactivate a staff account
+// @Description  Superadmin-only. Deactivates (never hard-deletes) an admin_users row — off-boarding path (ADM-1, mirrors T18).
+// @Tags         admin
+// @Produce      json
+// @Param        id path string true "Staff (admin_users) ID"
+// @Success      204
+// @Failure      401 {object} errorResponse
+// @Failure      403 {object} errorResponse
+// @Failure      404 {object} errorResponse
+// @Failure      500 {object} errorResponse
+// @Security     AdminSessionAuth
+// @Router       /admin/staff/{id} [delete]
+func (h *AdminHandlers) deactivateStaff(c *gin.Context) {
+	identity, ok := AdminIdentityFromContext(c.Request.Context())
+	if !ok {
+		respond(c, http.StatusUnauthorized, errorResponse{Error: "missing admin identity"})
+		return
+	}
+	id := c.Param("id")
+
+	tx, err := h.Tx.BeginAdminMutationTx(c.Request.Context())
+	if err != nil {
+		respond(c, http.StatusInternalServerError, errorResponse{Error: "could not start mutation"})
+		return
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	meta := usecase.AdminMutationMeta{AdminUserID: identity.AdminUserID, IPAddress: c.Request.RemoteAddr}
+	if err := tx.DeactivateStaff(c.Request.Context(), meta, id); err != nil {
+		if errors.Is(err, usecase.ErrNotFound) {
+			respond(c, http.StatusNotFound, errorResponse{Error: "staff member not found"})
+			return
+		}
+		respond(c, http.StatusInternalServerError, errorResponse{Error: "deactivate failed"})
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		respond(c, http.StatusInternalServerError, errorResponse{Error: "commit failed"})
+		return
+	}
+	c.Status(http.StatusNoContent)
+	c.Writer.WriteHeaderNow()
+}

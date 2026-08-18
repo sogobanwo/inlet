@@ -55,7 +55,7 @@ func TestCreateAPIKey_Success(t *testing.T) {
 
 	c, rec := newGinTestContext("POST", "/admin/api-keys", body)
 	c.Request.Header.Set("Content-Type", "application/json")
-	withAdminIdentity(c, &AdminIdentity{})
+	withAdminIdentity(c, &usecase.AdminIdentity{})
 
 	h.createAPIKey(c)
 
@@ -95,7 +95,7 @@ func TestDeactivateAPIKey_Success(t *testing.T) {
 		{Key: "id", Value: "key-id-123"},
 		{Key: "key_id", Value: "key-id-123"},
 	}
-	withAdminIdentity(c, &AdminIdentity{})
+	withAdminIdentity(c, &usecase.AdminIdentity{})
 
 	h.deactivateAPIKey(c)
 

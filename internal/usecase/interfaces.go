@@ -50,6 +50,12 @@ type AdminMutationTx interface {
 	// re-displays it (FR-TEN-2).
 	CreateAPIKey(ctx context.Context, meta AdminMutationMeta, userID, environment string) (rawKey, keyID string, err error)
 	DeactivateAPIKey(ctx context.Context, meta AdminMutationMeta, keyID string) error
+	// CreateStaff mints a new admin_users row, superadmin-only (enforced at
+	// the HTTP layer, not here — this method trusts its caller). Password
+	// is server-generated and returned exactly once, matching every other
+	// secret this system issues.
+	CreateStaff(ctx context.Context, meta AdminMutationMeta, email, displayName string, role AdminRole) (staffID, rawPassword string, err error)
+	DeactivateStaff(ctx context.Context, meta AdminMutationMeta, staffID string) error
 	Commit() error
 	Rollback() error
 }

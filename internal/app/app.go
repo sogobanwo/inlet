@@ -34,13 +34,7 @@ func Run(cfg *config.Config, l *slog.Logger) error {
 	adminSvc := usecase.NewAdminService(store, store, l) // store satisfies both AdminCredentialStore and AdminSessionStore
 	adminHandlers := &ctrl.AdminHandlers{Auth: adminSvc, Tx: store}
 
-	validateSession := func(ctx context.Context, token string) (*ctrl.AdminIdentity, error) {
-		id, err := adminSvc.ValidateSession(ctx, token)
-		if err != nil || id == nil {
-			return nil, err
-		}
-		return &ctrl.AdminIdentity{AdminUserID: id.AdminUserID, Role: id.Role}, nil
-	}
+	validateSession := adminSvc.ValidateSession
 
 	lookupAPIKey := func(ctx context.Context, keyHash string) (*ctrl.CustomerIdentity, error) {
 		userID, env, found, err := store.APIKeyLookup(ctx, keyHash)

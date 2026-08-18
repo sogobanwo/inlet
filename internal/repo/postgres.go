@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -21,6 +22,7 @@ import (
 	"github.com/jes-labs/inlet/internal/usecase"
 	"github.com/lib/pq"
 	"github.com/sqlc-dev/pqtype"
+	"golang.org/x/crypto/bcrypt"
 )
 
 // Postgres additionally holds a base sqlcgen.Queries for non-transactional
@@ -31,6 +33,11 @@ type Postgres struct {
 	db         *sql.DB
 	queries    *sqlcgen.Queries
 	httpClient *http.Client
+	log        *slog.Logger
+}
+
+func WithLogger(l *slog.Logger) PostgresOption {
+	return func(p *Postgres) { p.log = l }
 }
 
 type PostgresOption func(*Postgres)
@@ -40,7 +47,11 @@ func WithHTTPClient(c *http.Client) PostgresOption {
 }
 
 func NewPostgres(db *sql.DB, opts ...PostgresOption) *Postgres {
-	p := &Postgres{db: db, queries: sqlcgen.New(db), httpClient: newSecureWebhookHTTPClient(10 * time.Second)}
+	p := &Postgres{
+		db: db, queries: sqlcgen.New(db),
+		httpClient: newSecureWebhookHTTPClient(10 * time.Second),
+		log:        slog.Default(),
+	}
 	for _, opt := range opts {
 		opt(p)
 	}
@@ -490,6 +501,8 @@ func (p *Postgres) ActiveChains(ctx context.Context) ([]ActiveChain, error) {
 	return out, nil
 }
 
+const systemActorEmail = "system@internal.inlet"
+
 func (p *Postgres) ResolveAsset(ctx context.Context, chainID, symbol string, contractOrIssuer *string, decimals int) (string, error) {
 	cid, err := uuid.Parse(chainID)
 	if err != nil {
@@ -500,12 +513,53 @@ func (p *Postgres) ResolveAsset(ctx context.Context, chainID, symbol string, con
 		Symbol:           symbol,
 		ContractOrIssuer: toNull(contractOrIssuer),
 		Decimals:         int32(decimals),
-		Active:           false, // only takes effect on first-insert; existing rows (seeded or previously auto-provisioned) are untouched on conflict
+		Active:           false,
 	})
 	if err != nil {
 		return "", err
 	}
+
+	if row.WasInserted {
+		// Best-effort, deliberately NOT in the same transaction as the
+		// insert above — ResolveAsset is called on the ingest hot path
+		// (ING-5's mapBlock), and folding this into the caller's block-
+		// processing transaction would mean a slow/failed audit write
+		// could stall or roll back real ingestion. A missed audit entry
+		// for a rare, already-flagged (active=false) asset is an
+		// acceptable tradeoff; a stalled ingester is not.
+		p.writeSystemAuditBestEffort(ctx, "asset.auto_provision", "assets", row.ID.String(),
+			map[string]any{"chain_id": chainID, "symbol": symbol, "contract_or_issuer": contractOrIssuer})
+	}
+
 	return row.ID.String(), nil
+}
+
+func (p *Postgres) writeSystemAuditBestEffort(ctx context.Context, action, entityType, entityID string, detail map[string]any) {
+	systemID, err := p.queries.AdminByEmail(ctx, systemActorEmail)
+	if err != nil {
+		p.log.Warn("system audit: could not resolve system actor", "err", err)
+		return
+	}
+	detailJSON, err := json.Marshal(detail)
+	if err != nil {
+		p.log.Warn("system audit: marshal detail failed", "err", err)
+		return
+	}
+	eid, err := uuid.Parse(entityID)
+	if err != nil {
+		p.log.Warn("system audit: invalid entity id", "err", err)
+		return
+	}
+	if err := p.queries.InsertAdminAuditLog(ctx, sqlcgen.InsertAdminAuditLogParams{
+		AdminUserID: systemID.ID,
+		Action:      action,
+		EntityType:  sql.NullString{String: entityType, Valid: true},
+		EntityID:    uuid.NullUUID{UUID: eid, Valid: true},
+		Detail:      detailJSON,
+		IpAddress:   pqtype.Inet{}, // system actions have no request IP
+	}); err != nil {
+		p.log.Warn("system audit: insert failed", "action", action, "entity_id", entityID, "err", err)
+	}
 }
 
 func (p *Postgres) ChainByName(ctx context.Context, name string) (id string, confirmationsRequired int, err error) {
@@ -1216,4 +1270,50 @@ func (p *Postgres) ActiveEndpointsForDepositRoute(ctx context.Context, routeID s
 		out[i] = id.String()
 	}
 	return out, nil
+}
+
+func (b *postgresAdminMutationTx) CreateStaff(ctx context.Context, meta usecase.AdminMutationMeta, email, displayName string, role usecase.AdminRole) (string, string, error) {
+	rawPassword, err := generateStaffPassword()
+	if err != nil {
+		return "", "", err
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(rawPassword), bcrypt.DefaultCost)
+	if err != nil {
+		return "", "", err
+	}
+
+	id, err := b.q.InsertAdminUser(ctx, sqlcgen.InsertAdminUserParams{
+		Email:        email,
+		DisplayName:  sql.NullString{String: displayName, Valid: displayName != ""},
+		Role:         string(role),
+		PasswordHash: sql.NullString{String: string(hash), Valid: true},
+	})
+	if err != nil {
+		if isUniqueViolation(err) {
+			return "", "", usecase.ErrDuplicateEmail
+		}
+		return "", "", err
+	}
+
+	detail, _ := json.Marshal(map[string]string{"email": email, "role": string(role)})
+	if err := b.writeAudit(ctx, meta, "staff.create", "admin_users", id.String(), detail); err != nil {
+		return "", "", err
+	}
+	return id.String(), rawPassword, nil
+}
+
+func (b *postgresAdminMutationTx) DeactivateStaff(ctx context.Context, meta usecase.AdminMutationMeta, staffID string) error {
+	id, err := uuid.Parse(staffID)
+	if err != nil {
+		return usecase.ErrNotFound
+	}
+	n, err := b.q.DeactivateAdminUser(ctx, id)
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return usecase.ErrNotFound
+	}
+	detail, _ := json.Marshal(map[string]string{"staff_id": staffID})
+	return b.writeAudit(ctx, meta, "staff.deactivate", "admin_users", staffID, detail)
 }

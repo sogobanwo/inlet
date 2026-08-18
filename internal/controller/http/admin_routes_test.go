@@ -35,6 +35,8 @@ type fakeAdminMutationTx struct {
 
 	createAPIKeyFn     func(ctx context.Context, meta usecase.AdminMutationMeta, userID, environment string) (string, string, error)
 	deactivateAPIKeyFn func(ctx context.Context, meta usecase.AdminMutationMeta, keyID string) error
+	createStaffFn      func(ctx context.Context, meta usecase.AdminMutationMeta, email, displayName string, role usecase.AdminRole) (string, string, error)
+	deactivateStaffFn  func(ctx context.Context, meta usecase.AdminMutationMeta, staffID string) error
 }
 
 func (f *fakeAdminMutationTx) CreateMonitoredAccount(ctx context.Context, meta usecase.AdminMutationMeta, chainID, address string) (string, error) {
@@ -87,6 +89,20 @@ func (f *fakeAdminMutationTxBeginner) BeginAdminMutationTx(_ context.Context) (u
 	return f.tx, nil
 }
 
+func (f *fakeAdminMutationTx) CreateStaff(ctx context.Context, meta usecase.AdminMutationMeta, email, displayName string, role usecase.AdminRole) (string, string, error) {
+	if f.createStaffFn != nil {
+		return f.createStaffFn(ctx, meta, email, displayName, role)
+	}
+	return "staff-1", "generated-password", nil
+}
+
+func (f *fakeAdminMutationTx) DeactivateStaff(ctx context.Context, meta usecase.AdminMutationMeta, staffID string) error {
+	if f.deactivateStaffFn != nil {
+		return f.deactivateStaffFn(ctx, meta, staffID)
+	}
+	return nil
+}
+
 // helper to create a Gin context wired with a ResponseRecorder and Request
 func newGinTestContext(method, target string, body []byte) (*gin.Context, *httptest.ResponseRecorder) {
 	rec := httptest.NewRecorder()
@@ -102,7 +118,7 @@ func newGinTestContext(method, target string, body []byte) (*gin.Context, *httpt
 }
 
 // withAdminIdentity injects a resolved identity directly into the request context
-func withAdminIdentity(c *gin.Context, id *AdminIdentity) {
+func withAdminIdentity(c *gin.Context, id *usecase.AdminIdentity) {
 	c.Set(string(adminIdentityKey), id)
 	ctx := context.WithValue(c.Request.Context(), adminIdentityKey, id)
 	c.Request = c.Request.WithContext(ctx)
@@ -125,7 +141,7 @@ func TestCreateMonitoredAccount_Success_Returns201(t *testing.T) {
 
 	body, _ := json.Marshal(createMonitoredAccountRequest{ChainID: "chain-1", Address: "GADDR"})
 	c, rec := newGinTestContext(http.MethodPost, "/admin/monitored-accounts", body)
-	withAdminIdentity(c, &AdminIdentity{AdminUserID: "admin-1", Role: "ops"})
+	withAdminIdentity(c, &usecase.AdminIdentity{AdminUserID: "admin-1", Role: "ops"})
 
 	h.createMonitoredAccount(c)
 
@@ -162,7 +178,7 @@ func TestCreateMonitoredAccount_MissingFields_Returns400(t *testing.T) {
 
 	body, _ := json.Marshal(createMonitoredAccountRequest{ChainID: "", Address: ""})
 	c, rec := newGinTestContext(http.MethodPost, "/admin/monitored-accounts", body)
-	withAdminIdentity(c, &AdminIdentity{AdminUserID: "admin-1"})
+	withAdminIdentity(c, &usecase.AdminIdentity{AdminUserID: "admin-1"})
 
 	h.createMonitoredAccount(c)
 
@@ -175,7 +191,7 @@ func TestCreateMonitoredAccount_InvalidJSON_Returns400(t *testing.T) {
 	h := &AdminHandlers{Tx: &fakeAdminMutationTxBeginner{tx: &fakeAdminMutationTx{}}}
 
 	c, rec := newGinTestContext(http.MethodPost, "/admin/monitored-accounts", []byte("not json"))
-	withAdminIdentity(c, &AdminIdentity{AdminUserID: "admin-1"})
+	withAdminIdentity(c, &usecase.AdminIdentity{AdminUserID: "admin-1"})
 
 	h.createMonitoredAccount(c)
 
@@ -190,7 +206,7 @@ func TestCreateMonitoredAccount_DuplicateAddress_Returns409(t *testing.T) {
 
 	body, _ := json.Marshal(createMonitoredAccountRequest{ChainID: "chain-1", Address: "GADDR"})
 	c, rec := newGinTestContext(http.MethodPost, "/admin/monitored-accounts", body)
-	withAdminIdentity(c, &AdminIdentity{AdminUserID: "admin-1"})
+	withAdminIdentity(c, &usecase.AdminIdentity{AdminUserID: "admin-1"})
 
 	h.createMonitoredAccount(c)
 
@@ -215,7 +231,7 @@ func TestCreateMonitoredAccount_GenericMutationError_Returns500NotLeaked(t *test
 
 	body, _ := json.Marshal(createMonitoredAccountRequest{ChainID: "chain-1", Address: "GADDR"})
 	c, rec := newGinTestContext(http.MethodPost, "/admin/monitored-accounts", body)
-	withAdminIdentity(c, &AdminIdentity{AdminUserID: "admin-1"})
+	withAdminIdentity(c, &usecase.AdminIdentity{AdminUserID: "admin-1"})
 
 	h.createMonitoredAccount(c)
 
@@ -233,7 +249,7 @@ func TestCreateMonitoredAccount_BeginTxError_Returns500(t *testing.T) {
 
 	body, _ := json.Marshal(createMonitoredAccountRequest{ChainID: "chain-1", Address: "GADDR"})
 	c, rec := newGinTestContext(http.MethodPost, "/admin/monitored-accounts", body)
-	withAdminIdentity(c, &AdminIdentity{AdminUserID: "admin-1"})
+	withAdminIdentity(c, &usecase.AdminIdentity{AdminUserID: "admin-1"})
 
 	h.createMonitoredAccount(c)
 
@@ -252,7 +268,7 @@ func TestDeactivateMonitoredAccount_Success_Returns204(t *testing.T) {
 
 	// Inject admin identity middleware for testing
 	router.DELETE("/admin/monitored-accounts/:id", func(c *gin.Context) {
-		withAdminIdentity(c, &AdminIdentity{AdminUserID: "admin-1"})
+		withAdminIdentity(c, &usecase.AdminIdentity{AdminUserID: "admin-1"})
 		c.Next()
 	}, h.deactivateMonitoredAccount)
 
@@ -275,7 +291,7 @@ func TestDeactivateMonitoredAccount_NotFound_Returns404(t *testing.T) {
 
 	c, rec := newGinTestContext(http.MethodDelete, "/admin/monitored-accounts/nope", nil)
 	c.Params = gin.Params{gin.Param{Key: "id", Value: "nope"}}
-	withAdminIdentity(c, &AdminIdentity{AdminUserID: "admin-1"})
+	withAdminIdentity(c, &usecase.AdminIdentity{AdminUserID: "admin-1"})
 
 	h.deactivateMonitoredAccount(c)
 
@@ -289,7 +305,7 @@ func TestDeactivateMonitoredAccount_MissingID_Returns400(t *testing.T) {
 
 	c, rec := newGinTestContext(http.MethodDelete, "/admin/monitored-accounts/", nil)
 	c.Params = gin.Params{gin.Param{Key: "id", Value: ""}}
-	withAdminIdentity(c, &AdminIdentity{AdminUserID: "admin-1"})
+	withAdminIdentity(c, &usecase.AdminIdentity{AdminUserID: "admin-1"})
 
 	h.deactivateMonitoredAccount(c)
 
@@ -314,19 +330,16 @@ func TestDeactivateMonitoredAccount_MissingIdentity_Returns401(t *testing.T) {
 // --- AdminSessionAuth middleware ---
 func TestAdminSessionAuth_MissingHeader_Returns401(t *testing.T) {
 	called := false
-	mw := AdminSessionAuthMiddleware(func(context.Context, string) (*AdminIdentity, error) { return nil, nil })
-
+	mw := AdminSessionAuthMiddleware(func(context.Context, string) (*usecase.AdminIdentity, error) { return nil, nil })
 	router := gin.New()
 	router.Use(mw)
 	router.POST("/admin/monitored-accounts", func(c *gin.Context) {
 		called = true
 		c.Status(http.StatusOK)
 	})
-
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/admin/monitored-accounts", nil)
 	router.ServeHTTP(rec, req)
-
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("expected 401, got %d", rec.Code)
 	}
@@ -336,30 +349,25 @@ func TestAdminSessionAuth_MissingHeader_Returns401(t *testing.T) {
 }
 
 func TestAdminSessionAuth_InvalidToken_Returns401(t *testing.T) {
-	mw := AdminSessionAuthMiddleware(func(context.Context, string) (*AdminIdentity, error) { return nil, nil })
-
+	mw := AdminSessionAuthMiddleware(func(context.Context, string) (*usecase.AdminIdentity, error) { return nil, nil })
 	router := gin.New()
 	router.Use(mw)
 	router.POST("/admin/monitored-accounts", func(c *gin.Context) {
 		t.Fatal("next handler must not run for an invalid session")
 	})
-
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/admin/monitored-accounts", nil)
 	req.Header.Set("Authorization", "Bearer bogus-token")
 	router.ServeHTTP(rec, req)
-
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("expected 401, got %d", rec.Code)
 	}
 }
 
 func TestAdminSessionAuth_ValidToken_AttachesIdentityAndCallsNext(t *testing.T) {
-	want := &AdminIdentity{AdminUserID: "admin-1", Role: "ops"}
-	var gotIdentity *AdminIdentity
-
-	mw := AdminSessionAuthMiddleware(func(context.Context, string) (*AdminIdentity, error) { return want, nil })
-
+	want := &usecase.AdminIdentity{AdminUserID: "admin-1", Role: "ops"}
+	var gotIdentity *usecase.AdminIdentity
+	mw := AdminSessionAuthMiddleware(func(context.Context, string) (*usecase.AdminIdentity, error) { return want, nil })
 	router := gin.New()
 	router.Use(mw)
 	router.POST("/admin/monitored-accounts", func(c *gin.Context) {
@@ -370,12 +378,10 @@ func TestAdminSessionAuth_ValidToken_AttachesIdentityAndCallsNext(t *testing.T) 
 		gotIdentity = id
 		c.Status(http.StatusOK)
 	})
-
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/admin/monitored-accounts", nil)
 	req.Header.Set("Authorization", "Bearer valid-token")
 	router.ServeHTTP(rec, req)
-
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", rec.Code)
 	}
@@ -385,19 +391,16 @@ func TestAdminSessionAuth_ValidToken_AttachesIdentityAndCallsNext(t *testing.T) 
 }
 
 func TestAdminSessionAuth_ValidatorError_Returns500(t *testing.T) {
-	mw := AdminSessionAuthMiddleware(func(context.Context, string) (*AdminIdentity, error) { return nil, errUnexpectedForTest })
-
+	mw := AdminSessionAuthMiddleware(func(context.Context, string) (*usecase.AdminIdentity, error) { return nil, errUnexpectedForTest })
 	router := gin.New()
 	router.Use(mw)
 	router.POST("/admin/monitored-accounts", func(c *gin.Context) {
 		t.Fatal("next handler must not run when validation itself errors")
 	})
-
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/admin/monitored-accounts", nil)
 	req.Header.Set("Authorization", "Bearer some-token")
 	router.ServeHTTP(rec, req)
-
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("expected 500, got %d", rec.Code)
 	}
@@ -480,3 +483,62 @@ var errUnexpectedForTest = errUnexpected{}
 type errUnexpected struct{}
 
 func (errUnexpected) Error() string { return "unexpected internal failure" }
+
+func TestRequireAdminRole_AllowedRole_CallsNext(t *testing.T) {
+	called := false
+	router := gin.New()
+	router.Use(AdminSessionAuthMiddleware(func(context.Context, string) (*usecase.AdminIdentity, error) {
+		return &usecase.AdminIdentity{AdminUserID: "admin-1", Role: "ops"}, nil
+	}))
+	router.POST("/admin/monitored-accounts", RequireAdminRole(usecase.RoleSuperadmin, usecase.RoleOps), func(c *gin.Context) {
+		called = true
+		c.Status(http.StatusOK)
+	})
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/admin/monitored-accounts", nil)
+	req.Header.Set("Authorization", "Bearer valid-token")
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK || !called {
+		t.Fatalf("expected 200 and next called, got %d called=%v", rec.Code, called)
+	}
+}
+
+func TestRequireAdminRole_DisallowedRole_Returns403(t *testing.T) {
+	router := gin.New()
+	router.Use(AdminSessionAuthMiddleware(func(context.Context, string) (*usecase.AdminIdentity, error) {
+		return &usecase.AdminIdentity{AdminUserID: "admin-1", Role: "support"}, nil
+	}))
+	router.POST("/admin/staff", RequireAdminRole(usecase.RoleSuperadmin), func(c *gin.Context) {
+		t.Fatal("next handler must not run for a disallowed role")
+	})
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/admin/staff", nil)
+	req.Header.Set("Authorization", "Bearer valid-token")
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403, got %d", rec.Code)
+	}
+}
+
+func TestRequireAdminRole_ReadOnly_CannotMutate(t *testing.T) {
+	router := gin.New()
+	router.Use(AdminSessionAuthMiddleware(func(context.Context, string) (*usecase.AdminIdentity, error) {
+		return &usecase.AdminIdentity{AdminUserID: "admin-1", Role: "read_only"}, nil
+	}))
+	router.POST("/admin/monitored-accounts", RequireAdminRole(usecase.RoleSuperadmin, usecase.RoleOps), func(c *gin.Context) {
+		t.Fatal("read_only must never reach a mutation handler")
+	})
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/admin/monitored-accounts", nil)
+	req.Header.Set("Authorization", "Bearer valid-token")
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403, got %d", rec.Code)
+	}
+}
