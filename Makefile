@@ -4,7 +4,7 @@ export
 .PHONY: build run-api run-ingester run-dispatcher test test-all lint fmt tidy \
         compose-up compose-down compose-logs compose-fresh \
         migrate-up migrate-down migrate-version db-migrate smoke \
-        help test-integration
+        help test-integration swagger api-run
 
 # ── build ────────────────────────────────────────────────
 build:
@@ -124,3 +124,10 @@ swag:
 api-restart:
 	docker compose build api
 	docker compose up -d api
+
+#outside docker run
+swagger:
+	swag init -g cmd/api/main.go -o docs --parseDependency
+
+run-api: swagger
+	go run ./cmd/api

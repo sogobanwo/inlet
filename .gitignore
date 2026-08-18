@@ -4,3 +4,5 @@ bin/*
 *.log
 coverage.out
 *.Ds_Store
+docs/swagger.json
+docs/swagger.yaml

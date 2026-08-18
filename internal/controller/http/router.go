@@ -12,7 +12,7 @@ import (
 )
 
 // NewRouter assembles middleware and routes.
-func NewRouter(l *slog.Logger, h *Handlers, admin *AdminHandlers, validateSession AdminSessionValidator, lookupAPIKey KeyLookup, rateLimitPerMin int) http.Handler {
+func NewRouter(l *slog.Logger, h *Handlers, admin *AdminHandlers, validateSession AdminSessionValidator, lookupAPIKey KeyLookup, rateLimitPerMin int, appEnv string) http.Handler {
 	// Set Gin to release mode in production for maximum throughput
 	gin.SetMode(gin.ReleaseMode)
 
@@ -30,7 +30,10 @@ func NewRouter(l *slog.Logger, h *Handlers, admin *AdminHandlers, validateSessio
 
 	// Public Health Endpoint
 	r.GET("/healthz", h.healthz)
-	r.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
+
+	if appEnv != "production" {
+		r.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
+	}
 
 	// Customer Surface (FR-TEN-1/2): API Key Protected Group
 	v1 := r.Group("/v1")
