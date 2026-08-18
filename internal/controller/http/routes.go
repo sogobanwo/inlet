@@ -24,6 +24,23 @@ type depositRouteResponse struct {
 // platform-assigned memo, or the whole-account slot if unclaimed, inside
 // the route-creation transaction (IMPLEMENTATION.md §6). Memos are NEVER
 // user-supplied (FR-RTE-4) the request only names the chain.
+//
+// createDepositRoute: POST /v1/wallets/:id/deposit-routes ...
+//
+// @Summary      Create a deposit route
+// @Description  Allocates a platform-assigned deposit address (and memo, if required) for a wallet on the given chain
+// @Tags         deposit-routes
+// @Accept       json
+// @Produce      json
+// @Param        id      path string                    true "Wallet ID"
+// @Param        request body createDepositRouteRequest true "Chain to allocate a route on"
+// @Success      201 {object} depositRouteResponse
+// @Failure      400 {object} errorResponse
+// @Failure      401 {object} errorResponse
+// @Failure      404 {object} errorResponse
+// @Failure      503 {object} errorResponse
+// @Security     ApiKeyAuth
+// @Router       /v1/wallets/{id}/deposit-routes [post]
 func (h *Handlers) createDepositRoute(c *gin.Context) {
 	identity, ok := CustomerIdentityFromContext(c.Request.Context())
 	if !ok {
@@ -68,6 +85,19 @@ func (h *Handlers) createDepositRoute(c *gin.Context) {
 // never hard-delete (FR-RTE-6; RESTRICT backstops this at the DB layer
 // too, T15). Scoped by ownership in the update itself cross-tenant is a
 // clean 404, mirroring wallets.
+//
+// deactivateDepositRoute: DELETE /v1/deposit-routes/:id ...
+//
+// @Summary      Deactivate a deposit route
+// @Description  Deactivates (never hard-deletes) a deposit route owned by the authenticated customer
+// @Tags         deposit-routes
+// @Param        id path string true "Deposit Route ID"
+// @Success      204 "No Content"
+// @Failure      401 {object} errorResponse
+// @Failure      404 {object} errorResponse
+// @Failure      500 {object} errorResponse
+// @Security     ApiKeyAuth
+// @Router       /v1/deposit-routes/{id} [delete]
 func (h *Handlers) deactivateDepositRoute(c *gin.Context) {
 	identity, ok := CustomerIdentityFromContext(c.Request.Context())
 	if !ok {

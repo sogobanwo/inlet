@@ -23,6 +23,21 @@ type webhookEndpointResponse struct {
 // createWebhookEndpoint: POST /v1/webhook-endpoints — signing secret
 // generated server-side, returned exactly once (WHK-3 / FR-TEN-2's same
 // show-once principle applied to a different secret type).
+//
+// createWebhookEndpoint: POST /v1/webhook-endpoints ...
+//
+// @Summary      Create a webhook endpoint
+// @Description  Registers a webhook URL and returns a signing secret shown exactly once
+// @Tags         webhook-endpoints
+// @Accept       json
+// @Produce      json
+// @Param        request body createWebhookEndpointRequest true "Webhook URL (must use https)"
+// @Success      201 {object} webhookEndpointResponse
+// @Failure      400 {object} errorResponse
+// @Failure      401 {object} errorResponse
+// @Failure      500 {object} errorResponse
+// @Security     ApiKeyAuth
+// @Router       /v1/webhook-endpoints [post]
 func (h *Handlers) createWebhookEndpoint(c *gin.Context) {
 	identity, ok := CustomerIdentityFromContext(c.Request.Context())
 	if !ok {
@@ -55,6 +70,17 @@ func (h *Handlers) createWebhookEndpoint(c *gin.Context) {
 }
 
 // deactivateWebhookEndpoint: DELETE /v1/webhook-endpoints/:id
+//
+// @Summary      Deactivate a webhook endpoint
+// @Description  Deactivates a webhook endpoint owned by the authenticated customer
+// @Tags         webhook-endpoints
+// @Param        id path string true "Webhook Endpoint ID"
+// @Success      204 "No Content"
+// @Failure      401 {object} errorResponse
+// @Failure      404 {object} errorResponse
+// @Failure      500 {object} errorResponse
+// @Security     ApiKeyAuth
+// @Router       /v1/webhook-endpoints/{id} [delete]
 func (h *Handlers) deactivateWebhookEndpoint(c *gin.Context) {
 	identity, ok := CustomerIdentityFromContext(c.Request.Context())
 	if !ok {

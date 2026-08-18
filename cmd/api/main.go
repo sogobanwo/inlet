@@ -9,6 +9,20 @@ import (
 	"github.com/jes-labs/inlet/pkg/logger"
 )
 
+// @title           Inlet API
+// @version         1.0
+// @description     Customer wallet/transfer API and admin management API.
+// @BasePath        /
+
+// @securityDefinitions.apikey ApiKeyAuth
+// @in header
+// @name X-API-Key
+// @description API key for the /v1 customer surface
+
+// @securityDefinitions.apikey AdminSessionAuth
+// @in header
+// @name Authorization
+// @description Session token returned by POST /admin/login (adjust `@in`/`@name` to match how AdminSessionAuthMiddleware actually reads it — cookie vs header)
 func main() {
 	cfg, err := config.New()
 	if err != nil {

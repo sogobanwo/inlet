@@ -5,6 +5,10 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+	swaggerFiles "github.com/swaggo/files"
+	ginSwagger "github.com/swaggo/gin-swagger"
+
+	_ "github.com/jes-labs/inlet/docs"
 )
 
 // NewRouter assembles middleware and routes.
@@ -26,6 +30,7 @@ func NewRouter(l *slog.Logger, h *Handlers, admin *AdminHandlers, validateSessio
 
 	// Public Health Endpoint
 	r.GET("/healthz", h.healthz)
+	r.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
 	// Customer Surface (FR-TEN-1/2): API Key Protected Group
 	v1 := r.Group("/v1")

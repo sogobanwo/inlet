@@ -117,3 +117,10 @@ gen-sdk-test:
 
 gen-sdk-test2:
 	EMAIL="tenant_b@inlet.example" ./scripts/seed-sdk-test-key.sh
+
+swag:
+	swag init -g cmd/api/main.go -o docs --parseDependency
+
+api-restart:
+	docker compose build api
+	docker compose up -d api
