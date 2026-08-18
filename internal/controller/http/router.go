@@ -5,10 +5,14 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+	swaggerFiles "github.com/swaggo/files"
+	ginSwagger "github.com/swaggo/gin-swagger"
+
+	_ "github.com/jes-labs/inlet/docs"
 )
 
 // NewRouter assembles middleware and routes.
-func NewRouter(l *slog.Logger, h *Handlers, admin *AdminHandlers, validateSession AdminSessionValidator, lookupAPIKey KeyLookup, rateLimitPerMin int) http.Handler {
+func NewRouter(l *slog.Logger, h *Handlers, admin *AdminHandlers, validateSession AdminSessionValidator, lookupAPIKey KeyLookup, rateLimitPerMin int, appEnv string) http.Handler {
 	// Set Gin to release mode in production for maximum throughput
 	gin.SetMode(gin.ReleaseMode)
 
@@ -26,6 +30,10 @@ func NewRouter(l *slog.Logger, h *Handlers, admin *AdminHandlers, validateSessio
 
 	// Public Health Endpoint
 	r.GET("/healthz", h.healthz)
+
+	if appEnv != "production" {
+		r.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
+	}
 
 	// Customer Surface (FR-TEN-1/2): API Key Protected Group
 	v1 := r.Group("/v1")

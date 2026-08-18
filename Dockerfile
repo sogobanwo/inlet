@@ -4,6 +4,10 @@ WORKDIR /src
 COPY go.mod go.sum* ./
 RUN go mod download
 COPY . .
+RUN go install github.com/swaggo/swag/cmd/swag@latest
+RUN if [ "$SERVICE" = "api" ]; then \
+      swag init -g cmd/api/main.go -o docs --parseDependency; \
+    fi
 RUN CGO_ENABLED=0 go build -o /out/app ./cmd/${SERVICE}
 
 FROM alpine:3.20

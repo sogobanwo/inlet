@@ -38,6 +38,19 @@ type apiKeyResponse struct {
 	Key string `json:"key"` // raw key shown exactly once, never again, never logged
 }
 
+// @Summary      Create an API key
+// @Description  Issues a new customer API key. The raw key is shown exactly once and never logged.
+// @Tags         admin
+// @Accept       json
+// @Produce      json
+// @Param        request body createAPIKeyRequest true "User ID and environment (sandbox|production)"
+// @Success      201 {object} apiKeyResponse
+// @Failure      400 {object} errorResponse
+// @Failure      401 {object} errorResponse
+// @Failure      404 {object} errorResponse
+// @Failure      500 {object} errorResponse
+// @Security     AdminSessionAuth
+// @Router       /admin/api-keys [post]
 func (h *AdminHandlers) createAPIKey(c *gin.Context) {
 	identity, ok := AdminIdentityFromContext(c.Request.Context())
 	if !ok {
@@ -82,6 +95,16 @@ func (h *AdminHandlers) createAPIKey(c *gin.Context) {
 	respond(c, http.StatusCreated, apiKeyResponse{ID: id, Key: rawKey})
 }
 
+// @Summary      Deactivate an API key
+// @Description  Deactivates a customer API key
+// @Tags         admin
+// @Param        id path string true "API Key ID"
+// @Success      204 "No Content"
+// @Failure      401 {object} errorResponse
+// @Failure      404 {object} errorResponse
+// @Failure      500 {object} errorResponse
+// @Security     AdminSessionAuth
+// @Router       /admin/api-keys/{id} [delete]
 func (h *AdminHandlers) deactivateAPIKey(c *gin.Context) {
 	identity, ok := AdminIdentityFromContext(c.Request.Context())
 	if !ok {
@@ -118,6 +141,16 @@ func (h *AdminHandlers) deactivateAPIKey(c *gin.Context) {
 	c.Writer.WriteHeaderNow()
 }
 
+// @Summary      Admin login
+// @Description  Authenticates an admin user and returns a session token. Public — no auth required.
+// @Tags         admin
+// @Accept       json
+// @Produce      json
+// @Param        request body loginRequest true "Admin credentials"
+// @Success      200 {object} loginResponse
+// @Failure      400 {object} errorResponse
+// @Failure      401 {object} errorResponse
+// @Router       /admin/login [post]
 func (h *AdminHandlers) login(c *gin.Context) {
 	var req loginRequest
 	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
@@ -148,6 +181,20 @@ type monitoredAccountResponse struct {
 }
 
 // createMonitoredAccount: POST /admin/monitored-accounts (ING-8 / FR-ACC-1).
+//
+// @Summary      Create a monitored account
+// @Description  Registers a chain address for monitoring
+// @Tags         admin
+// @Accept       json
+// @Produce      json
+// @Param        request body createMonitoredAccountRequest true "Chain + address"
+// @Success      201 {object} monitoredAccountResponse
+// @Failure      400 {object} errorResponse
+// @Failure      401 {object} errorResponse
+// @Failure      409 {object} errorResponse
+// @Failure      500 {object} errorResponse
+// @Security     AdminSessionAuth
+// @Router       /admin/monitored-accounts [post]
 func (h *AdminHandlers) createMonitoredAccount(c *gin.Context) {
 	identity, ok := AdminIdentityFromContext(c.Request.Context())
 	if !ok {
@@ -193,6 +240,20 @@ func (h *AdminHandlers) createMonitoredAccount(c *gin.Context) {
 
 // deactivateMonitoredAccount: DELETE /admin/monitored-accounts/:id never
 // hard-delete, matching this schema's RESTRICT convention elsewhere.
+//
+// deactivateMonitoredAccount: DELETE /admin/monitored-accounts/:id ...
+//
+// @Summary      Deactivate a monitored account
+// @Description  Deactivates (never hard-deletes) a monitored account
+// @Tags         admin
+// @Param        id path string true "Monitored Account ID"
+// @Success      204 "No Content"
+// @Failure      400 {object} errorResponse
+// @Failure      401 {object} errorResponse
+// @Failure      404 {object} errorResponse
+// @Failure      500 {object} errorResponse
+// @Security     AdminSessionAuth
+// @Router       /admin/monitored-accounts/{id} [delete]
 func (h *AdminHandlers) deactivateMonitoredAccount(c *gin.Context) {
 	identity, ok := AdminIdentityFromContext(c.Request.Context())
 	if !ok {

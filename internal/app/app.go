@@ -54,7 +54,7 @@ func Run(cfg *config.Config, l *slog.Logger) error {
 	// gin.SetMode(gin.ReleaseMode)
 
 	// ctrl.NewRouter returns a *gin.Engine which implements http.Handler
-	router := ctrl.NewRouter(l, handlers, adminHandlers, validateSession, lookupAPIKey, cfg.RateLimit.PerMinute)
+	router := ctrl.NewRouter(l, handlers, adminHandlers, validateSession, lookupAPIKey, cfg.RateLimit.PerMinute, cfg.App.Env)
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.HTTP.Port,

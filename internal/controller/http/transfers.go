@@ -31,14 +31,42 @@ type Handlers struct {
 
 var healthOK = gin.H{"status": "ok"}
 
+// @Summary      Health check
+// @Description  Public liveness endpoint, no auth required
+// @Tags         health
+// @Produce      json
+// @Success      200 {object} map[string]string
+// @Router       /healthz [get]
 func (h *Handlers) healthz(c *gin.Context) {
 	respond(c, http.StatusOK, healthOK)
 }
 
+// @Summary      Get transfer proof
+// @Description  Returns the merkle proof for a transfer (not yet implemented)
+// @Tags         transfers
+// @Produce      json
+// @Param        id path string true "Transfer ID"
+// @Success      501 {object} errorResponse
+// @Security     ApiKeyAuth
+// @Router       /v1/transfers/{id}/proof [get]
 func (h *Handlers) getProof(c *gin.Context) {
 	notImplemented(c, "merkle proof")
 }
 
+// @Summary      List transfers
+// @Description  Lists transfers for the authenticated customer, filterable and paginated
+// @Tags         transfers
+// @Produce      json
+// @Param        wallet_id query string false "Filter by wallet ID"
+// @Param        status    query string false "Filter by transfer status"
+// @Param        memo      query string false "Filter by memo"
+// @Param        limit     query int    false "Max results (default 20, max 100)"
+// @Param        offset    query int    false "Pagination offset (default 0)"
+// @Success      200 {object} map[string][]entity.CustomerTransfer
+// @Failure      401 {object} errorResponse
+// @Failure      500 {object} errorResponse
+// @Security     ApiKeyAuth
+// @Router       /v1/transfers [get]
 func (h *Handlers) listTransfers(c *gin.Context) {
 	identity, ok := CustomerIdentityFromContext(c.Request.Context())
 	if !ok {
@@ -86,6 +114,18 @@ func (h *Handlers) listTransfers(c *gin.Context) {
 	respond(c, http.StatusOK, gin.H{"data": transfers})
 }
 
+// @Summary      Get a transfer
+// @Description  Fetches a single transfer owned by the authenticated customer
+// @Tags         transfers
+// @Produce      json
+// @Param        id path string true "Transfer ID"
+// @Success      200 {object} map[string]entity.CustomerTransfer
+// @Failure      400 {object} errorResponse
+// @Failure      401 {object} errorResponse
+// @Failure      404 {object} errorResponse
+// @Failure      500 {object} errorResponse
+// @Security     ApiKeyAuth
+// @Router       /v1/transfers/{id} [get]
 func (h *Handlers) getTransfer(c *gin.Context) {
 	identity, ok := CustomerIdentityFromContext(c.Request.Context())
 	if !ok {

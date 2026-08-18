@@ -20,6 +20,19 @@ type walletResponse struct {
 }
 
 // createWallet: POST /v1/wallets scoped to the authenticated customer.
+//
+// @Summary      Create a wallet
+// @Description  Creates a wallet for the authenticated customer/tenant
+// @Tags         wallets
+// @Accept       json
+// @Produce      json
+// @Param        request body createWalletRequest true "Wallet payload"
+// @Success      201 {object} walletResponse
+// @Failure      400 {object} errorResponse
+// @Failure      401 {object} errorResponse
+// @Failure      500 {object} errorResponse
+// @Security     ApiKeyAuth
+// @Router       /v1/wallets [post]
 func (h *Handlers) createWallet(c *gin.Context) {
 	identity, ok := CustomerIdentityFromContext(c.Request.Context())
 	if !ok {
@@ -50,6 +63,20 @@ func (h *Handlers) createWallet(c *gin.Context) {
 // 403 (no existence leak). The scoping query itself (WHERE id=$1 AND
 // user_id=$2) makes "belongs to someone else" and "doesn't exist" produce
 // the identical response.
+//
+// getWallet: GET /v1/wallets/:id ...
+//
+// @Summary      Get a wallet
+// @Description  Fetches a wallet owned by the authenticated customer. Cross-tenant access returns 404.
+// @Tags         wallets
+// @Produce      json
+// @Param        id path string true "Wallet ID"
+// @Success      200 {object} walletResponse
+// @Failure      401 {object} errorResponse
+// @Failure      404 {object} errorResponse
+// @Failure      500 {object} errorResponse
+// @Security     ApiKeyAuth
+// @Router       /v1/wallets/{id} [get]
 func (h *Handlers) getWallet(c *gin.Context) {
 	identity, ok := CustomerIdentityFromContext(c.Request.Context())
 	if !ok {
