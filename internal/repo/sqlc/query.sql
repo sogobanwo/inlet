@@ -91,12 +91,15 @@ SELECT id, name, confirmations_required FROM chains WHERE active;
 -- conflict path too — and critically, it must NOT touch decimals/active on
 -- conflict, so a race between two ingesters (or a legitimate re-seed)
 -- never silently downgrades an already-verified (active=true) asset back
--- toward the inserted values.
+-- toward the inserted values. (xmax = 0) is Postgres's standard signal for
+-- "this row was actually INSERTed by this statement," not updated via the
+-- ON CONFLICT branch — needed by ADM-1's audit wiring to fire only on a
+-- genuine first-sight auto-provision, not every resolve of an existing row.
 INSERT INTO assets (chain_id, symbol, contract_or_issuer, decimals, active)
 VALUES ($1, $2, $3, $4, $5)
 ON CONFLICT (chain_id, symbol, contract_or_issuer) DO UPDATE
 SET decimals = assets.decimals
-RETURNING id, decimals, active;
+RETURNING id, decimals, active, (xmax = 0) AS was_inserted;
 
 -- name: ChainByName :one
 SELECT id, confirmations_required FROM chains WHERE name = $1 AND active;
@@ -308,3 +311,11 @@ RETURNING id, url, environment, active;
 
 -- name: DeactivateWebhookEndpointForUser :execrows
 UPDATE webhook_endpoints SET active = false WHERE id = $1 AND user_id = $2;
+
+-- name: InsertAdminUser :one
+INSERT INTO admin_users (email, display_name, role, password_hash)
+VALUES ($1, $2, $3, $4)
+RETURNING id;
+
+-- name: DeactivateAdminUser :execrows
+UPDATE admin_users SET active = false WHERE id = $1;

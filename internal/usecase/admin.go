@@ -9,6 +9,8 @@ import (
 	"log/slog"
 	"time"
 
+	"slices" // add to imports
+
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -76,4 +78,30 @@ func randomToken() (string, error) {
 func sha256Hex(s string) string {
 	sum := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(sum[:])
+}
+
+// AdminRole mirrors admin_users.role's CHECK constraint exactly — kept as
+// named constants rather than bare strings so a typo can't silently create
+// a role that passes Go compilation but never matches any real admin.
+type AdminRole string
+
+const (
+	RoleSuperadmin AdminRole = "superadmin"
+	RoleOps        AdminRole = "ops"
+	RoleSupport    AdminRole = "support"
+	RoleReadOnly   AdminRole = "read_only"
+)
+
+var ErrForbidden = errors.New("insufficient role for this action")
+
+var ErrDuplicateEmail = errors.New("email already in use")
+
+// RequireRole checks identity.Role against an allow-list. Centralized here
+// rather than string-compared inline per handler, so the mapping from
+// "which roles can do X" is auditable in one place, not scattered.
+func RequireRole(identity *AdminIdentity, allowed ...AdminRole) error {
+	if slices.Contains(allowed, AdminRole(identity.Role)) {
+		return nil
+	}
+	return ErrForbidden
 }

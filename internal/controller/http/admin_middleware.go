@@ -6,22 +6,28 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/jes-labs/inlet/internal/usecase"
 )
 
-type adminCtxKey string
+type (
+	adminCtxKey string
+)
+
+// type AdminIdentity struct {
+// 	AdminUserID string
+// 	Role        string
+// }
 
 const adminIdentityKey adminCtxKey = "admin_identity"
 
-type AdminIdentity struct {
-	AdminUserID string
-	Role        string
-}
+// AdminSessionValidator now returns usecase.AdminIdentity directly — one
+// identity type end to end (session validation -> context -> role checks),
+// rather than a parallel HTTP-local struct that has to be converted at
+// every boundary. The previous split caused AdminIdentityFromContext's
+// type assertion to silently fail on every request once RequireAdminRole
+// was added, since the stored and asserted types had drifted apart.
+type AdminSessionValidator func(ctx context.Context, token string) (*usecase.AdminIdentity, error)
 
-type AdminSessionValidator func(ctx context.Context, token string) (*AdminIdentity, error)
-
-// AdminSessionAuthMiddleware is the admin-surface equivalent of APIKeyAuthMiddleware: bearer
-// session token -> validated identity, attached to context for handlers
-// (and their AdminMutationTx calls) to read.
 func AdminSessionAuthMiddleware(validate AdminSessionValidator) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		authHeader := c.GetHeader("Authorization")
@@ -30,14 +36,12 @@ func AdminSessionAuthMiddleware(validate AdminSessionValidator) gin.HandlerFunc 
 			c.Abort()
 			return
 		}
-
-		raw := authHeader[7:] // Zero-allocation slice past "Bearer " prefix
+		raw := authHeader[7:]
 		if raw == "" {
 			respond(c, http.StatusUnauthorized, errorResponse{Error: "missing bearer token"})
 			c.Abort()
 			return
 		}
-
 		identity, err := validate(c.Request.Context(), raw)
 		if err != nil {
 			respond(c, http.StatusInternalServerError, errorResponse{Error: "session lookup failed"})
@@ -49,17 +53,34 @@ func AdminSessionAuthMiddleware(validate AdminSessionValidator) gin.HandlerFunc 
 			c.Abort()
 			return
 		}
-
-		// Store in Gin Context (sub-nanosecond lookup) and Request Context (for downstream DB/Tx helpers)
 		c.Set(string(adminIdentityKey), identity)
 		ctx := context.WithValue(c.Request.Context(), adminIdentityKey, identity)
 		c.Request = c.Request.WithContext(ctx)
-
 		c.Next()
 	}
 }
 
-func AdminIdentityFromContext(ctx context.Context) (*AdminIdentity, bool) {
-	id, ok := ctx.Value(adminIdentityKey).(*AdminIdentity)
+func AdminIdentityFromContext(ctx context.Context) (*usecase.AdminIdentity, bool) {
+	id, ok := ctx.Value(adminIdentityKey).(*usecase.AdminIdentity)
 	return id, ok
+}
+
+// RequireAdminRole is a route-level guard, layered AFTER
+// AdminSessionAuthMiddleware — authentication and authorization stay
+// separate concerns.
+func RequireAdminRole(roles ...usecase.AdminRole) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		identity, ok := AdminIdentityFromContext(c.Request.Context())
+		if !ok {
+			respond(c, http.StatusUnauthorized, errorResponse{Error: "missing admin identity"})
+			c.Abort()
+			return
+		}
+		if err := usecase.RequireRole(identity, roles...); err != nil {
+			respond(c, http.StatusForbidden, errorResponse{Error: "insufficient role for this action"})
+			c.Abort()
+			return
+		}
+		c.Next()
+	}
 }

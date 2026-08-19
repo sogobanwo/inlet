@@ -131,3 +131,9 @@ swagger:
 
 run-api: swagger
 	go run ./cmd/api
+
+api-logs:
+	docker compose build api
+	docker compose up -d api
+	docker compose logs -f api
+

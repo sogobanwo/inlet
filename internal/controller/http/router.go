@@ -9,6 +9,7 @@ import (
 	ginSwagger "github.com/swaggo/gin-swagger"
 
 	_ "github.com/jes-labs/inlet/docs"
+	"github.com/jes-labs/inlet/internal/usecase"
 )
 
 // NewRouter assembles middleware and routes.
@@ -19,8 +20,7 @@ func NewRouter(l *slog.Logger, h *Handlers, admin *AdminHandlers, validateSessio
 	// Create a plain engine without default Logger/Recovery to avoid duplicate processing
 	r := gin.New()
 
-	// Global Outer Middleware (matches execution order from stdlib wrap chain):
-	// RequestID -> Recover -> Logging -> RateLimit
+	// Global Outer Middleware: RequestID -> Recover -> Logging -> RateLimit
 	r.Use(
 		RequestIDMiddleware(),
 		RecoverMiddleware(l),
@@ -55,14 +55,23 @@ func NewRouter(l *slog.Logger, h *Handlers, admin *AdminHandlers, validateSessio
 	{
 		adminGroup.POST("/login", admin.login)
 
+		// Pre-configure role middleware instances
+		opsOnly := RequireAdminRole(usecase.RoleSuperadmin, usecase.RoleOps)
+		superadminOnly := RequireAdminRole(usecase.RoleSuperadmin)
+
 		// Session Protected Admin Endpoints
 		adminAuth := adminGroup.Group("")
 		adminAuth.Use(AdminSessionAuthMiddleware(validateSession))
 		{
-			adminAuth.POST("/monitored-accounts", admin.createMonitoredAccount)
-			adminAuth.DELETE("/monitored-accounts/:id", admin.deactivateMonitoredAccount)
-			adminAuth.POST("/api-keys", admin.createAPIKey)
-			adminAuth.DELETE("/api-keys/:id", admin.deactivateAPIKey)
+			// Operations & Superadmin management
+			adminAuth.POST("/monitored-accounts", opsOnly, admin.createMonitoredAccount)
+			adminAuth.DELETE("/monitored-accounts/:id", opsOnly, admin.deactivateMonitoredAccount)
+			adminAuth.POST("/api-keys", opsOnly, admin.createAPIKey)
+			adminAuth.DELETE("/api-keys/:id", opsOnly, admin.deactivateAPIKey)
+
+			// Superadmin-only management
+			adminAuth.POST("/staff", superadminOnly, admin.createStaff)
+			adminAuth.DELETE("/staff/:id", superadminOnly, admin.deactivateStaff)
 		}
 	}
 

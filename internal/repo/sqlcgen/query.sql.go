@@ -365,6 +365,18 @@ func (q *Queries) DeactivateAPIKey(ctx context.Context, id uuid.UUID) (int64, er
 	return result.RowsAffected()
 }
 
+const deactivateAdminUser = `-- name: DeactivateAdminUser :execrows
+UPDATE admin_users SET active = false WHERE id = $1
+`
+
+func (q *Queries) DeactivateAdminUser(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deactivateAdminUser, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deactivateDepositRouteForUser = `-- name: DeactivateDepositRouteForUser :execrows
 UPDATE deposit_routes dr
 SET active = false
@@ -596,6 +608,31 @@ func (q *Queries) InsertAdminAuditLog(ctx context.Context, arg InsertAdminAuditL
 		arg.IpAddress,
 	)
 	return err
+}
+
+const insertAdminUser = `-- name: InsertAdminUser :one
+INSERT INTO admin_users (email, display_name, role, password_hash)
+VALUES ($1, $2, $3, $4)
+RETURNING id
+`
+
+type InsertAdminUserParams struct {
+	Email        string
+	DisplayName  sql.NullString
+	Role         string
+	PasswordHash sql.NullString
+}
+
+func (q *Queries) InsertAdminUser(ctx context.Context, arg InsertAdminUserParams) (uuid.UUID, error) {
+	row := q.db.QueryRowContext(ctx, insertAdminUser,
+		arg.Email,
+		arg.DisplayName,
+		arg.Role,
+		arg.PasswordHash,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const insertMemoRoute = `-- name: InsertMemoRoute :one
@@ -1045,7 +1082,7 @@ INSERT INTO assets (chain_id, symbol, contract_or_issuer, decimals, active)
 VALUES ($1, $2, $3, $4, $5)
 ON CONFLICT (chain_id, symbol, contract_or_issuer) DO UPDATE
 SET decimals = assets.decimals
-RETURNING id, decimals, active
+RETURNING id, decimals, active, (xmax = 0) AS was_inserted
 `
 
 type ResolveOrCreateAssetParams struct {
@@ -1057,9 +1094,10 @@ type ResolveOrCreateAssetParams struct {
 }
 
 type ResolveOrCreateAssetRow struct {
-	ID       uuid.UUID
-	Decimals int32
-	Active   bool
+	ID          uuid.UUID
+	Decimals    int32
+	Active      bool
+	WasInserted bool
 }
 
 // ING-7 unknown-asset policy: atomic resolve-or-auto-provision. The no-op
@@ -1067,7 +1105,10 @@ type ResolveOrCreateAssetRow struct {
 // conflict path too — and critically, it must NOT touch decimals/active on
 // conflict, so a race between two ingesters (or a legitimate re-seed)
 // never silently downgrades an already-verified (active=true) asset back
-// toward the inserted values.
+// toward the inserted values. (xmax = 0) is Postgres's standard signal for
+// "this row was actually INSERTed by this statement," not updated via the
+// ON CONFLICT branch — needed by ADM-1's audit wiring to fire only on a
+// genuine first-sight auto-provision, not every resolve of an existing row.
 func (q *Queries) ResolveOrCreateAsset(ctx context.Context, arg ResolveOrCreateAssetParams) (ResolveOrCreateAssetRow, error) {
 	row := q.db.QueryRowContext(ctx, resolveOrCreateAsset,
 		arg.ChainID,
@@ -1077,7 +1118,12 @@ func (q *Queries) ResolveOrCreateAsset(ctx context.Context, arg ResolveOrCreateA
 		arg.Active,
 	)
 	var i ResolveOrCreateAssetRow
-	err := row.Scan(&i.ID, &i.Decimals, &i.Active)
+	err := row.Scan(
+		&i.ID,
+		&i.Decimals,
+		&i.Active,
+		&i.WasInserted,
+	)
 	return i, err
 }
 

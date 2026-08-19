@@ -43,3 +43,13 @@ func generateWebhookSigningSecret() (string, error) {
 	}
 	return "whsec_" + hex.EncodeToString(b), nil
 }
+
+const staffPasswordByteLen = 24
+
+func generateStaffPassword() (string, error) {
+	b := make([]byte, staffPasswordByteLen)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}
