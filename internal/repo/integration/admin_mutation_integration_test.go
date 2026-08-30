@@ -126,3 +126,42 @@ func TestAdminMutationTx_DeactivateNonexistent_ReturnsNotFound(t *testing.T) {
 		t.Fatalf("expected ErrNotFound, got %v", err)
 	}
 }
+
+// TestAdminMutationTx_MutationFailure_LeavesNoAuditRow is the reverse
+// direction of TestAdminMutationTx_AuditFailure_RollsBackMutationToo
+// (ING-8): a failed MUTATION (duplicate address) must also leave zero
+// audit rows behind, not just prove the audit-failure direction.
+func TestAdminMutationTx_MutationFailure_LeavesNoAuditRow(t *testing.T) {
+	db := openTestDB(t)
+	fx := seedFixture(t, db, false, nil, nil)
+	adminID := seedAdminUser(t, db)
+	pg := repo.NewPostgres(db)
+	meta := usecase.AdminMutationMeta{AdminUserID: adminID, IPAddress: "203.0.113.5:1234"}
+	addr := "GDUPFORAUDITTEST00000000000000000000000000000000000000000"
+
+	tx1, _ := pg.BeginAdminMutationTx(context.Background())
+	if _, err := tx1.CreateMonitoredAccount(context.Background(), meta, fx.ChainID, addr); err != nil {
+		t.Fatalf("first create: %v", err)
+	}
+	if err := tx1.Commit(); err != nil {
+		t.Fatalf("commit: %v", err)
+	}
+
+	tx2, _ := pg.BeginAdminMutationTx(context.Background())
+	_, err := tx2.CreateMonitoredAccount(context.Background(), meta, fx.ChainID, addr) // duplicate — fails
+	if !errors.Is(err, usecase.ErrDuplicateAddress) {
+		t.Fatalf("expected ErrDuplicateAddress, got %v", err)
+	}
+	_ = tx2.Rollback()
+
+	var count int
+	if err := db.QueryRow(`
+		SELECT count(*) FROM admin_audit_log
+		WHERE action = 'monitored_account.create' AND entity_type = 'monitored_accounts'
+		AND detail->>'address' = $1`, addr).Scan(&count); err != nil {
+		t.Fatalf("query: %v", err)
+	}
+	if count != 1 {
+		t.Fatalf("expected exactly 1 audit row (from the FIRST successful create only), got %d — the failed second attempt must not have left an audit row", count)
+	}
+}

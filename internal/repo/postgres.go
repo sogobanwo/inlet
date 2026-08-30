@@ -670,7 +670,14 @@ func (b *postgresAdminMutationTx) CreateMonitoredAccount(ctx context.Context, me
 func (b *postgresAdminMutationTx) DeactivateMonitoredAccount(ctx context.Context, meta usecase.AdminMutationMeta, accountID string) error {
 	id, err := uuid.Parse(accountID)
 	if err != nil {
-		return fmt.Errorf("invalid account id %q: %w", accountID, err)
+		return usecase.ErrNotFound
+	}
+	before, err := b.q.GetMonitoredAccountForAudit(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return usecase.ErrNotFound
+	}
+	if err != nil {
+		return err
 	}
 
 	n, err := b.q.DeactivateMonitoredAccount(ctx, id)
@@ -681,7 +688,12 @@ func (b *postgresAdminMutationTx) DeactivateMonitoredAccount(ctx context.Context
 		return usecase.ErrNotFound
 	}
 
-	detail, _ := json.Marshal(map[string]string{"account_id": accountID})
+	detail, _ := json.Marshal(map[string]any{
+		"chain_id": before.ChainID.String(),
+		"address":  before.Address,
+		"before":   map[string]bool{"active": before.Active},
+		"after":    map[string]bool{"active": false},
+	})
 	return b.writeAudit(ctx, meta, "monitored_account.deactivate", "monitored_accounts", accountID, detail)
 }
 
@@ -1092,6 +1104,14 @@ func (b *postgresAdminMutationTx) DeactivateAPIKey(ctx context.Context, meta use
 	if err != nil {
 		return usecase.ErrNotFound
 	}
+	before, err := b.q.GetAPIKeyForAudit(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return usecase.ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+
 	n, err := b.q.DeactivateAPIKey(ctx, id)
 	if err != nil {
 		return err
@@ -1099,7 +1119,13 @@ func (b *postgresAdminMutationTx) DeactivateAPIKey(ctx context.Context, meta use
 	if n == 0 {
 		return usecase.ErrNotFound
 	}
-	detail, _ := json.Marshal(map[string]string{"api_key_id": keyID})
+
+	detail, _ := json.Marshal(map[string]any{
+		"user_id":     before.UserID.String(),
+		"environment": before.Environment,
+		"before":      map[string]bool{"active": before.Active},
+		"after":       map[string]bool{"active": false},
+	})
 	return b.writeAudit(ctx, meta, "api_key.deactivate", "api_keys", keyID, detail)
 }
 
@@ -1307,6 +1333,14 @@ func (b *postgresAdminMutationTx) DeactivateStaff(ctx context.Context, meta usec
 	if err != nil {
 		return usecase.ErrNotFound
 	}
+	before, err := b.q.GetAdminUserForAudit(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return usecase.ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+
 	n, err := b.q.DeactivateAdminUser(ctx, id)
 	if err != nil {
 		return err
@@ -1314,6 +1348,12 @@ func (b *postgresAdminMutationTx) DeactivateStaff(ctx context.Context, meta usec
 	if n == 0 {
 		return usecase.ErrNotFound
 	}
-	detail, _ := json.Marshal(map[string]string{"staff_id": staffID})
+
+	detail, _ := json.Marshal(map[string]any{
+		"email":  before.Email,
+		"role":   before.Role,
+		"before": map[string]bool{"active": before.Active},
+		"after":  map[string]bool{"active": false},
+	})
 	return b.writeAudit(ctx, meta, "staff.deactivate", "admin_users", staffID, detail)
 }

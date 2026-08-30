@@ -319,3 +319,12 @@ RETURNING id;
 
 -- name: DeactivateAdminUser :execrows
 UPDATE admin_users SET active = false WHERE id = $1;
+
+-- name: GetMonitoredAccountForAudit :one
+SELECT chain_id, address, active FROM monitored_accounts WHERE id = $1 FOR UPDATE;
+
+-- name: GetAPIKeyForAudit :one
+SELECT user_id, environment, active FROM api_keys WHERE id = $1 FOR UPDATE;
+
+-- name: GetAdminUserForAudit :one
+SELECT email, role, active FROM admin_users WHERE id = $1 FOR UPDATE;

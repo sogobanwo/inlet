@@ -440,6 +440,57 @@ func (q *Queries) DepositRouteWalletID(ctx context.Context, id uuid.UUID) (uuid.
 	return wallet_id, err
 }
 
+const getAPIKeyForAudit = `-- name: GetAPIKeyForAudit :one
+SELECT user_id, environment, active FROM api_keys WHERE id = $1 FOR UPDATE
+`
+
+type GetAPIKeyForAuditRow struct {
+	UserID      uuid.UUID
+	Environment string
+	Active      bool
+}
+
+func (q *Queries) GetAPIKeyForAudit(ctx context.Context, id uuid.UUID) (GetAPIKeyForAuditRow, error) {
+	row := q.db.QueryRowContext(ctx, getAPIKeyForAudit, id)
+	var i GetAPIKeyForAuditRow
+	err := row.Scan(&i.UserID, &i.Environment, &i.Active)
+	return i, err
+}
+
+const getAdminUserForAudit = `-- name: GetAdminUserForAudit :one
+SELECT email, role, active FROM admin_users WHERE id = $1 FOR UPDATE
+`
+
+type GetAdminUserForAuditRow struct {
+	Email  string
+	Role   string
+	Active bool
+}
+
+func (q *Queries) GetAdminUserForAudit(ctx context.Context, id uuid.UUID) (GetAdminUserForAuditRow, error) {
+	row := q.db.QueryRowContext(ctx, getAdminUserForAudit, id)
+	var i GetAdminUserForAuditRow
+	err := row.Scan(&i.Email, &i.Role, &i.Active)
+	return i, err
+}
+
+const getMonitoredAccountForAudit = `-- name: GetMonitoredAccountForAudit :one
+SELECT chain_id, address, active FROM monitored_accounts WHERE id = $1 FOR UPDATE
+`
+
+type GetMonitoredAccountForAuditRow struct {
+	ChainID uuid.UUID
+	Address string
+	Active  bool
+}
+
+func (q *Queries) GetMonitoredAccountForAudit(ctx context.Context, id uuid.UUID) (GetMonitoredAccountForAuditRow, error) {
+	row := q.db.QueryRowContext(ctx, getMonitoredAccountForAudit, id)
+	var i GetMonitoredAccountForAuditRow
+	err := row.Scan(&i.ChainID, &i.Address, &i.Active)
+	return i, err
+}
+
 const getTransferForCustomer = `-- name: GetTransferForCustomer :one
 SELECT t.id, c.name AS chain, t.monitored_account_id, t.deposit_route_id,
        t.asset_id, a.symbol AS asset_symbol, a.decimals AS asset_decimals,
