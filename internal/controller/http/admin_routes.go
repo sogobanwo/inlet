@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/jes-labs/inlet/internal/usecase"
@@ -12,11 +13,6 @@ import (
 
 type adminAuther interface {
 	Login(ctx context.Context, email, password string) (string, error)
-}
-
-type AdminHandlers struct {
-	Auth adminAuther // was *usecase.AdminService *usecase.AdminService already satisfies this
-	Tx   usecase.AdminMutationTxBeginner
 }
 
 type loginRequest struct {
@@ -407,4 +403,315 @@ func (h *AdminHandlers) deactivateStaff(c *gin.Context) {
 	}
 	c.Status(http.StatusNoContent)
 	c.Writer.WriteHeaderNow()
+}
+
+type openReconciliationCaseRequest struct {
+	TransactionID string `json:"transaction_id"`
+}
+
+type reconciliationCaseResponse struct {
+	ID     string `json:"id"`
+	Status string `json:"status"`
+}
+
+// @Summary      Open a reconciliation case
+// @Description  Ops/superadmin. Starts working an unrouted transfer (T14). Rejects an already-routed transfer or a duplicate case (T17c).
+// @Tags         admin
+// @Accept       json
+// @Produce      json
+// @Param        request body openReconciliationCaseRequest true "Transaction ID"
+// @Success      201 {object} reconciliationCaseResponse
+// @Failure      400 {object} errorResponse
+// @Failure      401 {object} errorResponse
+// @Failure      403 {object} errorResponse
+// @Failure      409 {object} errorResponse
+// @Failure      500 {object} errorResponse
+// @Security     AdminSessionAuth
+// @Router       /admin/reconciliation-cases [post]
+func (h *AdminHandlers) openReconciliationCase(c *gin.Context) {
+	identity, ok := AdminIdentityFromContext(c.Request.Context())
+	if !ok {
+		respond(c, http.StatusUnauthorized, errorResponse{Error: "missing admin identity"})
+		return
+	}
+	var req openReconciliationCaseRequest
+	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
+		respond(c, http.StatusBadRequest, errorResponse{Error: "invalid request body"})
+		return
+	}
+	if req.TransactionID == "" {
+		respond(c, http.StatusBadRequest, errorResponse{Error: "transaction_id is required"})
+		return
+	}
+
+	tx, err := h.Tx.BeginAdminMutationTx(c.Request.Context())
+	if err != nil {
+		respond(c, http.StatusInternalServerError, errorResponse{Error: "could not start mutation"})
+		return
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	meta := usecase.AdminMutationMeta{AdminUserID: identity.AdminUserID, IPAddress: c.Request.RemoteAddr}
+	caseID, err := tx.OpenReconciliationCase(c.Request.Context(), meta, req.TransactionID)
+	if err != nil {
+		switch {
+		case errors.Is(err, usecase.ErrDuplicateCase):
+			respond(c, http.StatusConflict, errorResponse{Error: "a case already exists for this transfer"})
+		case errors.Is(err, usecase.ErrTransferAlreadyRouted):
+			respond(c, http.StatusConflict, errorResponse{Error: "transfer is already routed"})
+		default:
+			respond(c, http.StatusInternalServerError, errorResponse{Error: "open case failed"})
+		}
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		respond(c, http.StatusInternalServerError, errorResponse{Error: "commit failed"})
+		return
+	}
+	respond(c, http.StatusCreated, reconciliationCaseResponse{ID: caseID, Status: "open"})
+}
+
+type assignReconciliationCaseRequest struct {
+	AssigneeAdminID string `json:"assignee_admin_id"`
+}
+
+// @Summary      Assign a reconciliation case
+// @Description  Ops/superadmin. Assigns a case to a staff member; open -> investigating.
+// @Tags         admin
+// @Accept       json
+// @Produce      json
+// @Param        id path string true "Case ID"
+// @Param        request body assignReconciliationCaseRequest true "Assignee admin ID"
+// @Success      204
+// @Failure      400 {object} errorResponse
+// @Failure      401 {object} errorResponse
+// @Failure      403 {object} errorResponse
+// @Failure      404 {object} errorResponse
+// @Failure      409 {object} errorResponse
+// @Failure      500 {object} errorResponse
+// @Security     AdminSessionAuth
+// @Router       /admin/reconciliation-cases/{id}/assign [post]
+func (h *AdminHandlers) assignReconciliationCase(c *gin.Context) {
+	identity, ok := AdminIdentityFromContext(c.Request.Context())
+	if !ok {
+		respond(c, http.StatusUnauthorized, errorResponse{Error: "missing admin identity"})
+		return
+	}
+	var req assignReconciliationCaseRequest
+	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
+		respond(c, http.StatusBadRequest, errorResponse{Error: "invalid request body"})
+		return
+	}
+	if req.AssigneeAdminID == "" {
+		respond(c, http.StatusBadRequest, errorResponse{Error: "assignee_admin_id is required"})
+		return
+	}
+
+	tx, err := h.Tx.BeginAdminMutationTx(c.Request.Context())
+	if err != nil {
+		respond(c, http.StatusInternalServerError, errorResponse{Error: "could not start mutation"})
+		return
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	meta := usecase.AdminMutationMeta{AdminUserID: identity.AdminUserID, IPAddress: c.Request.RemoteAddr}
+	if err := tx.AssignReconciliationCase(c.Request.Context(), meta, c.Param("id"), req.AssigneeAdminID); err != nil {
+		switch {
+		case errors.Is(err, usecase.ErrCaseNotFound):
+			respond(c, http.StatusNotFound, errorResponse{Error: "case not found"})
+		case errors.Is(err, usecase.ErrCaseAlreadyTerminal):
+			respond(c, http.StatusConflict, errorResponse{Error: "case already resolved or written off"})
+		default:
+			respond(c, http.StatusInternalServerError, errorResponse{Error: "assign failed"})
+		}
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		respond(c, http.StatusInternalServerError, errorResponse{Error: "commit failed"})
+		return
+	}
+	c.Status(http.StatusNoContent)
+	c.Writer.WriteHeaderNow()
+}
+
+type resolveReconciliationCaseRequest struct {
+	DepositRouteID string `json:"deposit_route_id"`
+}
+
+// @Summary      Resolve a reconciliation case by routing (T14b)
+// @Description  Ops/superadmin. Atomically sets the transfer's deposit_route_id and closes the case with resolver+timestamp.
+// @Tags         admin
+// @Accept       json
+// @Produce      json
+// @Param        id path string true "Case ID"
+// @Param        request body resolveReconciliationCaseRequest true "Deposit route to attach"
+// @Success      204
+// @Failure      400 {object} errorResponse
+// @Failure      401 {object} errorResponse
+// @Failure      403 {object} errorResponse
+// @Failure      404 {object} errorResponse
+// @Failure      409 {object} errorResponse
+// @Failure      500 {object} errorResponse
+// @Security     AdminSessionAuth
+// @Router       /admin/reconciliation-cases/{id}/resolve [post]
+func (h *AdminHandlers) resolveReconciliationCase(c *gin.Context) {
+	identity, ok := AdminIdentityFromContext(c.Request.Context())
+	if !ok {
+		respond(c, http.StatusUnauthorized, errorResponse{Error: "missing admin identity"})
+		return
+	}
+	var req resolveReconciliationCaseRequest
+	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
+		respond(c, http.StatusBadRequest, errorResponse{Error: "invalid request body"})
+		return
+	}
+	if req.DepositRouteID == "" {
+		respond(c, http.StatusBadRequest, errorResponse{Error: "deposit_route_id is required"})
+		return
+	}
+
+	tx, err := h.Tx.BeginAdminMutationTx(c.Request.Context())
+	if err != nil {
+		respond(c, http.StatusInternalServerError, errorResponse{Error: "could not start mutation"})
+		return
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	meta := usecase.AdminMutationMeta{AdminUserID: identity.AdminUserID, IPAddress: c.Request.RemoteAddr}
+	if err := tx.ResolveReconciliationCaseByRouting(c.Request.Context(), meta, c.Param("id"), req.DepositRouteID); err != nil {
+		switch {
+		case errors.Is(err, usecase.ErrCaseNotFound):
+			respond(c, http.StatusNotFound, errorResponse{Error: "case not found"})
+		case errors.Is(err, usecase.ErrCaseAlreadyTerminal):
+			respond(c, http.StatusConflict, errorResponse{Error: "case already resolved or written off"})
+		case errors.Is(err, usecase.ErrTransferAlreadyRouted):
+			respond(c, http.StatusConflict, errorResponse{Error: "transfer is already routed"})
+		case errors.Is(err, usecase.ErrInvalidDepositRoute):
+			respond(c, http.StatusBadRequest, errorResponse{Error: "deposit route does not belong to this transfer's account"})
+		default:
+			respond(c, http.StatusInternalServerError, errorResponse{Error: "resolve failed"})
+		}
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		respond(c, http.StatusInternalServerError, errorResponse{Error: "commit failed"})
+		return
+	}
+	c.Status(http.StatusNoContent)
+	c.Writer.WriteHeaderNow()
+}
+
+type writeOffReconciliationCaseRequest struct {
+	Note string `json:"note"`
+}
+
+// @Summary      Write off a reconciliation case
+// @Description  Ops/superadmin. Closes a case with a note; the transfer's deposit_route_id is NEVER touched — it stays unrouted, permanently provable.
+// @Tags         admin
+// @Accept       json
+// @Produce      json
+// @Param        id path string true "Case ID"
+// @Param        request body writeOffReconciliationCaseRequest true "Resolution note"
+// @Success      204
+// @Failure      400 {object} errorResponse
+// @Failure      401 {object} errorResponse
+// @Failure      403 {object} errorResponse
+// @Failure      404 {object} errorResponse
+// @Failure      409 {object} errorResponse
+// @Failure      500 {object} errorResponse
+// @Security     AdminSessionAuth
+// @Router       /admin/reconciliation-cases/{id}/write-off [post]
+func (h *AdminHandlers) writeOffReconciliationCase(c *gin.Context) {
+	identity, ok := AdminIdentityFromContext(c.Request.Context())
+	if !ok {
+		respond(c, http.StatusUnauthorized, errorResponse{Error: "missing admin identity"})
+		return
+	}
+	var req writeOffReconciliationCaseRequest
+	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
+		respond(c, http.StatusBadRequest, errorResponse{Error: "invalid request body"})
+		return
+	}
+
+	tx, err := h.Tx.BeginAdminMutationTx(c.Request.Context())
+	if err != nil {
+		respond(c, http.StatusInternalServerError, errorResponse{Error: "could not start mutation"})
+		return
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	meta := usecase.AdminMutationMeta{AdminUserID: identity.AdminUserID, IPAddress: c.Request.RemoteAddr}
+	if err := tx.WriteOffReconciliationCase(c.Request.Context(), meta, c.Param("id"), req.Note); err != nil {
+		switch {
+		case errors.Is(err, usecase.ErrWriteOffNoteRequired):
+			respond(c, http.StatusBadRequest, errorResponse{Error: "a resolution note is required"})
+		case errors.Is(err, usecase.ErrCaseNotFound):
+			respond(c, http.StatusNotFound, errorResponse{Error: "case not found"})
+		case errors.Is(err, usecase.ErrCaseAlreadyTerminal):
+			respond(c, http.StatusConflict, errorResponse{Error: "case already resolved or written off"})
+		default:
+			respond(c, http.StatusInternalServerError, errorResponse{Error: "write-off failed"})
+		}
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		respond(c, http.StatusInternalServerError, errorResponse{Error: "commit failed"})
+		return
+	}
+	c.Status(http.StatusNoContent)
+	c.Writer.WriteHeaderNow()
+}
+
+type AdminHandlers struct {
+	Auth   adminAuther
+	Tx     usecase.AdminMutationTxBeginner
+	Reader usecase.AdminReader
+}
+
+type reconciliationQueueItemResponse struct {
+	TransactionID   string  `json:"transaction_id"`
+	Chain           string  `json:"chain"`
+	Address         string  `json:"address"`
+	TxHash          string  `json:"tx_hash"`
+	EventIndex      int     `json:"event_index"`
+	MemoType        *string `json:"memo_type,omitempty"`
+	Memo            *string `json:"memo,omitempty"`
+	Symbol          string  `json:"symbol"`
+	AmountRaw       string  `json:"amount_raw"`
+	CreatedAt       string  `json:"created_at"`
+	AgeSeconds      int     `json:"age_seconds"` // ASSUMPTION: verify unit against the view's real SQL
+	CaseID          *string `json:"case_id,omitempty"`
+	CaseStatus      *string `json:"case_status,omitempty"`
+	AssignedAdminID *string `json:"assigned_admin_id,omitempty"`
+}
+
+// @Summary      List the reconciliation queue
+// @Description  All four admin roles (view-only). Backed by admin_v_reconciliation_queue (T14/T20).
+// @Tags         admin
+// @Produce      json
+// @Success      200 {array} reconciliationQueueItemResponse
+// @Failure      401 {object} errorResponse
+// @Failure      500 {object} errorResponse
+// @Security     AdminSessionAuth
+// @Router       /admin/reconciliation-queue [get]
+func (h *AdminHandlers) listReconciliationQueue(c *gin.Context) {
+	if _, ok := AdminIdentityFromContext(c.Request.Context()); !ok {
+		respond(c, http.StatusUnauthorized, errorResponse{Error: "missing admin identity"})
+		return
+	}
+	items, err := h.Reader.ListReconciliationQueue(c.Request.Context())
+	if err != nil {
+		respond(c, http.StatusInternalServerError, errorResponse{Error: "list reconciliation queue failed"})
+		return
+	}
+	resp := make([]reconciliationQueueItemResponse, len(items))
+	for i, it := range items {
+		resp[i] = reconciliationQueueItemResponse{
+			TransactionID: it.TransactionID, Chain: it.Chain, Address: it.Address, TxHash: it.TxHash,
+			EventIndex: it.EventIndex, MemoType: it.MemoType, Memo: it.Memo, Symbol: it.Symbol,
+			AmountRaw: it.AmountRaw, CreatedAt: it.CreatedAt.Format(time.RFC3339), AgeSeconds: it.AgeSeconds,
+			CaseID: it.CaseID, CaseStatus: it.CaseStatus, AssignedAdminID: it.AssignedAdminID,
+		}
+	}
+	respond(c, http.StatusOK, resp)
 }

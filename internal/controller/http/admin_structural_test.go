@@ -52,6 +52,26 @@ func (t *trackingAdminMutationTx) DeactivateStaff(ctx context.Context, meta usec
 	return t.fakeAdminMutationTx.DeactivateStaff(ctx, meta, staffID)
 }
 
+func (t *trackingAdminMutationTx) OpenReconciliationCase(ctx context.Context, meta usecase.AdminMutationMeta, transactionID string) (string, error) {
+	t.invoked = true
+	return t.fakeAdminMutationTx.OpenReconciliationCase(ctx, meta, transactionID)
+}
+
+func (t *trackingAdminMutationTx) AssignReconciliationCase(ctx context.Context, meta usecase.AdminMutationMeta, caseID, assigneeAdminID string) error {
+	t.invoked = true
+	return t.fakeAdminMutationTx.AssignReconciliationCase(ctx, meta, caseID, assigneeAdminID)
+}
+
+func (t *trackingAdminMutationTx) ResolveReconciliationCaseByRouting(ctx context.Context, meta usecase.AdminMutationMeta, caseID, depositRouteID string) error {
+	t.invoked = true
+	return t.fakeAdminMutationTx.ResolveReconciliationCaseByRouting(ctx, meta, caseID, depositRouteID)
+}
+
+func (t *trackingAdminMutationTx) WriteOffReconciliationCase(ctx context.Context, meta usecase.AdminMutationMeta, caseID, note string) error {
+	t.invoked = true
+	return t.fakeAdminMutationTx.WriteOffReconciliationCase(ctx, meta, caseID, note)
+}
+
 type trackingAdminMutationTxBeginner struct {
 	tx *trackingAdminMutationTx
 }
@@ -64,19 +84,6 @@ func testSlogLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
 }
 
-// TestStructural_EveryAdminMutationRouteGoesThroughAuditedTx enumerates
-// gin's REAL, LIVE route table (router.Routes() — never hand-maintained,
-// so it can't drift out of sync with what's actually registered) and,
-// for every mutating /admin/* route except the unauthenticated login
-// endpoint, fires a real request through the real router and asserts the
-// tracking fake recorded a call. Combined with the per-method audit tests
-// elsewhere (proving every AdminMutationTx method itself always writes an
-// audit row), this closes the full route -> transactional-interface ->
-// audit chain with no new production bookkeeping to maintain — the
-// guarantee comes from AdminMutationTx's closed method set (a handler
-// literally cannot reach an unaudited mutation, since nothing else is
-// exposed) plus this test catching the day someone tries to route around
-// it entirely.
 func TestStructural_EveryAdminMutationRouteGoesThroughAuditedTx(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
@@ -116,15 +123,31 @@ func TestStructural_EveryAdminMutationRouteGoesThroughAuditedTx(t *testing.T) {
 			tx.invoked = false
 			path := strings.NewReplacer(":id", "some-id").Replace(route.Path)
 
-			req := httptest.NewRequest(route.Method, path, strings.NewReader(`{"chain_id":"x","address":"y","user_id":"z","environment":"sandbox","email":"a@b.com","role":"ops"}`))
+			// Consolidated payload that satisfies binding structs for all admin routes
+			body := `{
+				"chain_id":"x",
+				"address":"y",
+				"user_id":"z",
+				"environment":"sandbox",
+				"email":"a@b.com",
+				"role":"ops",
+				"display_name":"Test Admin",
+				"transaction_id":"tx-1",
+				"assignee_admin_id":"admin-2",
+				"deposit_route_id":"route-1",
+				"note":"resolved"
+			}`
+
+			req := httptest.NewRequest(route.Method, path, strings.NewReader(body))
 			req.Header.Set("Authorization", "Bearer valid-token")
 			req.Header.Set("Content-Type", "application/json")
 			rec := httptest.NewRecorder()
 			router.ServeHTTP(rec, req)
 
 			if !tx.invoked {
-				t.Fatalf("STRUCTURAL VIOLATION: %s %s did not invoke any AdminMutationTx method — "+
-					"this route bypasses the audited mutation path entirely", route.Method, route.Path)
+				t.Fatalf("STRUCTURAL VIOLATION: %s %s did not invoke any AdminMutationTx method (HTTP %d: %s) — "+
+					"this route bypasses the audited mutation path entirely",
+					route.Method, route.Path, rec.Code, rec.Body.String())
 			}
 		})
 	}

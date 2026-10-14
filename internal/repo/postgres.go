@@ -1357,3 +1357,166 @@ func (b *postgresAdminMutationTx) DeactivateStaff(ctx context.Context, meta usec
 	})
 	return b.writeAudit(ctx, meta, "staff.deactivate", "admin_users", staffID, detail)
 }
+
+func (b *postgresAdminMutationTx) OpenReconciliationCase(ctx context.Context, meta usecase.AdminMutationMeta, transactionID string) (string, error) {
+	tid, err := uuid.Parse(transactionID)
+	if err != nil {
+		return "", fmt.Errorf("invalid transaction id %q: %w", transactionID, err)
+	}
+
+	var depositRouteID sql.NullString
+	if err := b.tx.QueryRowContext(ctx, `SELECT deposit_route_id FROM transactions WHERE id = $1`, tid).Scan(&depositRouteID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", fmt.Errorf("transaction not found")
+		}
+		return "", err
+	}
+	if depositRouteID.Valid {
+		return "", usecase.ErrTransferAlreadyRouted
+	}
+
+	row, err := b.q.OpenReconciliationCase(ctx, tid)
+	if err != nil {
+		if isUniqueViolation(err) {
+			return "", usecase.ErrDuplicateCase
+		}
+		return "", err
+	}
+
+	detail, _ := json.Marshal(map[string]string{"transaction_id": transactionID})
+	if err := b.writeAudit(ctx, meta, "reconciliation_case.open", "reconciliation_cases", row.ID.String(), detail); err != nil {
+		return "", err
+	}
+	return row.ID.String(), nil
+}
+
+func (b *postgresAdminMutationTx) getCaseForUpdate(ctx context.Context, caseID string) (sqlcgen.GetReconciliationCaseForUpdateRow, error) {
+	cid, err := uuid.Parse(caseID)
+	if err != nil {
+		return sqlcgen.GetReconciliationCaseForUpdateRow{}, usecase.ErrCaseNotFound
+	}
+	row, err := b.q.GetReconciliationCaseForUpdate(ctx, cid)
+	if errors.Is(err, sql.ErrNoRows) {
+		return sqlcgen.GetReconciliationCaseForUpdateRow{}, usecase.ErrCaseNotFound
+	}
+	return row, err
+}
+
+func (b *postgresAdminMutationTx) AssignReconciliationCase(ctx context.Context, meta usecase.AdminMutationMeta, caseID, assigneeAdminID string) error {
+	c, err := b.getCaseForUpdate(ctx, caseID)
+	if err != nil {
+		return err
+	}
+	if c.Status == "resolved" || c.Status == "written_off" {
+		return usecase.ErrCaseAlreadyTerminal
+	}
+	assigneeID, err := uuid.Parse(assigneeAdminID)
+	if err != nil {
+		return fmt.Errorf("invalid assignee id %q: %w", assigneeAdminID, err)
+	}
+	if err := b.q.AssignReconciliationCase(ctx, sqlcgen.AssignReconciliationCaseParams{ID: c.ID, AssignedAdminID: uuid.NullUUID{UUID: assigneeID, Valid: true}}); err != nil {
+		return err
+	}
+
+	detail, _ := json.Marshal(map[string]string{"before_status": c.Status, "assigned_admin_id": assigneeAdminID})
+	return b.writeAudit(ctx, meta, "reconciliation_case.assign", "reconciliation_cases", caseID, detail)
+}
+
+func (b *postgresAdminMutationTx) ResolveReconciliationCaseByRouting(ctx context.Context, meta usecase.AdminMutationMeta, caseID, depositRouteID string) error {
+	c, err := b.getCaseForUpdate(ctx, caseID)
+	if err != nil {
+		return err
+	}
+	if c.Status == "resolved" || c.Status == "written_off" {
+		return usecase.ErrCaseAlreadyTerminal
+	}
+	if c.DepositRouteID.Valid {
+		return usecase.ErrTransferAlreadyRouted
+	}
+
+	routeID, err := uuid.Parse(depositRouteID)
+	if err != nil {
+		return fmt.Errorf("invalid deposit route id %q: %w", depositRouteID, err)
+	}
+	matches, err := b.q.DepositRouteBelongsToAccount(ctx, sqlcgen.DepositRouteBelongsToAccountParams{ID: routeID, MonitoredAccountID: c.MonitoredAccountID})
+	if err != nil {
+		return err
+	}
+	if !matches {
+		return usecase.ErrInvalidDepositRoute
+	}
+
+	n, err := b.q.RouteTransactionForReconciliation(ctx, sqlcgen.RouteTransactionForReconciliationParams{ID: c.TransactionID, DepositRouteID: uuid.NullUUID{UUID: routeID, Valid: true}})
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return usecase.ErrTransferAlreadyRouted
+	}
+
+	adminID, err := uuid.Parse(meta.AdminUserID)
+	if err != nil {
+		return fmt.Errorf("invalid admin id %q: %w", meta.AdminUserID, err)
+	}
+	if err := b.q.ResolveReconciliationCase(ctx, sqlcgen.ResolveReconciliationCaseParams{ID: c.ID, ResolvedByAdminID: uuid.NullUUID{UUID: adminID, Valid: true}}); err != nil {
+		return err
+	}
+
+	detail, _ := json.Marshal(map[string]string{"before_status": c.Status, "transaction_id": c.TransactionID.String(), "deposit_route_id": depositRouteID})
+	return b.writeAudit(ctx, meta, "reconciliation_case.resolve_by_routing", "reconciliation_cases", caseID, detail)
+}
+
+func (b *postgresAdminMutationTx) WriteOffReconciliationCase(ctx context.Context, meta usecase.AdminMutationMeta, caseID, note string) error {
+	if note == "" {
+		return usecase.ErrWriteOffNoteRequired
+	}
+	c, err := b.getCaseForUpdate(ctx, caseID)
+	if err != nil {
+		return err
+	}
+	if c.Status == "resolved" || c.Status == "written_off" {
+		return usecase.ErrCaseAlreadyTerminal
+	}
+
+	adminID, err := uuid.Parse(meta.AdminUserID)
+	if err != nil {
+		return fmt.Errorf("invalid admin id %q: %w", meta.AdminUserID, err)
+	}
+	if err := b.q.WriteOffReconciliationCase(ctx, sqlcgen.WriteOffReconciliationCaseParams{
+		ID: c.ID, ResolutionNote: sql.NullString{String: note, Valid: true}, ResolvedByAdminID: uuid.NullUUID{UUID: adminID, Valid: true},
+	}); err != nil {
+		return err
+	}
+
+	// transaction_id / deposit_route_id are deliberately untouched — the
+	// transfer stays unrouted forever, provable via this case's own
+	// note + resolver + timestamp.
+	detail, _ := json.Marshal(map[string]string{"before_status": c.Status, "note": note})
+	return b.writeAudit(ctx, meta, "reconciliation_case.write_off", "reconciliation_cases", caseID, detail)
+}
+
+func (p *Postgres) ListReconciliationQueue(ctx context.Context) ([]entity.ReconciliationQueueItem, error) {
+	rows, err := p.queries.ListReconciliationQueue(ctx)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]entity.ReconciliationQueueItem, len(rows))
+	for i, r := range rows {
+		items[i] = entity.ReconciliationQueueItem{
+			TransactionID: r.TransactionID.String(), Chain: r.Chain, Address: r.Address,
+			TxHash: r.TxHash, EventIndex: int(r.EventIndex),
+			MemoType: fromNull(r.MemoType), Memo: fromNull(r.Memo),
+			Symbol: r.Symbol, AmountRaw: r.AmountRaw, CreatedAt: r.CreatedAt, AgeSeconds: int(r.Age),
+		}
+		if r.CaseID.Valid {
+			s := r.CaseID.UUID.String()
+			items[i].CaseID = &s
+		}
+		items[i].CaseStatus = fromNull(r.CaseStatus)
+		if r.AssignedAdminID.Valid {
+			s := r.AssignedAdminID.UUID.String()
+			items[i].AssignedAdminID = &s
+		}
+	}
+	return items, nil
+}

@@ -132,3 +132,25 @@ type WebhookEndpoint struct {
 	Environment string
 	Active      bool
 }
+
+type ReconciliationCase struct {
+	ID     string
+	Status string
+}
+
+type ReconciliationQueueItem struct {
+	TransactionID   string
+	Chain           string
+	Address         string
+	TxHash          string
+	EventIndex      int
+	MemoType        *string
+	Memo            *string
+	Symbol          string
+	AmountRaw       string
+	CreatedAt       time.Time
+	AgeSeconds      int
+	CaseID          *string
+	CaseStatus      *string
+	AssignedAdminID *string
+}

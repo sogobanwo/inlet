@@ -58,6 +58,21 @@ type AdminMutationTx interface {
 	DeactivateStaff(ctx context.Context, meta AdminMutationMeta, staffID string) error
 	Commit() error
 	Rollback() error
+	// OpenReconciliationCase starts working an unrouted transfer (T14).
+	// Rejects a transfer that's already routed (nonsensical to reconcile)
+	// or already has a case (reconciliation_cases.transaction_id is UNIQUE
+	// — T17c).
+	OpenReconciliationCase(ctx context.Context, meta AdminMutationMeta, transactionID string) (caseID string, err error)
+	// AssignReconciliationCase sets the working admin; open -> investigating.
+	AssignReconciliationCase(ctx context.Context, meta AdminMutationMeta, caseID, assigneeAdminID string) error
+	// ResolveReconciliationCaseByRouting is the T14b path: atomically sets
+	// transactions.deposit_route_id and closes the case, resolver+timestamp
+	// required (DB-enforced, T17).
+	ResolveReconciliationCaseByRouting(ctx context.Context, meta AdminMutationMeta, caseID, depositRouteID string) error
+	// WriteOffReconciliationCase closes a case with a note; the transfer's
+	// deposit_route_id is NEVER touched — it stays unrouted, permanently
+	// provable via the case's own resolution_note + resolver + timestamp.
+	WriteOffReconciliationCase(ctx context.Context, meta AdminMutationMeta, caseID, note string) error
 }
 
 type AdminMutationTxBeginner interface {
@@ -152,4 +167,12 @@ type AssetResolver interface {
 // most on-chain activity isn't ours (ING-5).
 type MonitoredAccountResolver interface {
 	MonitoredAccountID(ctx context.Context, chainID, address string) (*string, error)
+}
+
+// AdminReader covers read-only admin views — kept separate from
+// AdminMutationTx deliberately: a view endpoint has no audit obligation
+// (nothing changes), so it shouldn't share an interface with methods that
+// do.
+type AdminReader interface {
+	ListReconciliationQueue(ctx context.Context) ([]entity.ReconciliationQueueItem, error)
 }
