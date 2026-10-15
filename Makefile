@@ -4,7 +4,7 @@ export
 .PHONY: build run-api run-ingester run-dispatcher test test-all lint fmt tidy \
         compose-up compose-down compose-logs compose-fresh \
         migrate-up migrate-down migrate-version db-migrate smoke \
-        help test-integration swagger api-run
+        help test-integration swagger api-run run-swag-api
 
 # ── build ────────────────────────────────────────────────
 build:
@@ -129,7 +129,7 @@ api-restart:
 swagger:
 	swag init -g cmd/api/main.go -o docs --parseDependency
 
-run-api: swagger
+run-swag-api: swagger
 	go run ./cmd/api
 
 api-logs:

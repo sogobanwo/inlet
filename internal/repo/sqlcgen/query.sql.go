@@ -208,6 +208,23 @@ func (q *Queries) AdvanceCursor(ctx context.Context, arg AdvanceCursorParams) (i
 	return result.RowsAffected()
 }
 
+const assignReconciliationCase = `-- name: AssignReconciliationCase :exec
+UPDATE reconciliation_cases
+SET assigned_admin_id = $2,
+    status = CASE WHEN status = 'open' THEN 'investigating' ELSE status END
+WHERE id = $1
+`
+
+type AssignReconciliationCaseParams struct {
+	ID              uuid.UUID
+	AssignedAdminID uuid.NullUUID
+}
+
+func (q *Queries) AssignReconciliationCase(ctx context.Context, arg AssignReconciliationCaseParams) error {
+	_, err := q.db.ExecContext(ctx, assignReconciliationCase, arg.ID, arg.AssignedAdminID)
+	return err
+}
+
 const chainByName = `-- name: ChainByName :one
 SELECT id, confirmations_required FROM chains WHERE name = $1 AND active
 `
@@ -429,6 +446,24 @@ func (q *Queries) DeactivateWebhookEndpointForUser(ctx context.Context, arg Deac
 	return result.RowsAffected()
 }
 
+const depositRouteBelongsToAccount = `-- name: DepositRouteBelongsToAccount :one
+SELECT EXISTS(SELECT 1 FROM deposit_routes WHERE id = $1 AND monitored_account_id = $2) AS matches
+`
+
+type DepositRouteBelongsToAccountParams struct {
+	ID                 uuid.UUID
+	MonitoredAccountID uuid.UUID
+}
+
+// Guards against misrouting: the route ops picks must belong to the SAME
+// monitored account the funds actually landed in.
+func (q *Queries) DepositRouteBelongsToAccount(ctx context.Context, arg DepositRouteBelongsToAccountParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, depositRouteBelongsToAccount, arg.ID, arg.MonitoredAccountID)
+	var matches bool
+	err := row.Scan(&matches)
+	return matches, err
+}
+
 const depositRouteWalletID = `-- name: DepositRouteWalletID :one
 SELECT wallet_id FROM deposit_routes WHERE id = $1
 `
@@ -488,6 +523,38 @@ func (q *Queries) GetMonitoredAccountForAudit(ctx context.Context, id uuid.UUID)
 	row := q.db.QueryRowContext(ctx, getMonitoredAccountForAudit, id)
 	var i GetMonitoredAccountForAuditRow
 	err := row.Scan(&i.ChainID, &i.Address, &i.Active)
+	return i, err
+}
+
+const getReconciliationCaseForUpdate = `-- name: GetReconciliationCaseForUpdate :one
+SELECT rc.id, rc.status, rc.transaction_id, t.monitored_account_id, t.deposit_route_id
+FROM reconciliation_cases rc
+JOIN transactions t ON t.id = rc.transaction_id
+WHERE rc.id = $1
+FOR UPDATE OF rc
+`
+
+type GetReconciliationCaseForUpdateRow struct {
+	ID                 uuid.UUID
+	Status             string
+	TransactionID      uuid.UUID
+	MonitoredAccountID uuid.UUID
+	DepositRouteID     uuid.NullUUID
+}
+
+// FOR UPDATE OF rc: prevents two admins racing to resolve/write-off the
+// SAME case simultaneously — the lock holds for the whole action's
+// transaction, released only at commit/rollback.
+func (q *Queries) GetReconciliationCaseForUpdate(ctx context.Context, id uuid.UUID) (GetReconciliationCaseForUpdateRow, error) {
+	row := q.db.QueryRowContext(ctx, getReconciliationCaseForUpdate, id)
+	var i GetReconciliationCaseForUpdateRow
+	err := row.Scan(
+		&i.ID,
+		&i.Status,
+		&i.TransactionID,
+		&i.MonitoredAccountID,
+		&i.DepositRouteID,
+	)
 	return i, err
 }
 
@@ -857,6 +924,50 @@ func (q *Queries) InsertWholeAccountRoute(ctx context.Context, arg InsertWholeAc
 	return i, err
 }
 
+const listReconciliationQueue = `-- name: ListReconciliationQueue :many
+SELECT transaction_id, chain, address, tx_hash, event_index, memo_type, memo, symbol, amount_raw, created_at, age, case_id, case_status, assigned_admin_id FROM admin_v_reconciliation_queue
+`
+
+// Row shape inferred by sqlc from the view's real columns — do not guess
+// at this ahead of running `sqlc generate`.
+func (q *Queries) ListReconciliationQueue(ctx context.Context) ([]AdminVReconciliationQueue, error) {
+	rows, err := q.db.QueryContext(ctx, listReconciliationQueue)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AdminVReconciliationQueue
+	for rows.Next() {
+		var i AdminVReconciliationQueue
+		if err := rows.Scan(
+			&i.TransactionID,
+			&i.Chain,
+			&i.Address,
+			&i.TxHash,
+			&i.EventIndex,
+			&i.MemoType,
+			&i.Memo,
+			&i.Symbol,
+			&i.AmountRaw,
+			&i.CreatedAt,
+			&i.Age,
+			&i.CaseID,
+			&i.CaseStatus,
+			&i.AssignedAdminID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTransfersForCustomer = `-- name: ListTransfersForCustomer :many
 SELECT t.id, c.name AS chain, t.monitored_account_id, t.deposit_route_id,
        t.asset_id, a.symbol AS asset_symbol, a.decimals AS asset_decimals,
@@ -1038,6 +1149,25 @@ func (q *Queries) NextIDMemo(ctx context.Context, monitoredAccountID uuid.UUID) 
 	return next_memo, err
 }
 
+const openReconciliationCase = `-- name: OpenReconciliationCase :one
+INSERT INTO reconciliation_cases (transaction_id)
+VALUES ($1)
+RETURNING id, status, opened_at
+`
+
+type OpenReconciliationCaseRow struct {
+	ID       uuid.UUID
+	Status   string
+	OpenedAt time.Time
+}
+
+func (q *Queries) OpenReconciliationCase(ctx context.Context, transactionID uuid.UUID) (OpenReconciliationCaseRow, error) {
+	row := q.db.QueryRowContext(ctx, openReconciliationCase, transactionID)
+	var i OpenReconciliationCaseRow
+	err := row.Scan(&i.ID, &i.Status, &i.OpenedAt)
+	return i, err
+}
+
 const pollConfirmations = `-- name: PollConfirmations :many
 
 UPDATE transactions t
@@ -1178,6 +1308,22 @@ func (q *Queries) ResolveOrCreateAsset(ctx context.Context, arg ResolveOrCreateA
 	return i, err
 }
 
+const resolveReconciliationCase = `-- name: ResolveReconciliationCase :exec
+UPDATE reconciliation_cases
+SET status = 'resolved', resolved_by_admin_id = $2, resolved_at = now()
+WHERE id = $1
+`
+
+type ResolveReconciliationCaseParams struct {
+	ID                uuid.UUID
+	ResolvedByAdminID uuid.NullUUID
+}
+
+func (q *Queries) ResolveReconciliationCase(ctx context.Context, arg ResolveReconciliationCaseParams) error {
+	_, err := q.db.ExecContext(ctx, resolveReconciliationCase, arg.ID, arg.ResolvedByAdminID)
+	return err
+}
+
 const resolveRoute = `-- name: ResolveRoute :one
 
 SELECT id
@@ -1201,6 +1347,27 @@ func (q *Queries) ResolveRoute(ctx context.Context, arg ResolveRouteParams) (uui
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const routeTransactionForReconciliation = `-- name: RouteTransactionForReconciliation :execrows
+UPDATE transactions SET deposit_route_id = $2 WHERE id = $1 AND deposit_route_id IS NULL
+`
+
+type RouteTransactionForReconciliationParams struct {
+	ID             uuid.UUID
+	DepositRouteID uuid.NullUUID
+}
+
+// The IS NULL guard is defense in depth: reconciliation_cases.transaction_id
+// is UNIQUE, so this should never race against another route attempt in
+// practice, but the guard costs nothing and turns a would-be silent
+// overwrite into a clean zero-rows-affected signal instead.
+func (q *Queries) RouteTransactionForReconciliation(ctx context.Context, arg RouteTransactionForReconciliationParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, routeTransactionForReconciliation, arg.ID, arg.DepositRouteID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const touchAdminLastLogin = `-- name: TouchAdminLastLogin :exec
@@ -1298,4 +1465,21 @@ func (q *Queries) TransferChainAndAsset(ctx context.Context, id uuid.UUID) (Tran
 	var i TransferChainAndAssetRow
 	err := row.Scan(&i.ChainName, &i.AssetSymbol, &i.AssetDecimals)
 	return i, err
+}
+
+const writeOffReconciliationCase = `-- name: WriteOffReconciliationCase :exec
+UPDATE reconciliation_cases
+SET status = 'written_off', resolution_note = $2, resolved_by_admin_id = $3, resolved_at = now()
+WHERE id = $1
+`
+
+type WriteOffReconciliationCaseParams struct {
+	ID                uuid.UUID
+	ResolutionNote    sql.NullString
+	ResolvedByAdminID uuid.NullUUID
+}
+
+func (q *Queries) WriteOffReconciliationCase(ctx context.Context, arg WriteOffReconciliationCaseParams) error {
+	_, err := q.db.ExecContext(ctx, writeOffReconciliationCase, arg.ID, arg.ResolutionNote, arg.ResolvedByAdminID)
+	return err
 }

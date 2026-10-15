@@ -15,6 +15,15 @@ import (
 )
 
 var (
+	ErrCaseNotFound          = errors.New("reconciliation case not found")
+	ErrCaseAlreadyTerminal   = errors.New("reconciliation case already resolved or written off")
+	ErrDuplicateCase         = errors.New("a reconciliation case already exists for this transfer")
+	ErrTransferAlreadyRouted = errors.New("transfer is already routed")
+	ErrInvalidDepositRoute   = errors.New("deposit route does not belong to this transfer's monitored account")
+	ErrWriteOffNoteRequired  = errors.New("a resolution note is required to write off a case")
+)
+
+var (
 	ErrInvalidCredentials = errors.New("invalid email or password")
 	ErrDuplicateAddress   = errors.New("address already monitored on this chain")
 	ErrNotFound           = errors.New("not found")

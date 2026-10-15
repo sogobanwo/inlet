@@ -6,12 +6,18 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/jes-labs/inlet/internal/repo"
 	"github.com/jes-labs/inlet/internal/usecase"
 	"golang.org/x/crypto/bcrypt"
 )
+
+func randomStaffEmail() string {
+	return fmt.Sprintf("staff-%s@inlet.example", uuid.NewString()[:8])
+}
 
 func TestCreateStaff_PasswordShownOnceAndBcryptStored(t *testing.T) {
 	db := openTestDB(t)
@@ -22,9 +28,12 @@ func TestCreateStaff_PasswordShownOnceAndBcryptStored(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BeginAdminMutationTx: %v", err)
 	}
-	meta := usecase.AdminMutationMeta{AdminUserID: adminID, IPAddress: "203.0.113.5:1234"}
+	defer tx.Rollback()
 
-	staffID, rawPassword, err := tx.CreateStaff(context.Background(), meta, "newstaff@inlet.example", "New Staff", usecase.RoleOps)
+	meta := usecase.AdminMutationMeta{AdminUserID: adminID, IPAddress: "203.0.113.5:1234"}
+	email := randomStaffEmail()
+
+	staffID, rawPassword, err := tx.CreateStaff(context.Background(), meta, email, "New Staff", usecase.RoleOps)
 	if err != nil {
 		t.Fatalf("CreateStaff: %v", err)
 	}
@@ -56,8 +65,12 @@ func TestCreateStaff_DuplicateEmail_ReturnsCleanError(t *testing.T) {
 	pg := repo.NewPostgres(db)
 	meta := usecase.AdminMutationMeta{AdminUserID: adminID, IPAddress: "203.0.113.5:1234"}
 
+	email := randomStaffEmail()
+
 	tx1, _ := pg.BeginAdminMutationTx(context.Background())
-	if _, _, err := tx1.CreateStaff(context.Background(), meta, "dupe@inlet.example", "First", usecase.RoleSupport); err != nil {
+	defer tx1.Rollback()
+
+	if _, _, err := tx1.CreateStaff(context.Background(), meta, email, "First", usecase.RoleSupport); err != nil {
 		t.Fatalf("first create: %v", err)
 	}
 	if err := tx1.Commit(); err != nil {
@@ -66,7 +79,8 @@ func TestCreateStaff_DuplicateEmail_ReturnsCleanError(t *testing.T) {
 
 	tx2, _ := pg.BeginAdminMutationTx(context.Background())
 	defer tx2.Rollback()
-	_, _, err := tx2.CreateStaff(context.Background(), meta, "dupe@inlet.example", "Second", usecase.RoleSupport)
+
+	_, _, err := tx2.CreateStaff(context.Background(), meta, email, "Second", usecase.RoleSupport)
 	if !errors.Is(err, usecase.ErrDuplicateEmail) {
 		t.Fatalf("expected ErrDuplicateEmail, got %v", err)
 	}
@@ -78,8 +92,12 @@ func TestCreateStaff_AuditRowRecordsRoleAndEmail(t *testing.T) {
 	pg := repo.NewPostgres(db)
 	meta := usecase.AdminMutationMeta{AdminUserID: adminID, IPAddress: "203.0.113.5:1234"}
 
+	email := randomStaffEmail()
+
 	tx, _ := pg.BeginAdminMutationTx(context.Background())
-	staffID, _, err := tx.CreateStaff(context.Background(), meta, "audited@inlet.example", "Audited", usecase.RoleSuperadmin)
+	defer tx.Rollback()
+
+	staffID, _, err := tx.CreateStaff(context.Background(), meta, email, "Audited", usecase.RoleSuperadmin)
 	if err != nil {
 		t.Fatalf("CreateStaff: %v", err)
 	}
@@ -102,8 +120,12 @@ func TestDeactivateStaff_Success(t *testing.T) {
 	pg := repo.NewPostgres(db)
 	meta := usecase.AdminMutationMeta{AdminUserID: adminID, IPAddress: "203.0.113.5:1234"}
 
+	email := randomStaffEmail()
+
 	tx1, _ := pg.BeginAdminMutationTx(context.Background())
-	staffID, _, err := tx1.CreateStaff(context.Background(), meta, "offboarded@inlet.example", "Leaving", usecase.RoleSupport)
+	defer tx1.Rollback()
+
+	staffID, _, err := tx1.CreateStaff(context.Background(), meta, email, "Leaving", usecase.RoleSupport)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -112,6 +134,8 @@ func TestDeactivateStaff_Success(t *testing.T) {
 	}
 
 	tx2, _ := pg.BeginAdminMutationTx(context.Background())
+	defer tx2.Rollback()
+
 	if err := tx2.DeactivateStaff(context.Background(), meta, staffID); err != nil {
 		t.Fatalf("DeactivateStaff: %v", err)
 	}
@@ -136,23 +160,25 @@ func TestDeactivateStaff_Nonexistent_ReturnsNotFound(t *testing.T) {
 
 	tx, _ := pg.BeginAdminMutationTx(context.Background())
 	defer tx.Rollback()
+
 	err := tx.DeactivateStaff(context.Background(), meta, "00000000-0000-0000-0000-000000000000")
 	if !errors.Is(err, usecase.ErrNotFound) {
 		t.Fatalf("expected ErrNotFound, got %v", err)
 	}
 }
 
-// TestOffboardedStaff_CannotLogin proves deactivation actually revokes
-// access through the REAL login path — not just that the `active` column
-// flipped.
 func TestOffboardedStaff_CannotLogin(t *testing.T) {
 	db := openTestDB(t)
 	adminID := seedAdminUser(t, db)
 	pg := repo.NewPostgres(db)
 	meta := usecase.AdminMutationMeta{AdminUserID: adminID, IPAddress: "203.0.113.5:1234"}
 
+	email := randomStaffEmail()
+
 	tx1, _ := pg.BeginAdminMutationTx(context.Background())
-	staffID, rawPassword, err := tx1.CreateStaff(context.Background(), meta, "willleave@inlet.example", "Will Leave", usecase.RoleOps)
+	defer tx1.Rollback()
+
+	staffID, rawPassword, err := tx1.CreateStaff(context.Background(), meta, email, "Will Leave", usecase.RoleOps)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -161,11 +187,13 @@ func TestOffboardedStaff_CannotLogin(t *testing.T) {
 	}
 
 	svc := usecase.NewAdminService(pg, pg, testLogger())
-	if _, err := svc.Login(context.Background(), "willleave@inlet.example", rawPassword); err != nil {
+	if _, err := svc.Login(context.Background(), email, rawPassword); err != nil {
 		t.Fatalf("expected successful login before offboarding: %v", err)
 	}
 
 	tx2, _ := pg.BeginAdminMutationTx(context.Background())
+	defer tx2.Rollback()
+
 	if err := tx2.DeactivateStaff(context.Background(), meta, staffID); err != nil {
 		t.Fatalf("deactivate: %v", err)
 	}
@@ -173,14 +201,12 @@ func TestOffboardedStaff_CannotLogin(t *testing.T) {
 		t.Fatalf("commit: %v", err)
 	}
 
-	_, err = svc.Login(context.Background(), "willleave@inlet.example", rawPassword)
+	_, err = svc.Login(context.Background(), email, rawPassword)
 	if !errors.Is(err, usecase.ErrInvalidCredentials) {
 		t.Fatalf("expected login to be rejected after offboarding, got %v", err)
 	}
 }
 
-// TestSystemActor_SeededAndReadOnly proves the migration seed exists and
-// is correctly locked to read_only, never a privileged role.
 func TestSystemActor_SeededAndReadOnly(t *testing.T) {
 	db := openTestDB(t)
 	var role string
@@ -201,15 +227,13 @@ func TestSystemActor_SeededAndReadOnly(t *testing.T) {
 	}
 }
 
-// TestResolveAsset_AutoProvision_AttributesToSystemActor is the real proof
-// of ADM-1's third acceptance criterion: an ingest-path action produces an
-// audit row correctly attributed to the system actor, not a human admin.
 func TestResolveAsset_AutoProvision_AttributesToSystemActor(t *testing.T) {
 	db := openTestDB(t)
+	symbol := fmt.Sprintf("COIN_%s", uuid.NewString()[:8])
 	fx := seedFixture(t, db, false, nil, nil)
 	pg := repo.NewPostgres(db)
 
-	assetID, err := pg.ResolveAsset(context.Background(), fx.ChainID, "SYSTEMATTRIBUTEDCOIN", nil, 7)
+	assetID, err := pg.ResolveAsset(context.Background(), fx.ChainID, symbol, nil, 7)
 	if err != nil {
 		t.Fatalf("ResolveAsset: %v", err)
 	}
@@ -227,16 +251,13 @@ func TestResolveAsset_AutoProvision_AttributesToSystemActor(t *testing.T) {
 	}
 }
 
-// TestResolveAsset_ExistingRow_NoAuditWrite proves the audit only fires on
-// GENUINE first-provision (xmax=0), not on every resolve of an already-
-// existing unverified asset — otherwise the audit log would fill with
-// duplicate entries for the same asset on every ingest hit.
 func TestResolveAsset_ExistingRow_NoAuditWrite(t *testing.T) {
 	db := openTestDB(t)
+	symbol := fmt.Sprintf("REPEAT_%s", uuid.NewString()[:8])
 	fx := seedFixture(t, db, false, nil, nil)
 	pg := repo.NewPostgres(db)
 
-	assetID, err := pg.ResolveAsset(context.Background(), fx.ChainID, "REPEATCOIN", nil, 7)
+	assetID, err := pg.ResolveAsset(context.Background(), fx.ChainID, symbol, nil, 7)
 	if err != nil {
 		t.Fatalf("first resolve: %v", err)
 	}
@@ -248,7 +269,7 @@ func TestResolveAsset_ExistingRow_NoAuditWrite(t *testing.T) {
 		t.Fatalf("expected exactly 1 audit row after first provision, got %d", firstCount)
 	}
 
-	if _, err := pg.ResolveAsset(context.Background(), fx.ChainID, "REPEATCOIN", nil, 7); err != nil {
+	if _, err := pg.ResolveAsset(context.Background(), fx.ChainID, symbol, nil, 7); err != nil {
 		t.Fatalf("second resolve: %v", err)
 	}
 	var secondCount int

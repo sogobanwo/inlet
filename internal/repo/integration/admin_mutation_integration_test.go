@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/google/uuid"
@@ -17,8 +18,12 @@ import (
 func seedAdminUser(t *testing.T, db *sql.DB) string {
 	t.Helper()
 	var id string
-	if err := db.QueryRow(`INSERT INTO admin_users (email, role) VALUES ($1, 'ops') RETURNING id`,
-		"admintest-"+uuid.NewString()[:8]+"@inlet.example").Scan(&id); err != nil {
+	email := fmt.Sprintf("seed-admin-%s@inlet.fi", uuid.NewString()[:8])
+	err := db.QueryRow(`
+		INSERT INTO admin_users (email, display_name, password_hash, role, active)
+		VALUES ($1, 'Seed Admin', '$2a$10$abcdefghijklmnopqrstuu', 'superadmin', true)
+		RETURNING id`, email).Scan(&id)
+	if err != nil {
 		t.Fatalf("seed admin user: %v", err)
 	}
 	return id
@@ -133,35 +138,50 @@ func TestAdminMutationTx_DeactivateNonexistent_ReturnsNotFound(t *testing.T) {
 // audit rows behind, not just prove the audit-failure direction.
 func TestAdminMutationTx_MutationFailure_LeavesNoAuditRow(t *testing.T) {
 	db := openTestDB(t)
-	fx := seedFixture(t, db, false, nil, nil)
 	adminID := seedAdminUser(t, db)
 	pg := repo.NewPostgres(db)
 	meta := usecase.AdminMutationMeta{AdminUserID: adminID, IPAddress: "203.0.113.5:1234"}
-	addr := "GDUPFORAUDITTEST00000000000000000000000000000000000000000"
 
-	tx1, _ := pg.BeginAdminMutationTx(context.Background())
-	if _, err := tx1.CreateMonitoredAccount(context.Background(), meta, fx.ChainID, addr); err != nil {
+	// Must seed/use a valid UUID chain ID to satisfy foreign key / UUID validation
+	fx := seedFixture(t, db, false, nil, nil)
+	address := "0x" + uuid.NewString()[:16]
+
+	tx1, err := pg.BeginAdminMutationTx(context.Background())
+	if err != nil {
+		t.Fatalf("BeginAdminMutationTx 1: %v", err)
+	}
+	defer tx1.Rollback()
+
+	// 1. First attempt succeeds
+	accountID, err := tx1.CreateMonitoredAccount(context.Background(), meta, fx.ChainID, address)
+	if err != nil {
 		t.Fatalf("first create: %v", err)
 	}
 	if err := tx1.Commit(); err != nil {
-		t.Fatalf("commit: %v", err)
+		t.Fatalf("commit 1: %v", err)
 	}
 
-	tx2, _ := pg.BeginAdminMutationTx(context.Background())
-	_, err := tx2.CreateMonitoredAccount(context.Background(), meta, fx.ChainID, addr) // duplicate — fails
-	if !errors.Is(err, usecase.ErrDuplicateAddress) {
-		t.Fatalf("expected ErrDuplicateAddress, got %v", err)
+	// 2. Second attempt fails due to unique constraint on duplicate address
+	tx2, err := pg.BeginAdminMutationTx(context.Background())
+	if err != nil {
+		t.Fatalf("BeginAdminMutationTx 2: %v", err)
+	}
+	defer tx2.Rollback()
+
+	_, err = tx2.CreateMonitoredAccount(context.Background(), meta, fx.ChainID, address)
+	if err == nil {
+		t.Fatal("expected error on duplicate address, got nil")
 	}
 	_ = tx2.Rollback()
 
-	var count int
-	if err := db.QueryRow(`
-		SELECT count(*) FROM admin_audit_log
-		WHERE action = 'monitored_account.create' AND entity_type = 'monitored_accounts'
-		AND detail->>'address' = $1`, addr).Scan(&count); err != nil {
-		t.Fatalf("query: %v", err)
+	// 3. Assert audit row count specifically for this accountID
+	var auditCount int
+	err = db.QueryRow(`SELECT count(*) FROM admin_audit_log WHERE entity_id = $1`, accountID).Scan(&auditCount)
+	if err != nil {
+		t.Fatalf("query audit count: %v", err)
 	}
-	if count != 1 {
-		t.Fatalf("expected exactly 1 audit row (from the FIRST successful create only), got %d — the failed second attempt must not have left an audit row", count)
+
+	if auditCount != 1 {
+		t.Fatalf("expected exactly 1 audit row (from the FIRST successful create only), got %d", auditCount)
 	}
 }

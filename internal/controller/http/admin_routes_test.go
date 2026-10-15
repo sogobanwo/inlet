@@ -37,6 +37,11 @@ type fakeAdminMutationTx struct {
 	deactivateAPIKeyFn func(ctx context.Context, meta usecase.AdminMutationMeta, keyID string) error
 	createStaffFn      func(ctx context.Context, meta usecase.AdminMutationMeta, email, displayName string, role usecase.AdminRole) (string, string, error)
 	deactivateStaffFn  func(ctx context.Context, meta usecase.AdminMutationMeta, staffID string) error
+
+	openReconciliationCaseFn     func(ctx context.Context, meta usecase.AdminMutationMeta, transactionID string) (string, error)
+	assignReconciliationCaseFn   func(ctx context.Context, meta usecase.AdminMutationMeta, caseID, assigneeAdminID string) error
+	resolveReconciliationCaseFn  func(ctx context.Context, meta usecase.AdminMutationMeta, caseID, depositRouteID string) error
+	writeOffReconciliationCaseFn func(ctx context.Context, meta usecase.AdminMutationMeta, caseID, note string) error
 }
 
 func (f *fakeAdminMutationTx) CreateMonitoredAccount(ctx context.Context, meta usecase.AdminMutationMeta, chainID, address string) (string, error) {
@@ -99,6 +104,34 @@ func (f *fakeAdminMutationTx) CreateStaff(ctx context.Context, meta usecase.Admi
 func (f *fakeAdminMutationTx) DeactivateStaff(ctx context.Context, meta usecase.AdminMutationMeta, staffID string) error {
 	if f.deactivateStaffFn != nil {
 		return f.deactivateStaffFn(ctx, meta, staffID)
+	}
+	return nil
+}
+
+func (f *fakeAdminMutationTx) OpenReconciliationCase(ctx context.Context, meta usecase.AdminMutationMeta, transactionID string) (string, error) {
+	if f.openReconciliationCaseFn != nil {
+		return f.openReconciliationCaseFn(ctx, meta, transactionID)
+	}
+	return "", nil
+}
+
+func (f *fakeAdminMutationTx) AssignReconciliationCase(ctx context.Context, meta usecase.AdminMutationMeta, caseID, assigneeAdminID string) error {
+	if f.assignReconciliationCaseFn != nil {
+		return f.assignReconciliationCaseFn(ctx, meta, caseID, assigneeAdminID)
+	}
+	return nil
+}
+
+func (f *fakeAdminMutationTx) ResolveReconciliationCaseByRouting(ctx context.Context, meta usecase.AdminMutationMeta, caseID, depositRouteID string) error {
+	if f.resolveReconciliationCaseFn != nil {
+		return f.resolveReconciliationCaseFn(ctx, meta, caseID, depositRouteID)
+	}
+	return nil
+}
+
+func (f *fakeAdminMutationTx) WriteOffReconciliationCase(ctx context.Context, meta usecase.AdminMutationMeta, caseID, note string) error {
+	if f.writeOffReconciliationCaseFn != nil {
+		return f.writeOffReconciliationCaseFn(ctx, meta, caseID, note)
 	}
 	return nil
 }

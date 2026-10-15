@@ -58,6 +58,7 @@ func NewRouter(l *slog.Logger, h *Handlers, admin *AdminHandlers, validateSessio
 		// Pre-configure role middleware instances
 		opsOnly := RequireAdminRole(usecase.RoleSuperadmin, usecase.RoleOps)
 		superadminOnly := RequireAdminRole(usecase.RoleSuperadmin)
+		allRoles := RequireAdminRole(usecase.RoleSuperadmin, usecase.RoleOps, usecase.RoleSupport, usecase.RoleReadOnly)
 
 		// Session Protected Admin Endpoints
 		adminAuth := adminGroup.Group("")
@@ -72,6 +73,12 @@ func NewRouter(l *slog.Logger, h *Handlers, admin *AdminHandlers, validateSessio
 			// Superadmin-only management
 			adminAuth.POST("/staff", superadminOnly, admin.createStaff)
 			adminAuth.DELETE("/staff/:id", superadminOnly, admin.deactivateStaff)
+
+			adminAuth.POST("/reconciliation-cases", opsOnly, admin.openReconciliationCase)
+			adminAuth.POST("/reconciliation-cases/:id/assign", opsOnly, admin.assignReconciliationCase)
+			adminAuth.POST("/reconciliation-cases/:id/resolve", opsOnly, admin.resolveReconciliationCase)
+			adminAuth.POST("/reconciliation-cases/:id/write-off", opsOnly, admin.writeOffReconciliationCase)
+			adminAuth.GET("/reconciliation-queue", allRoles, admin.listReconciliationQueue)
 		}
 	}
 

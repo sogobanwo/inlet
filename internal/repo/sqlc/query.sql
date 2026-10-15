@@ -328,3 +328,51 @@ SELECT user_id, environment, active FROM api_keys WHERE id = $1 FOR UPDATE;
 
 -- name: GetAdminUserForAudit :one
 SELECT email, role, active FROM admin_users WHERE id = $1 FOR UPDATE;
+
+-- name: ListReconciliationQueue :many
+-- Row shape inferred by sqlc from the view's real columns — do not guess
+-- at this ahead of running `sqlc generate`.
+SELECT * FROM admin_v_reconciliation_queue;
+
+-- name: OpenReconciliationCase :one
+INSERT INTO reconciliation_cases (transaction_id)
+VALUES ($1)
+RETURNING id, status, opened_at;
+
+-- name: GetReconciliationCaseForUpdate :one
+-- FOR UPDATE OF rc: prevents two admins racing to resolve/write-off the
+-- SAME case simultaneously — the lock holds for the whole action's
+-- transaction, released only at commit/rollback.
+SELECT rc.id, rc.status, rc.transaction_id, t.monitored_account_id, t.deposit_route_id
+FROM reconciliation_cases rc
+JOIN transactions t ON t.id = rc.transaction_id
+WHERE rc.id = $1
+FOR UPDATE OF rc;
+
+-- name: AssignReconciliationCase :exec
+UPDATE reconciliation_cases
+SET assigned_admin_id = $2,
+    status = CASE WHEN status = 'open' THEN 'investigating' ELSE status END
+WHERE id = $1;
+
+-- name: DepositRouteBelongsToAccount :one
+-- Guards against misrouting: the route ops picks must belong to the SAME
+-- monitored account the funds actually landed in.
+SELECT EXISTS(SELECT 1 FROM deposit_routes WHERE id = $1 AND monitored_account_id = $2) AS matches;
+
+-- name: RouteTransactionForReconciliation :execrows
+-- The IS NULL guard is defense in depth: reconciliation_cases.transaction_id
+-- is UNIQUE, so this should never race against another route attempt in
+-- practice, but the guard costs nothing and turns a would-be silent
+-- overwrite into a clean zero-rows-affected signal instead.
+UPDATE transactions SET deposit_route_id = $2 WHERE id = $1 AND deposit_route_id IS NULL;
+
+-- name: ResolveReconciliationCase :exec
+UPDATE reconciliation_cases
+SET status = 'resolved', resolved_by_admin_id = $2, resolved_at = now()
+WHERE id = $1;
+
+-- name: WriteOffReconciliationCase :exec
+UPDATE reconciliation_cases
+SET status = 'written_off', resolution_note = $2, resolved_by_admin_id = $3, resolved_at = now()
+WHERE id = $1;
