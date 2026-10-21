@@ -92,16 +92,29 @@ func (a *Adapter) CanonicalizeMemo(memoType, memo string) (string, string, error
 	}
 }
 
+// Horizon ledger paging tokens are sequence << 32 (verified against the
+// Horizon ledgers API: sequence 1 -> 4294967296, sequence 2 -> 8589934592).
+const ledgerCursorShift = 32
+
+// cursorForHeight returns the Horizon cursor whose NEXT record is ledger
+// `from` (inclusive). Cursors are exclusive, so we point at from-1. With no
+// cursor Horizon streams from the earliest ledger it has.
+func cursorForHeight(from int64) string {
+	if from <= 1 {
+		return ""
+	}
+	return strconv.FormatInt((from-1)<<ledgerCursorShift, 10)
+}
+
 func (a *Adapter) StreamBlocks(ctx context.Context, startHeight int64) (<-chan adapters.Block, error) {
 	blockChan := make(chan adapters.Block)
 
 	go func() {
 		defer close(blockChan)
 
-		cursor := strconv.FormatInt(startHeight, 10)
+		cursor := cursorForHeight(startHeight)
 
 		for {
-			// Use the first client for streaming
 			client := a.clients[0]
 
 			streamCtx, cancel := context.WithCancel(ctx)
@@ -110,31 +123,34 @@ func (a *Adapter) StreamBlocks(ctx context.Context, startHeight int64) (<-chan a
 				Order:  horizonclient.OrderAsc,
 			}
 
-			// StreamLedgers handles the persistent connection
 			err := client.StreamLedgers(streamCtx, streamReq, func(ledger horizon.Ledger) {
 				block := adapters.Block{
-					// Explicitly cast int32 to int64
 					Height: int64(ledger.Sequence),
 					Hash:   ledger.Hash,
 					Parent: ledger.PrevHash,
 				}
-				blockChan <- block
-
-				// Invoke the PagingToken() method
-				cursor = ledger.PagingToken()
+				// Never block forever on a consumer that has stopped
+				// reading (halt cancels the stream context).
+				select {
+				case blockChan <- block:
+					cursor = ledger.PagingToken()
+				case <-streamCtx.Done():
+				}
 			})
 
 			cancel()
 			if ctx.Err() != nil {
-				return // Shutdown requested
+				return
 			}
-
 			if err != nil {
-				// We log the error; the loop will retry after the sleep
 				fmt.Printf("[WARN] Stellar stream error: %v. Reconnecting in 5s...\n", err)
 			}
 
-			time.Sleep(5 * time.Second)
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(5 * time.Second):
+			}
 		}
 	}()
 

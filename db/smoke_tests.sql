@@ -33,8 +33,12 @@ SELECT id, '0xAbCdEf1234567890aBcDeF1234567890AbCdEf12' FROM chains WHERE name =
 DO $$
 DECLARE v TEXT;
 BEGIN
-    SELECT address INTO v FROM monitored_accounts LIMIT 1;
-    IF v = lower(v) THEN
+    SELECT address INTO v FROM monitored_accounts
+    WHERE chain_id = (SELECT id FROM chains WHERE name = 'ethereum')
+      AND lower(address) = lower('0xAbCdEf1234567890aBcDeF1234567890AbCdEf12');
+    IF v IS NULL THEN
+        RAISE EXCEPTION 'T2 FAILED: inserted account not found';
+    ELSIF v = lower(v) THEN
         RAISE NOTICE 'T2 OK: EVM account address stored lowercase (%)', v;
     ELSE
         RAISE EXCEPTION 'T2 FAILED: stored as %', v;
@@ -44,8 +48,9 @@ END $$;
 -- whole-account route for the ETH account -> customer-1
 INSERT INTO deposit_routes (monitored_account_id, chain_id, wallet_id)
 SELECT ma.id, ma.chain_id, w.id
-FROM monitored_accounts ma, wallets w
-WHERE w.label = 'customer-1';
+FROM monitored_accounts ma
+JOIN chains c ON c.id = ma.chain_id AND c.name = 'ethereum'
+JOIN wallets w ON w.label = 'customer-1';
 
 -- T3: cross-chain ASSET mismatch rejected (ethereum tx pointing at a stellar asset)
 DO $$
@@ -68,7 +73,8 @@ DO $$
 DECLARE stl UUID; ma UUID; xlm UUID;
 BEGIN
     SELECT id INTO stl FROM chains WHERE name = 'stellar';
-    SELECT id INTO ma FROM monitored_accounts LIMIT 1; -- the ethereum account
+    SELECT id INTO ma FROM monitored_accounts
+    WHERE chain_id = (SELECT id FROM chains WHERE name = 'ethereum'); -- the ethereum account
     SELECT id INTO xlm FROM assets WHERE symbol = 'XLM';
     INSERT INTO transactions (chain_id, monitored_account_id, asset_id, tx_hash,
                               event_index, from_address, to_address, amount_raw,

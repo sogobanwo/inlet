@@ -67,6 +67,7 @@ test-http:
 	go test -v ./internal/controller/http
 
 test-integration:
+	docker compose --profile test down -v postgres-test
 	docker compose --profile test up -d postgres-test
 	@echo "waiting for postgres-test..."
 	@until docker compose exec -T postgres-test pg_isready -U $(POSTGRES_USER) -d $(POSTGRES_DB) > /dev/null 2>&1; do sleep 1; done
@@ -75,8 +76,10 @@ test-integration:
 		-e DATABASE_URL="postgres://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@host.docker.internal:$(or $(POSTGRES_TEST_PORT),5439)/$(POSTGRES_DB)?sslmode=disable" \
 		amacneil/dbmate:2 up
 	DATABASE_URL="$(TEST_DATABASE_URL)" \
-		go test -tags=integration ./internal/repo/... -v -race -count=1 -timeout 120s
-	docker compose --profile test down -v postgres-test
+		go test -tags=integration ./internal/repo/... -v -race -count=1 -timeout 120s; \
+		rc=$$?; \
+		docker compose --profile test down -v postgres-test; \
+		exit $$rc
 
 # ── migrations ───────────────────────────────────────────
 # The api binary applies pending migrations at boot (internal/app/migrate.go).
@@ -100,14 +103,17 @@ smoke:
 		bash scripts/smoke.sh
 
 smoke-local:
+	docker compose --profile test down -v postgres-test
 	docker compose --profile test up -d postgres-test
 	@until docker compose exec -T postgres-test pg_isready -U $(POSTGRES_USER) -d $(POSTGRES_DB) > /dev/null 2>&1; do sleep 1; done
 	docker run --rm \
 		-v $(CURDIR)/migrations:/db/migrations \
 		-e DATABASE_URL="postgres://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@host.docker.internal:$(or $(POSTGRES_TEST_PORT),5439)/$(POSTGRES_DB)?sslmode=disable" \
 		amacneil/dbmate:2 up
-	$(MAKE) smoke POSTGRES_HOST=localhost POSTGRES_PORT=$(or $(POSTGRES_TEST_PORT),5439) || (docker compose --profile test down -v postgres-test && exit 1)
-	docker compose --profile test down -v postgres-test
+	$(MAKE) smoke POSTGRES_HOST=localhost POSTGRES_PORT=$(or $(POSTGRES_TEST_PORT),5439); \
+		rc=$$?; \
+		docker compose --profile test down -v postgres-test; \
+		exit $$rc
 
 help:
 	@grep -E '^[a-zA-Z_-]+:' Makefile | cut -d: -f1 | sort -u
@@ -137,3 +143,9 @@ api-logs:
 	docker compose up -d api
 	docker compose logs -f api
 
+admin-test:
+	# chmod +x ./scripts/adm4-live-check.sh
+	ADMIN_EMAIL=inlet@gmail.com ./scripts/adm4-live-check.sh
+
+password: 
+	r4E9LBvCc5oCc4aqFN0sGtwlzqVIya1M

@@ -18,23 +18,6 @@ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
 ON CONFLICT (chain_id, tx_hash, event_index) DO NOTHING
 RETURNING id;
 
--- name: AdvanceCursor :execrows
-UPDATE chain_sync_status
-SET last_processed_height = $2,
-    last_processed_block_hash = $3,
-    sync_status = 'healthy',
-    last_error = NULL
-WHERE chain_id = $1;
-
--- -- name: DueWebhooks :many
--- SELECT id, webhook_endpoint_id, event_type, payload, delivery_status, retry_count
--- FROM webhook_events
--- WHERE delivery_status = 'pending'
---   AND (next_retry_at IS NULL OR next_retry_at <= now())
--- ORDER BY created_at
--- LIMIT $1
--- FOR UPDATE SKIP LOCKED;
-
 -- name: PollConfirmations :many
 -- IMPLEMENTATION.md §4.2. Idempotent under concurrent poller ticks: a row
 -- already flipped by a concurrent transaction no longer matches
@@ -329,11 +312,6 @@ SELECT user_id, environment, active FROM api_keys WHERE id = $1 FOR UPDATE;
 -- name: GetAdminUserForAudit :one
 SELECT email, role, active FROM admin_users WHERE id = $1 FOR UPDATE;
 
--- name: ListReconciliationQueue :many
--- Row shape inferred by sqlc from the view's real columns — do not guess
--- at this ahead of running `sqlc generate`.
-SELECT * FROM admin_v_reconciliation_queue;
-
 -- name: OpenReconciliationCase :one
 INSERT INTO reconciliation_cases (transaction_id)
 VALUES ($1)
@@ -376,3 +354,60 @@ WHERE id = $1;
 UPDATE reconciliation_cases
 SET status = 'written_off', resolution_note = $2, resolved_by_admin_id = $3, resolved_at = now()
 WHERE id = $1;
+
+-- name: ListReconciliationQueue :many
+SELECT transaction_id, chain, address, tx_hash, event_index, memo_type, memo, symbol,
+       amount_raw, created_at,
+       age::bigint AS age_seconds,
+       case_id, case_status, assigned_admin_id
+FROM admin_v_reconciliation_queue;
+
+-- name: GetChainSyncForUpdate :one
+SELECT sync_status, last_error, last_processed_height
+FROM chain_sync_status WHERE chain_id = $1 FOR UPDATE;
+
+-- name: SetChainSyncStatus :exec
+UPDATE chain_sync_status SET sync_status = $2, last_error = $3 WHERE chain_id = $1;
+
+-- name: ChainSyncState :one
+SELECT sync_status, last_processed_height FROM chain_sync_status WHERE chain_id = $1;
+
+-- name: AdvanceCursor :execrows
+UPDATE chain_sync_status
+SET last_processed_height = $2,
+    last_processed_block_hash = $3,
+    cursor_advanced_at = now(),
+    sync_status = CASE WHEN sync_status = 'halted' THEN 'halted' ELSE 'healthy' END,
+    last_error  = CASE WHEN sync_status = 'halted' THEN last_error ELSE NULL END
+WHERE chain_id = $1;
+
+-- name: RecordChainSyncError :exec
+UPDATE chain_sync_status
+SET last_error  = CASE WHEN sync_status = 'halted' THEN last_error ELSE sqlc.arg(last_error)::text END,
+    sync_status = CASE WHEN sync_status = 'halted' THEN 'halted' ELSE 'lagging' END
+WHERE chain_id = sqlc.arg(chain_id);
+
+-- name: ListChainHealth :many
+-- COALESCE: every chain has a cursor row since the 000004 trigger+backfill,
+-- so these only pin non-null Go types.
+SELECT chain_id, name, active,
+       COALESCE(last_processed_height, 0)::bigint AS last_processed_height,
+       last_processed_block_hash,
+       COALESCE(sync_status, 'unknown')::text AS sync_status,
+       last_error,
+       COALESCE(EXTRACT(EPOCH FROM cursor_age), 0)::bigint AS cursor_age_seconds,
+       COALESCE(pending_transfers, 0)::bigint AS pending_transfers,
+       COALESCE(unrouted_transfers, 0)::bigint AS unrouted_transfers
+FROM admin_v_chain_health
+ORDER BY name;
+
+-- name: ListWebhookHealth :many
+SELECT endpoint_id, owner_email, url, active,
+       COALESCE(pending, 0)::bigint   AS pending,
+       COALESCE(failed, 0)::bigint    AS failed,
+       COALESCE(delivered, 0)::bigint AS delivered,
+       (oldest_pending_at IS NOT NULL)::bool AS has_oldest_pending,
+       COALESCE(oldest_pending_at, 'epoch'::timestamptz)::timestamptz AS oldest_pending_at,
+       COALESCE(EXTRACT(EPOCH FROM (now() - oldest_pending_at)), 0)::bigint AS oldest_pending_age_seconds
+FROM admin_v_webhook_health
+ORDER BY failed DESC, pending DESC;

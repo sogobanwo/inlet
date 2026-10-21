@@ -124,6 +124,186 @@ const docTemplate = `{
                 }
             }
         },
+        "/admin/chain-health": {
+            "get": {
+                "security": [
+                    {
+                        "AdminSessionAuth": []
+                    }
+                ],
+                "description": "All four admin roles (view-only). Cursor position and age (seconds since a block last committed), backlog counts, and last_error per chain (T20b).",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin"
+                ],
+                "summary": "Chain health",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/internal_controller_http.chainHealthResponse"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/internal_controller_http.errorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/internal_controller_http.errorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/admin/chains/{id}/halt": {
+            "post": {
+                "security": [
+                    {
+                        "AdminSessionAuth": []
+                    }
+                ],
+                "description": "Ops/superadmin. The ingester stops at the next block boundary. A reason is required and is shown on the chain health dashboard.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin"
+                ],
+                "summary": "Halt a chain's ingestion",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Chain ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Reason for the halt",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_controller_http.haltChainRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/internal_controller_http.errorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/internal_controller_http.errorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/internal_controller_http.errorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/internal_controller_http.errorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/internal_controller_http.errorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/internal_controller_http.errorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/admin/chains/{id}/resume": {
+            "post": {
+                "security": [
+                    {
+                        "AdminSessionAuth": []
+                    }
+                ],
+                "description": "Ops/superadmin. Clears the halt; the ingester restarts from its persisted cursor.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin"
+                ],
+                "summary": "Resume a halted chain",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Chain ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/internal_controller_http.errorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/internal_controller_http.errorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/internal_controller_http.errorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/internal_controller_http.errorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/internal_controller_http.errorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/admin/login": {
             "post": {
                 "description": "Authenticates an admin user and returns a session token. Public — no auth required.",
@@ -755,6 +935,46 @@ const docTemplate = `{
                 }
             }
         },
+        "/admin/webhook-health": {
+            "get": {
+                "security": [
+                    {
+                        "AdminSessionAuth": []
+                    }
+                ],
+                "description": "All four admin roles (view-only). Per-endpoint delivery counts and the age of the oldest stuck event (T20c).",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin"
+                ],
+                "summary": "Webhook delivery health",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/internal_controller_http.webhookHealthResponse"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/internal_controller_http.errorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/internal_controller_http.errorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/healthz": {
             "get": {
                 "description": "Public liveness endpoint, no auth required",
@@ -1365,6 +1585,41 @@ const docTemplate = `{
                 }
             }
         },
+        "internal_controller_http.chainHealthResponse": {
+            "type": "object",
+            "properties": {
+                "active": {
+                    "type": "boolean"
+                },
+                "chain_id": {
+                    "type": "string"
+                },
+                "cursor_age_seconds": {
+                    "type": "integer"
+                },
+                "last_error": {
+                    "type": "string"
+                },
+                "last_processed_block_hash": {
+                    "type": "string"
+                },
+                "last_processed_height": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "pending_transfers": {
+                    "type": "integer"
+                },
+                "sync_status": {
+                    "type": "string"
+                },
+                "unrouted_transfers": {
+                    "type": "integer"
+                }
+            }
+        },
         "internal_controller_http.createAPIKeyRequest": {
             "type": "object",
             "properties": {
@@ -1446,6 +1701,14 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "error": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_controller_http.haltChainRequest": {
+            "type": "object",
+            "properties": {
+                "reason": {
                     "type": "string"
                 }
             }
@@ -1590,6 +1853,38 @@ const docTemplate = `{
                 "signing_secret": {
                     "description": "present ONLY on create matches SDK's WebhookEndpoint.signingSecret",
                     "type": "string"
+                },
+                "url": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_controller_http.webhookHealthResponse": {
+            "type": "object",
+            "properties": {
+                "active": {
+                    "type": "boolean"
+                },
+                "delivered": {
+                    "type": "integer"
+                },
+                "endpoint_id": {
+                    "type": "string"
+                },
+                "failed": {
+                    "type": "integer"
+                },
+                "oldest_pending_age_seconds": {
+                    "type": "integer"
+                },
+                "oldest_pending_at": {
+                    "type": "string"
+                },
+                "owner_email": {
+                    "type": "string"
+                },
+                "pending": {
+                    "type": "integer"
                 },
                 "url": {
                     "type": "string"

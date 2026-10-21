@@ -22,6 +22,16 @@ type trackingAdminMutationTx struct {
 	invoked bool
 }
 
+func (t *trackingAdminMutationTx) HaltChain(ctx context.Context, meta usecase.AdminMutationMeta, chainID, reason string) error {
+	t.invoked = true
+	return t.fakeAdminMutationTx.HaltChain(ctx, meta, chainID, reason)
+}
+
+func (t *trackingAdminMutationTx) ResumeChain(ctx context.Context, meta usecase.AdminMutationMeta, chainID string) error {
+	t.invoked = true
+	return t.fakeAdminMutationTx.ResumeChain(ctx, meta, chainID)
+}
+
 func (t *trackingAdminMutationTx) CreateMonitoredAccount(ctx context.Context, meta usecase.AdminMutationMeta, chainID, address string) (string, error) {
 	t.invoked = true
 	return t.fakeAdminMutationTx.CreateMonitoredAccount(ctx, meta, chainID, address)
