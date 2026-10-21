@@ -100,12 +100,6 @@ type TransferWriter interface {
 	InsertTransfer(ctx context.Context, t entity.Transfer) (inserted bool, err error)
 }
 
-// CursorWriter checkpoints the per-chain ingester cursor (FR-CHN-4).
-// Must be called in the same DB transaction as the block's inserts (FR-ING-9).
-// type CursorWriter interface {
-// 	AdvanceCursor(ctx context.Context, chainID string, height int64, blockHash string) error
-// }
-
 // BlockTx is one atomic unit of work for ING-4 / FR-ING-9: N route-resolve +
 // insert pairs, then a single cursor advance, all committed or rolled back
 // together. A BlockTx must be committed or rolled back exactly once.
