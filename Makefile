@@ -144,8 +144,6 @@ api-logs:
 	docker compose logs -f api
 
 admin-test:
-	# chmod +x ./scripts/adm4-live-check.sh
-	ADMIN_EMAIL=inlet@gmail.com ./scripts/adm4-live-check.sh
+	@test -n "$(ADMIN_EMAIL)" || (echo "usage: make admin-test ADMIN_EMAIL=you@example.com" && exit 1)
+	ADMIN_EMAIL="$(ADMIN_EMAIL)" ./scripts/adm4-live-check.sh
 
-password: 
-	r4E9LBvCc5oCc4aqFN0sGtwlzqVIya1M

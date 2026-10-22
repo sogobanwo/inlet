@@ -6,8 +6,10 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"net"
 	"net/http"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"github.com/jes-labs/inlet/internal/adapters"
@@ -15,9 +17,49 @@ import (
 	"github.com/stellar/go/protocols/horizon"
 )
 
+const (
+	dialTimeout           = 10 * time.Second
+	responseHeaderTimeout = 15 * time.Second
+
+	// Stellar closes a ledger roughly every 5s. Going this long without one
+	// means the connection is stalled (half-open TCP, a proxy that dropped us
+	// silently), not that the chain is quiet. This replaces the accidental
+	// stall detection the old overall Client.Timeout provided.
+	defaultStreamIdleTimeout = 30 * time.Second
+
+	defaultReconnectBaseDelay = time.Second
+	defaultReconnectMaxDelay  = 30 * time.Second
+)
+
 type Adapter struct {
 	clients []*horizonclient.Client
 	urls    []string
+
+	// Tunables. Zero values fall back to the defaults above so a directly
+	// constructed Adapter is safe; tests shorten them.
+	idleTimeout   time.Duration
+	reconnectBase time.Duration
+	reconnectMax  time.Duration
+}
+
+// newStreamingHTTPClient builds a client for long-lived SSE streams. It must
+// NOT set http.Client.Timeout: that bounds the whole response body, which for
+// a stream is the lifetime of the stream. Connection setup is bounded by the
+// transport timeouts; liveness is bounded by the idle watchdog in
+// StreamBlocks.
+func newStreamingHTTPClient() *http.Client {
+	return &http.Client{
+		Transport: &http.Transport{
+			Proxy: http.ProxyFromEnvironment,
+			DialContext: (&net.Dialer{
+				Timeout:   dialTimeout,
+				KeepAlive: 30 * time.Second,
+			}).DialContext,
+			TLSHandshakeTimeout:   dialTimeout,
+			ResponseHeaderTimeout: responseHeaderTimeout,
+			IdleConnTimeout:       90 * time.Second,
+		},
+	}
 }
 
 func New(urls []string) *Adapter {
@@ -25,13 +67,31 @@ func New(urls []string) *Adapter {
 	for i, url := range urls {
 		clients[i] = &horizonclient.Client{
 			HorizonURL: url,
-			HTTP:       &http.Client{Timeout: 10 * time.Second},
+			HTTP:       newStreamingHTTPClient(),
 		}
 	}
 	return &Adapter{
 		clients: clients,
 		urls:    urls,
 	}
+}
+
+func (a *Adapter) streamIdleTimeout() time.Duration {
+	if a.idleTimeout > 0 {
+		return a.idleTimeout
+	}
+	return defaultStreamIdleTimeout
+}
+
+func (a *Adapter) reconnectBounds() (time.Duration, time.Duration) {
+	base, max := a.reconnectBase, a.reconnectMax
+	if base <= 0 {
+		base = defaultReconnectBaseDelay
+	}
+	if max <= 0 {
+		max = defaultReconnectMaxDelay
+	}
+	return base, max
 }
 
 // executeWithFailover rotates through configured Horizon providers sequentially if an action fails.
@@ -113,6 +173,9 @@ func (a *Adapter) StreamBlocks(ctx context.Context, startHeight int64) (<-chan a
 		defer close(blockChan)
 
 		cursor := cursorForHeight(startHeight)
+		idleTimeout := a.streamIdleTimeout()
+		baseDelay, maxDelay := a.reconnectBounds()
+		delay := baseDelay
 
 		for {
 			client := a.clients[0]
@@ -123,7 +186,17 @@ func (a *Adapter) StreamBlocks(ctx context.Context, startHeight int64) (<-chan a
 				Order:  horizonclient.OrderAsc,
 			}
 
+			// Stall watchdog: cancel the stream if no ledger arrives in time.
+			// stalled lets us report this distinctly from a normal cancel.
+			var stalled atomic.Bool
+			idle := time.AfterFunc(idleTimeout, func() {
+				stalled.Store(true)
+				cancel()
+			})
+			progressed := false
+
 			err := client.StreamLedgers(streamCtx, streamReq, func(ledger horizon.Ledger) {
+				idle.Reset(idleTimeout)
 				block := adapters.Block{
 					Height: int64(ledger.Sequence),
 					Hash:   ledger.Hash,
@@ -134,22 +207,36 @@ func (a *Adapter) StreamBlocks(ctx context.Context, startHeight int64) (<-chan a
 				select {
 				case blockChan <- block:
 					cursor = ledger.PagingToken()
+					progressed = true
 				case <-streamCtx.Done():
 				}
 			})
 
+			idle.Stop()
 			cancel()
 			if ctx.Err() != nil {
 				return
 			}
-			if err != nil {
-				fmt.Printf("[WARN] Stellar stream error: %v. Reconnecting in 5s...\n", err)
+
+			switch {
+			case stalled.Load():
+				fmt.Printf("[WARN] Stellar stream stalled: no ledger for %s. Reconnecting in %s...\n", idleTimeout, delay)
+			case err != nil:
+				fmt.Printf("[WARN] Stellar stream error: %v. Reconnecting in %s...\n", err, delay)
 			}
 
 			select {
 			case <-ctx.Done():
 				return
-			case <-time.After(5 * time.Second):
+			case <-time.After(delay):
+			}
+
+			// A stream that delivered ledgers was healthy: reset the backoff.
+			// One that failed without progress backs off, up to the cap.
+			if progressed {
+				delay = baseDelay
+			} else if delay *= 2; delay > maxDelay {
+				delay = maxDelay
 			}
 		}
 	}()
