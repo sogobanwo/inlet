@@ -189,8 +189,9 @@ const advanceCursor = `-- name: AdvanceCursor :execrows
 UPDATE chain_sync_status
 SET last_processed_height = $2,
     last_processed_block_hash = $3,
-    sync_status = 'healthy',
-    last_error = NULL
+    cursor_advanced_at = now(),
+    sync_status = CASE WHEN sync_status = 'halted' THEN 'halted' ELSE 'healthy' END,
+    last_error  = CASE WHEN sync_status = 'halted' THEN last_error ELSE NULL END
 WHERE chain_id = $1
 `
 
@@ -238,6 +239,22 @@ func (q *Queries) ChainByName(ctx context.Context, name string) (ChainByNameRow,
 	row := q.db.QueryRowContext(ctx, chainByName, name)
 	var i ChainByNameRow
 	err := row.Scan(&i.ID, &i.ConfirmationsRequired)
+	return i, err
+}
+
+const chainSyncState = `-- name: ChainSyncState :one
+SELECT sync_status, last_processed_height FROM chain_sync_status WHERE chain_id = $1
+`
+
+type ChainSyncStateRow struct {
+	SyncStatus          string
+	LastProcessedHeight int64
+}
+
+func (q *Queries) ChainSyncState(ctx context.Context, chainID uuid.UUID) (ChainSyncStateRow, error) {
+	row := q.db.QueryRowContext(ctx, chainSyncState, chainID)
+	var i ChainSyncStateRow
+	err := row.Scan(&i.SyncStatus, &i.LastProcessedHeight)
 	return i, err
 }
 
@@ -506,6 +523,34 @@ func (q *Queries) GetAdminUserForAudit(ctx context.Context, id uuid.UUID) (GetAd
 	row := q.db.QueryRowContext(ctx, getAdminUserForAudit, id)
 	var i GetAdminUserForAuditRow
 	err := row.Scan(&i.Email, &i.Role, &i.Active)
+	return i, err
+}
+
+const getChainSyncForUpdate = `-- name: GetChainSyncForUpdate :one
+
+SELECT sync_status, last_error, last_processed_height
+FROM chain_sync_status WHERE chain_id = $1 FOR UPDATE
+`
+
+type GetChainSyncForUpdateRow struct {
+	SyncStatus          string
+	LastError           sql.NullString
+	LastProcessedHeight int64
+}
+
+// -- name: RecordChainSyncError :exec
+// -- 'lagging' here means "erroring or not keeping up". Nothing wrote
+// -- last_error before this, so the T20b dashboard column was always NULL.
+// UPDATE chain_sync_status
+// SET last_error  = CASE WHEN sync_status = 'halted' THEN last_error ELSE $2 END,
+//
+//	sync_status = CASE WHEN sync_status = 'halted' THEN 'halted' ELSE 'lagging' END
+//
+// WHERE chain_id = $1;
+func (q *Queries) GetChainSyncForUpdate(ctx context.Context, chainID uuid.UUID) (GetChainSyncForUpdateRow, error) {
+	row := q.db.QueryRowContext(ctx, getChainSyncForUpdate, chainID)
+	var i GetChainSyncForUpdateRow
+	err := row.Scan(&i.SyncStatus, &i.LastError, &i.LastProcessedHeight)
 	return i, err
 }
 
@@ -924,21 +969,102 @@ func (q *Queries) InsertWholeAccountRoute(ctx context.Context, arg InsertWholeAc
 	return i, err
 }
 
-const listReconciliationQueue = `-- name: ListReconciliationQueue :many
-SELECT transaction_id, chain, address, tx_hash, event_index, memo_type, memo, symbol, amount_raw, created_at, age, case_id, case_status, assigned_admin_id FROM admin_v_reconciliation_queue
+const listChainHealth = `-- name: ListChainHealth :many
+SELECT chain_id, name, active,
+       COALESCE(last_processed_height, 0)::bigint AS last_processed_height,
+       last_processed_block_hash,
+       COALESCE(sync_status, 'unknown')::text AS sync_status,
+       last_error,
+       COALESCE(EXTRACT(EPOCH FROM cursor_age), 0)::bigint AS cursor_age_seconds,
+       COALESCE(pending_transfers, 0)::bigint AS pending_transfers,
+       COALESCE(unrouted_transfers, 0)::bigint AS unrouted_transfers
+FROM admin_v_chain_health
+ORDER BY name
 `
 
-// Row shape inferred by sqlc from the view's real columns — do not guess
-// at this ahead of running `sqlc generate`.
-func (q *Queries) ListReconciliationQueue(ctx context.Context) ([]AdminVReconciliationQueue, error) {
+type ListChainHealthRow struct {
+	ChainID                uuid.UUID
+	Name                   string
+	Active                 bool
+	LastProcessedHeight    int64
+	LastProcessedBlockHash sql.NullString
+	SyncStatus             string
+	LastError              sql.NullString
+	CursorAgeSeconds       int64
+	PendingTransfers       int64
+	UnroutedTransfers      int64
+}
+
+// COALESCE: every chain has a cursor row since the 000004 trigger+backfill,
+// so these only pin non-null Go types.
+func (q *Queries) ListChainHealth(ctx context.Context) ([]ListChainHealthRow, error) {
+	rows, err := q.db.QueryContext(ctx, listChainHealth)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListChainHealthRow
+	for rows.Next() {
+		var i ListChainHealthRow
+		if err := rows.Scan(
+			&i.ChainID,
+			&i.Name,
+			&i.Active,
+			&i.LastProcessedHeight,
+			&i.LastProcessedBlockHash,
+			&i.SyncStatus,
+			&i.LastError,
+			&i.CursorAgeSeconds,
+			&i.PendingTransfers,
+			&i.UnroutedTransfers,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listReconciliationQueue = `-- name: ListReconciliationQueue :many
+SELECT transaction_id, chain, address, tx_hash, event_index, memo_type, memo, symbol,
+       amount_raw, created_at,
+       age::bigint AS age_seconds,
+       case_id, case_status, assigned_admin_id
+FROM admin_v_reconciliation_queue
+`
+
+type ListReconciliationQueueRow struct {
+	TransactionID   uuid.UUID
+	Chain           string
+	Address         string
+	TxHash          string
+	EventIndex      int32
+	MemoType        sql.NullString
+	Memo            sql.NullString
+	Symbol          string
+	AmountRaw       string
+	CreatedAt       time.Time
+	AgeSeconds      int64
+	CaseID          uuid.NullUUID
+	CaseStatus      sql.NullString
+	AssignedAdminID uuid.NullUUID
+}
+
+func (q *Queries) ListReconciliationQueue(ctx context.Context) ([]ListReconciliationQueueRow, error) {
 	rows, err := q.db.QueryContext(ctx, listReconciliationQueue)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []AdminVReconciliationQueue
+	var items []ListReconciliationQueueRow
 	for rows.Next() {
-		var i AdminVReconciliationQueue
+		var i ListReconciliationQueueRow
 		if err := rows.Scan(
 			&i.TransactionID,
 			&i.Chain,
@@ -950,7 +1076,7 @@ func (q *Queries) ListReconciliationQueue(ctx context.Context) ([]AdminVReconcil
 			&i.Symbol,
 			&i.AmountRaw,
 			&i.CreatedAt,
-			&i.Age,
+			&i.AgeSeconds,
 			&i.CaseID,
 			&i.CaseStatus,
 			&i.AssignedAdminID,
@@ -1073,6 +1199,65 @@ func (q *Queries) ListTransfersForCustomer(ctx context.Context, arg ListTransfer
 	return items, nil
 }
 
+const listWebhookHealth = `-- name: ListWebhookHealth :many
+SELECT endpoint_id, owner_email, url, active,
+       COALESCE(pending, 0)::bigint   AS pending,
+       COALESCE(failed, 0)::bigint    AS failed,
+       COALESCE(delivered, 0)::bigint AS delivered,
+       (oldest_pending_at IS NOT NULL)::bool AS has_oldest_pending,
+       COALESCE(oldest_pending_at, 'epoch'::timestamptz)::timestamptz AS oldest_pending_at,
+       COALESCE(EXTRACT(EPOCH FROM (now() - oldest_pending_at)), 0)::bigint AS oldest_pending_age_seconds
+FROM admin_v_webhook_health
+ORDER BY failed DESC, pending DESC
+`
+
+type ListWebhookHealthRow struct {
+	EndpointID              uuid.UUID
+	OwnerEmail              string
+	Url                     string
+	Active                  bool
+	Pending                 int64
+	Failed                  int64
+	Delivered               int64
+	HasOldestPending        bool
+	OldestPendingAt         time.Time
+	OldestPendingAgeSeconds int64
+}
+
+func (q *Queries) ListWebhookHealth(ctx context.Context) ([]ListWebhookHealthRow, error) {
+	rows, err := q.db.QueryContext(ctx, listWebhookHealth)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListWebhookHealthRow
+	for rows.Next() {
+		var i ListWebhookHealthRow
+		if err := rows.Scan(
+			&i.EndpointID,
+			&i.OwnerEmail,
+			&i.Url,
+			&i.Active,
+			&i.Pending,
+			&i.Failed,
+			&i.Delivered,
+			&i.HasOldestPending,
+			&i.OldestPendingAt,
+			&i.OldestPendingAgeSeconds,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockAccountForRouteCreation = `-- name: LockAccountForRouteCreation :exec
 SELECT pg_advisory_xact_lock(hashtext($1::text)::bigint)
 `
@@ -1150,6 +1335,7 @@ func (q *Queries) NextIDMemo(ctx context.Context, monitoredAccountID uuid.UUID) 
 }
 
 const openReconciliationCase = `-- name: OpenReconciliationCase :one
+
 INSERT INTO reconciliation_cases (transaction_id)
 VALUES ($1)
 RETURNING id, status, opened_at
@@ -1161,6 +1347,10 @@ type OpenReconciliationCaseRow struct {
 	OpenedAt time.Time
 }
 
+// -- name: ListReconciliationQueue :many
+// -- Row shape inferred by sqlc from the view's real columns — do not guess
+// -- at this ahead of running `sqlc generate`.
+// SELECT * FROM admin_v_reconciliation_queue;
 func (q *Queries) OpenReconciliationCase(ctx context.Context, transactionID uuid.UUID) (OpenReconciliationCaseRow, error) {
 	row := q.db.QueryRowContext(ctx, openReconciliationCase, transactionID)
 	var i OpenReconciliationCaseRow
@@ -1169,6 +1359,8 @@ func (q *Queries) OpenReconciliationCase(ctx context.Context, transactionID uuid
 }
 
 const pollConfirmations = `-- name: PollConfirmations :many
+
+
 
 UPDATE transactions t
 SET confirmations = $1::bigint - t.block_height + 1,
@@ -1204,6 +1396,18 @@ type PollConfirmationsRow struct {
 	ChainID        uuid.UUID
 }
 
+// -- name: AdvanceCursor :execrows
+// -- A halt set by ops must survive a block that was already mid-flight:
+// -- the commit advances the cursor but never flips a halted chain back to
+// -- healthy, and never clears the halt reason (stored in last_error).
+// UPDATE chain_sync_status
+// SET last_processed_height = $2,
+//
+//	last_processed_block_hash = $3,
+//	sync_status = CASE WHEN sync_status = 'halted' THEN 'halted' ELSE 'healthy' END,
+//	last_error  = CASE WHEN sync_status = 'halted' THEN last_error ELSE NULL END
+//
+// WHERE chain_id = $1;
 // -- name: DueWebhooks :many
 // SELECT id, webhook_endpoint_id, event_type, payload, delivery_status, retry_count
 // FROM webhook_events
@@ -1256,6 +1460,23 @@ func (q *Queries) PollConfirmations(ctx context.Context, arg PollConfirmationsPa
 		return nil, err
 	}
 	return items, nil
+}
+
+const recordChainSyncError = `-- name: RecordChainSyncError :exec
+UPDATE chain_sync_status
+SET last_error  = CASE WHEN sync_status = 'halted' THEN last_error ELSE $1::text END,
+    sync_status = CASE WHEN sync_status = 'halted' THEN 'halted' ELSE 'lagging' END
+WHERE chain_id = $2
+`
+
+type RecordChainSyncErrorParams struct {
+	LastError string
+	ChainID   uuid.UUID
+}
+
+func (q *Queries) RecordChainSyncError(ctx context.Context, arg RecordChainSyncErrorParams) error {
+	_, err := q.db.ExecContext(ctx, recordChainSyncError, arg.LastError, arg.ChainID)
+	return err
 }
 
 const resolveOrCreateAsset = `-- name: ResolveOrCreateAsset :one
@@ -1368,6 +1589,21 @@ func (q *Queries) RouteTransactionForReconciliation(ctx context.Context, arg Rou
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const setChainSyncStatus = `-- name: SetChainSyncStatus :exec
+UPDATE chain_sync_status SET sync_status = $2, last_error = $3 WHERE chain_id = $1
+`
+
+type SetChainSyncStatusParams struct {
+	ChainID    uuid.UUID
+	SyncStatus string
+	LastError  sql.NullString
+}
+
+func (q *Queries) SetChainSyncStatus(ctx context.Context, arg SetChainSyncStatusParams) error {
+	_, err := q.db.ExecContext(ctx, setChainSyncStatus, arg.ChainID, arg.SyncStatus, arg.LastError)
+	return err
 }
 
 const touchAdminLastLogin = `-- name: TouchAdminLastLogin :exec

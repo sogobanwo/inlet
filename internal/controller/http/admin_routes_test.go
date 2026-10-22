@@ -42,6 +42,9 @@ type fakeAdminMutationTx struct {
 	assignReconciliationCaseFn   func(ctx context.Context, meta usecase.AdminMutationMeta, caseID, assigneeAdminID string) error
 	resolveReconciliationCaseFn  func(ctx context.Context, meta usecase.AdminMutationMeta, caseID, depositRouteID string) error
 	writeOffReconciliationCaseFn func(ctx context.Context, meta usecase.AdminMutationMeta, caseID, note string) error
+
+	haltChainFn   func(ctx context.Context, meta usecase.AdminMutationMeta, chainID, reason string) error
+	resumeChainFn func(ctx context.Context, meta usecase.AdminMutationMeta, chainID string) error
 }
 
 func (f *fakeAdminMutationTx) CreateMonitoredAccount(ctx context.Context, meta usecase.AdminMutationMeta, chainID, address string) (string, error) {
@@ -132,6 +135,20 @@ func (f *fakeAdminMutationTx) ResolveReconciliationCaseByRouting(ctx context.Con
 func (f *fakeAdminMutationTx) WriteOffReconciliationCase(ctx context.Context, meta usecase.AdminMutationMeta, caseID, note string) error {
 	if f.writeOffReconciliationCaseFn != nil {
 		return f.writeOffReconciliationCaseFn(ctx, meta, caseID, note)
+	}
+	return nil
+}
+
+func (f *fakeAdminMutationTx) HaltChain(ctx context.Context, meta usecase.AdminMutationMeta, chainID, reason string) error {
+	if f.haltChainFn != nil {
+		return f.haltChainFn(ctx, meta, chainID, reason)
+	}
+	return nil
+}
+
+func (f *fakeAdminMutationTx) ResumeChain(ctx context.Context, meta usecase.AdminMutationMeta, chainID string) error {
+	if f.resumeChainFn != nil {
+		return f.resumeChainFn(ctx, meta, chainID)
 	}
 	return nil
 }

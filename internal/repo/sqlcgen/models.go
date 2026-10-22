@@ -143,6 +143,7 @@ type ChainSyncStatus struct {
 	LastError              sql.NullString
 	CreatedAt              time.Time
 	UpdatedAt              time.Time
+	CursorAdvancedAt       time.Time
 }
 
 type DepositRoute struct {

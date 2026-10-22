@@ -154,3 +154,26 @@ type ReconciliationQueueItem struct {
 	CaseStatus      *string
 	AssignedAdminID *string
 }
+
+type ChainHealth struct {
+	ChainID                string
+	Name                   string
+	Active                 bool
+	SyncStatus             string
+	LastProcessedHeight    int64
+	LastProcessedBlockHash *string
+	LastError              *string
+	CursorAgeSeconds       int64
+	PendingTransfers       int64
+	UnroutedTransfers      int64
+}
+
+type WebhookEndpointHealth struct {
+	EndpointID                 string
+	OwnerEmail                 string
+	URL                        string
+	Active                     bool
+	Pending, Failed, Delivered int64
+	OldestPendingAt            *time.Time
+	OldestPendingAgeSeconds    *int64
+}

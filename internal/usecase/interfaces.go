@@ -73,6 +73,12 @@ type AdminMutationTx interface {
 	// deposit_route_id is NEVER touched — it stays unrouted, permanently
 	// provable via the case's own resolution_note + resolver + timestamp.
 	WriteOffReconciliationCase(ctx context.Context, meta AdminMutationMeta, caseID, note string) error
+	// HaltChain stops ingestion at the next block boundary (the runner reads
+	// sync_status before each block). The reason is stored in last_error so
+	// the dashboard shows why, and is audited with a before/after diff.
+	HaltChain(ctx context.Context, meta AdminMutationMeta, chainID, reason string) error
+	// ResumeChain clears the halt; the ingester restarts from the cursor.
+	ResumeChain(ctx context.Context, meta AdminMutationMeta, chainID string) error
 }
 
 type AdminMutationTxBeginner interface {
@@ -92,12 +98,6 @@ type RouteReader interface {
 // TransferWriter persists transfers idempotently (FR-ING-1).
 type TransferWriter interface {
 	InsertTransfer(ctx context.Context, t entity.Transfer) (inserted bool, err error)
-}
-
-// CursorWriter checkpoints the per-chain ingester cursor (FR-CHN-4).
-// Must be called in the same DB transaction as the block's inserts (FR-ING-9).
-type CursorWriter interface {
-	AdvanceCursor(ctx context.Context, chainID string, height int64, blockHash string) error
 }
 
 // BlockTx is one atomic unit of work for ING-4 / FR-ING-9: N route-resolve +
@@ -175,4 +175,6 @@ type MonitoredAccountResolver interface {
 // do.
 type AdminReader interface {
 	ListReconciliationQueue(ctx context.Context) ([]entity.ReconciliationQueueItem, error)
+	ListChainHealth(ctx context.Context) ([]entity.ChainHealth, error)
+	ListWebhookHealth(ctx context.Context) ([]entity.WebhookEndpointHealth, error)
 }

@@ -79,6 +79,10 @@ func NewRouter(l *slog.Logger, h *Handlers, admin *AdminHandlers, validateSessio
 			adminAuth.POST("/reconciliation-cases/:id/resolve", opsOnly, admin.resolveReconciliationCase)
 			adminAuth.POST("/reconciliation-cases/:id/write-off", opsOnly, admin.writeOffReconciliationCase)
 			adminAuth.GET("/reconciliation-queue", allRoles, admin.listReconciliationQueue)
+			adminAuth.POST("/chains/:id/halt", opsOnly, admin.haltChain)
+			adminAuth.POST("/chains/:id/resume", opsOnly, admin.resumeChain)
+			adminAuth.GET("/chain-health", allRoles, admin.listChainHealth)
+			adminAuth.GET("/webhook-health", allRoles, admin.listWebhookHealth)
 		}
 	}
 

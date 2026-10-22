@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -229,16 +230,16 @@ func (p *Postgres) InsertTransfer(ctx context.Context, t entity.Transfer) (bool,
 
 // AdvanceCursor checkpoints the ingester (FR-CHN-4). Call in the same DB
 // transaction as the block's inserts (FR-ING-9).
-func (p *Postgres) AdvanceCursor(ctx context.Context, chainID string, height int64, blockHash string) error {
-	_, err := p.db.ExecContext(ctx, `
-		UPDATE chain_sync_status
-		SET last_processed_height = $2,
-		    last_processed_block_hash = $3,
-		    sync_status = 'healthy',
-		    last_error = NULL
-		WHERE chain_id = $1`, chainID, height, blockHash)
-	return err
-}
+// func (p *Postgres) AdvanceCursor(ctx context.Context, chainID string, height int64, blockHash string) error {
+// 	_, err := p.db.ExecContext(ctx, `
+// 		UPDATE chain_sync_status
+// 		SET last_processed_height = $2,
+// 		    last_processed_block_hash = $3,
+// 		    sync_status = 'healthy',
+// 		    last_error = NULL
+// 		WHERE chain_id = $1`, chainID, height, blockHash)
+// 	return err
+// }
 
 // ClaimDueWebhooks locks a batch of deliverable events for this worker
 // (FR-WHK-4). Must run inside the caller's transaction: SKIP LOCKED is what
@@ -1506,7 +1507,7 @@ func (p *Postgres) ListReconciliationQueue(ctx context.Context) ([]entity.Reconc
 			TransactionID: r.TransactionID.String(), Chain: r.Chain, Address: r.Address,
 			TxHash: r.TxHash, EventIndex: int(r.EventIndex),
 			MemoType: fromNull(r.MemoType), Memo: fromNull(r.Memo),
-			Symbol: r.Symbol, AmountRaw: r.AmountRaw, CreatedAt: r.CreatedAt, AgeSeconds: int(r.Age),
+			Symbol: r.Symbol, AmountRaw: r.AmountRaw, CreatedAt: r.CreatedAt, AgeSeconds: int(r.AgeSeconds),
 		}
 		if r.CaseID.Valid {
 			s := r.CaseID.UUID.String()
@@ -1519,4 +1520,139 @@ func (p *Postgres) ListReconciliationQueue(ctx context.Context) ([]entity.Reconc
 		}
 	}
 	return items, nil
+}
+
+const (
+	syncStatusHealthy = "healthy"
+	syncStatusHalted  = "halted"
+)
+
+func (b *postgresAdminMutationTx) HaltChain(ctx context.Context, meta usecase.AdminMutationMeta, chainID, reason string) error {
+	if strings.TrimSpace(reason) == "" {
+		return usecase.ErrHaltReasonRequired
+	}
+	cid, err := uuid.Parse(chainID)
+	if err != nil {
+		return usecase.ErrChainNotFound
+	}
+	before, err := b.q.GetChainSyncForUpdate(ctx, cid)
+	if errors.Is(err, sql.ErrNoRows) {
+		return usecase.ErrChainNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if before.SyncStatus == syncStatusHalted {
+		return usecase.ErrChainAlreadyHalted
+	}
+	if err := b.q.SetChainSyncStatus(ctx, sqlcgen.SetChainSyncStatusParams{
+		ChainID:    cid,
+		SyncStatus: syncStatusHalted,
+		LastError:  sql.NullString{String: "halted by admin: " + reason, Valid: true},
+	}); err != nil {
+		return err
+	}
+	detail, _ := json.Marshal(map[string]any{
+		"reason": reason,
+		"before": map[string]any{"sync_status": before.SyncStatus, "last_error": fromNull(before.LastError)},
+		"after":  map[string]any{"sync_status": syncStatusHalted},
+	})
+	return b.writeAudit(ctx, meta, "chain.halt", "chain_sync_status", chainID, detail)
+}
+
+func (b *postgresAdminMutationTx) ResumeChain(ctx context.Context, meta usecase.AdminMutationMeta, chainID string) error {
+	cid, err := uuid.Parse(chainID)
+	if err != nil {
+		return usecase.ErrChainNotFound
+	}
+	before, err := b.q.GetChainSyncForUpdate(ctx, cid)
+	if errors.Is(err, sql.ErrNoRows) {
+		return usecase.ErrChainNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if before.SyncStatus != syncStatusHalted {
+		return usecase.ErrChainNotHalted
+	}
+	if err := b.q.SetChainSyncStatus(ctx, sqlcgen.SetChainSyncStatusParams{
+		ChainID: cid, SyncStatus: syncStatusHealthy, LastError: sql.NullString{},
+	}); err != nil {
+		return err
+	}
+	detail, _ := json.Marshal(map[string]any{
+		"before": map[string]any{"sync_status": before.SyncStatus, "last_error": fromNull(before.LastError)},
+		"after":  map[string]any{"sync_status": syncStatusHealthy},
+	})
+	return b.writeAudit(ctx, meta, "chain.resume", "chain_sync_status", chainID, detail)
+}
+
+func (p *Postgres) ChainSyncState(ctx context.Context, chainID string) (string, int64, error) {
+	cid, err := uuid.Parse(chainID)
+	if err != nil {
+		return "", 0, fmt.Errorf("invalid chain id %q: %w", chainID, err)
+	}
+	row, err := p.queries.ChainSyncState(ctx, cid)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", 0, fmt.Errorf("no chain_sync_status row for chain %s", chainID)
+	}
+	if err != nil {
+		return "", 0, err
+	}
+	return row.SyncStatus, row.LastProcessedHeight, nil
+}
+
+func (p *Postgres) RecordSyncError(ctx context.Context, chainID, message string) error {
+	cid, err := uuid.Parse(chainID)
+	if err != nil {
+		return fmt.Errorf("invalid chain id %q: %w", chainID, err)
+	}
+	if len(message) > 2000 {
+		message = message[:2000]
+	}
+	return p.queries.RecordChainSyncError(ctx, sqlcgen.RecordChainSyncErrorParams{ChainID: cid, LastError: message})
+}
+
+func (p *Postgres) ListChainHealth(ctx context.Context) ([]entity.ChainHealth, error) {
+	rows, err := p.queries.ListChainHealth(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]entity.ChainHealth, len(rows))
+	for i, r := range rows {
+		out[i] = entity.ChainHealth{
+			ChainID: r.ChainID.String(), Name: r.Name, Active: r.Active,
+			LastProcessedHeight: r.LastProcessedHeight, LastProcessedBlockHash: fromNull(r.LastProcessedBlockHash),
+			SyncStatus: r.SyncStatus, LastError: fromNull(r.LastError),
+			CursorAgeSeconds: r.CursorAgeSeconds,
+			PendingTransfers: r.PendingTransfers, UnroutedTransfers: r.UnroutedTransfers,
+		}
+	}
+	return out, nil
+}
+
+func (p *Postgres) ListWebhookHealth(ctx context.Context) ([]entity.WebhookEndpointHealth, error) {
+	rows, err := p.queries.ListWebhookHealth(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]entity.WebhookEndpointHealth, len(rows))
+	for i, r := range rows {
+		h := entity.WebhookEndpointHealth{
+			EndpointID: r.EndpointID.String(),
+			OwnerEmail: r.OwnerEmail,
+			URL:        r.Url,
+			Active:     r.Active,
+			Pending:    r.Pending,
+			Failed:     r.Failed,
+			Delivered:  r.Delivered,
+		}
+		if r.HasOldestPending {
+			t := r.OldestPendingAt
+			age := r.OldestPendingAgeSeconds
+			h.OldestPendingAt, h.OldestPendingAgeSeconds = &t, &age
+		}
+		out[i] = h
+	}
+	return out, nil
 }

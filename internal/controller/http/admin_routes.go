@@ -715,3 +715,202 @@ func (h *AdminHandlers) listReconciliationQueue(c *gin.Context) {
 	}
 	respond(c, http.StatusOK, resp)
 }
+
+type haltChainRequest struct {
+	Reason string `json:"reason"`
+}
+
+// @Summary      Halt a chain's ingestion
+// @Description  Ops/superadmin. The ingester stops at the next block boundary. A reason is required and is shown on the chain health dashboard.
+// @Tags         admin
+// @Accept       json
+// @Produce      json
+// @Param        id path string true "Chain ID"
+// @Param        request body haltChainRequest true "Reason for the halt"
+// @Success      204
+// @Failure      400 {object} errorResponse
+// @Failure      401 {object} errorResponse
+// @Failure      403 {object} errorResponse
+// @Failure      404 {object} errorResponse
+// @Failure      409 {object} errorResponse
+// @Failure      500 {object} errorResponse
+// @Security     AdminSessionAuth
+// @Router       /admin/chains/{id}/halt [post]
+func (h *AdminHandlers) haltChain(c *gin.Context) {
+	identity, ok := AdminIdentityFromContext(c.Request.Context())
+	if !ok {
+		respond(c, http.StatusUnauthorized, errorResponse{Error: "missing admin identity"})
+		return
+	}
+	var req haltChainRequest
+	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
+		respond(c, http.StatusBadRequest, errorResponse{Error: "invalid request body"})
+		return
+	}
+
+	tx, err := h.Tx.BeginAdminMutationTx(c.Request.Context())
+	if err != nil {
+		respond(c, http.StatusInternalServerError, errorResponse{Error: "could not start mutation"})
+		return
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	meta := usecase.AdminMutationMeta{AdminUserID: identity.AdminUserID, IPAddress: c.Request.RemoteAddr}
+	if err := tx.HaltChain(c.Request.Context(), meta, c.Param("id"), req.Reason); err != nil {
+		switch {
+		case errors.Is(err, usecase.ErrHaltReasonRequired):
+			respond(c, http.StatusBadRequest, errorResponse{Error: "a reason is required"})
+		case errors.Is(err, usecase.ErrChainNotFound):
+			respond(c, http.StatusNotFound, errorResponse{Error: "chain not found"})
+		case errors.Is(err, usecase.ErrChainAlreadyHalted):
+			respond(c, http.StatusConflict, errorResponse{Error: "chain is already halted"})
+		default:
+			respond(c, http.StatusInternalServerError, errorResponse{Error: "halt failed"})
+		}
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		respond(c, http.StatusInternalServerError, errorResponse{Error: "commit failed"})
+		return
+	}
+	c.Status(http.StatusNoContent)
+	c.Writer.WriteHeaderNow()
+}
+
+// @Summary      Resume a halted chain
+// @Description  Ops/superadmin. Clears the halt; the ingester restarts from its persisted cursor.
+// @Tags         admin
+// @Produce      json
+// @Param        id path string true "Chain ID"
+// @Success      204
+// @Failure      401 {object} errorResponse
+// @Failure      403 {object} errorResponse
+// @Failure      404 {object} errorResponse
+// @Failure      409 {object} errorResponse
+// @Failure      500 {object} errorResponse
+// @Security     AdminSessionAuth
+// @Router       /admin/chains/{id}/resume [post]
+func (h *AdminHandlers) resumeChain(c *gin.Context) {
+	identity, ok := AdminIdentityFromContext(c.Request.Context())
+	if !ok {
+		respond(c, http.StatusUnauthorized, errorResponse{Error: "missing admin identity"})
+		return
+	}
+
+	tx, err := h.Tx.BeginAdminMutationTx(c.Request.Context())
+	if err != nil {
+		respond(c, http.StatusInternalServerError, errorResponse{Error: "could not start mutation"})
+		return
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	meta := usecase.AdminMutationMeta{AdminUserID: identity.AdminUserID, IPAddress: c.Request.RemoteAddr}
+	if err := tx.ResumeChain(c.Request.Context(), meta, c.Param("id")); err != nil {
+		switch {
+		case errors.Is(err, usecase.ErrChainNotFound):
+			respond(c, http.StatusNotFound, errorResponse{Error: "chain not found"})
+		case errors.Is(err, usecase.ErrChainNotHalted):
+			respond(c, http.StatusConflict, errorResponse{Error: "chain is not halted"})
+		default:
+			respond(c, http.StatusInternalServerError, errorResponse{Error: "resume failed"})
+		}
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		respond(c, http.StatusInternalServerError, errorResponse{Error: "commit failed"})
+		return
+	}
+	c.Status(http.StatusNoContent)
+	c.Writer.WriteHeaderNow()
+}
+
+type chainHealthResponse struct {
+	ChainID                string  `json:"chain_id"`
+	Name                   string  `json:"name"`
+	Active                 bool    `json:"active"`
+	SyncStatus             string  `json:"sync_status"`
+	LastProcessedHeight    int64   `json:"last_processed_height"`
+	LastProcessedBlockHash *string `json:"last_processed_block_hash,omitempty"`
+	CursorAgeSeconds       int64   `json:"cursor_age_seconds"`
+	PendingTransfers       int64   `json:"pending_transfers"`
+	UnroutedTransfers      int64   `json:"unrouted_transfers"`
+	LastError              *string `json:"last_error,omitempty"`
+}
+
+// @Summary      Chain health
+// @Description  All four admin roles (view-only). Cursor position and age (seconds since a block last committed), backlog counts, and last_error per chain (T20b).
+// @Tags         admin
+// @Produce      json
+// @Success      200 {array} chainHealthResponse
+// @Failure      401 {object} errorResponse
+// @Failure      500 {object} errorResponse
+// @Security     AdminSessionAuth
+// @Router       /admin/chain-health [get]
+func (h *AdminHandlers) listChainHealth(c *gin.Context) {
+	if _, ok := AdminIdentityFromContext(c.Request.Context()); !ok {
+		respond(c, http.StatusUnauthorized, errorResponse{Error: "missing admin identity"})
+		return
+	}
+	items, err := h.Reader.ListChainHealth(c.Request.Context())
+	if err != nil {
+		respond(c, http.StatusInternalServerError, errorResponse{Error: "list chain health failed"})
+		return
+	}
+	resp := make([]chainHealthResponse, len(items))
+	for i, it := range items {
+		resp[i] = chainHealthResponse{
+			ChainID: it.ChainID, Name: it.Name, Active: it.Active, SyncStatus: it.SyncStatus,
+			LastProcessedHeight: it.LastProcessedHeight, LastProcessedBlockHash: it.LastProcessedBlockHash,
+			CursorAgeSeconds: it.CursorAgeSeconds, PendingTransfers: it.PendingTransfers,
+			UnroutedTransfers: it.UnroutedTransfers, LastError: it.LastError,
+		}
+	}
+	respond(c, http.StatusOK, resp)
+}
+
+type webhookHealthResponse struct {
+	EndpointID              string  `json:"endpoint_id"`
+	OwnerEmail              string  `json:"owner_email"`
+	URL                     string  `json:"url"`
+	Active                  bool    `json:"active"`
+	Pending                 int64   `json:"pending"`
+	Failed                  int64   `json:"failed"`
+	Delivered               int64   `json:"delivered"`
+	OldestPendingAt         *string `json:"oldest_pending_at,omitempty"`
+	OldestPendingAgeSeconds *int64  `json:"oldest_pending_age_seconds,omitempty"`
+}
+
+// @Summary      Webhook delivery health
+// @Description  All four admin roles (view-only). Per-endpoint delivery counts and the age of the oldest stuck event (T20c).
+// @Tags         admin
+// @Produce      json
+// @Success      200 {array} webhookHealthResponse
+// @Failure      401 {object} errorResponse
+// @Failure      500 {object} errorResponse
+// @Security     AdminSessionAuth
+// @Router       /admin/webhook-health [get]
+func (h *AdminHandlers) listWebhookHealth(c *gin.Context) {
+	if _, ok := AdminIdentityFromContext(c.Request.Context()); !ok {
+		respond(c, http.StatusUnauthorized, errorResponse{Error: "missing admin identity"})
+		return
+	}
+	items, err := h.Reader.ListWebhookHealth(c.Request.Context())
+	if err != nil {
+		respond(c, http.StatusInternalServerError, errorResponse{Error: "list webhook health failed"})
+		return
+	}
+	resp := make([]webhookHealthResponse, len(items))
+	for i, it := range items {
+		r := webhookHealthResponse{
+			EndpointID: it.EndpointID, OwnerEmail: it.OwnerEmail, URL: it.URL, Active: it.Active,
+			Pending: it.Pending, Failed: it.Failed, Delivered: it.Delivered,
+			OldestPendingAgeSeconds: it.OldestPendingAgeSeconds,
+		}
+		if it.OldestPendingAt != nil {
+			s := it.OldestPendingAt.Format(time.RFC3339)
+			r.OldestPendingAt = &s
+		}
+		resp[i] = r
+	}
+	respond(c, http.StatusOK, resp)
+}

@@ -1,7 +1,3 @@
-// The ingester: wires the adapter's Blocks stream through usecase.Ingest
-// per IMPLEMENTATION.md §4. ING-5 fills the gap between the two: mapBlock
-// resolves each adapters.Transfer's monitored account and asset before
-// ProcessBlock's atomic per-block transaction runs.
 package main
 
 import (
@@ -25,10 +21,8 @@ import (
 // stellarChainName must match the seeded row in migrations/000001_baseline.sql.
 const stellarChainName = "stellar"
 
-// stellarDecimals is a Stellar protocol constant, not a lookup  every
-// asset on Stellar, native or issued, uses 7 decimal places (ING-7). This
-// binary is intentionally Stellar-specific; a future non-Stellar adapter
-// needs its own decimals source.
+// stellarDecimals is a Stellar protocol constant (ING-7). This binary is
+// intentionally Stellar-specific.
 const stellarDecimals = 7
 
 func main() {
@@ -46,11 +40,10 @@ func main() {
 	}
 	defer func() { _ = db.Close() }()
 
-	store := repo.NewPostgres(db)
+	store := repo.NewPostgres(db, repo.WithLogger(l))
 	routes := repo.NewLoggingRoutes(store, l)
 	txs := repo.NewLoggingBlockTxBeginner(store, l)
 	ing := usecase.NewIngest(routes, txs, l)
-
 	adapter := stellar.New(cfg.Stellar.HorizonURLs)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -62,47 +55,17 @@ func main() {
 		os.Exit(1)
 	}
 
-	// last_processed_height is already-committed work (FR-ING-9); resume
-	// from the block after it.
-	startHeight, err := store.TipHeight(ctx, chainID)
-	if err != nil {
-		l.Error("resolve starting cursor", "chain_id", chainID, "err", err)
-		os.Exit(1)
-	}
-	fromHeight := startHeight + 1
+	mapper := usecase.NewTransferMapper(store, store, chainID, confirmationsRequired, adapter.FinalityDepth(), stellarDecimals)
+	runner := usecase.NewIngestRunner(usecase.DefaultRunnerConfig(), adapter, store, ing, mapper, chainID, l)
 
-	l.Info("ingester starting block loop",
+	l.Info("ingester starting",
 		"chain_id", chainID, "chain_name", stellarChainName,
 		"adapter_finality_depth", adapter.FinalityDepth(),
 		"confirmations_required", confirmationsRequired,
-		"configured_providers", len(cfg.Stellar.HorizonURLs),
-		"resume_from_height", fromHeight)
+		"configured_providers", len(cfg.Stellar.HorizonURLs))
 
-	blocks, err := adapter.Blocks(ctx, fromHeight)
-	if err != nil {
-		l.Error("start block stream", "err", err)
-		os.Exit(1)
-	}
-
-	for {
-		select {
-		case <-ctx.Done():
-			l.Info("ingester stopped")
-			return
-		case block, ok := <-blocks:
-			if !ok {
-				l.Warn("block stream closed")
-				return
-			}
-			transfers, skipped := mapBlock(ctx, store, store, l, chainID, confirmationsRequired, adapter.FinalityDepth(), block)
-			if err := ing.ProcessBlock(ctx, chainID, block.Height, block.Hash, transfers); err != nil {
-				l.Error("process block", "chain_id", chainID, "height", block.Height, "err", err)
-				continue
-			}
-			l.Info("block processed", "chain_id", chainID, "height", block.Height,
-				"transfers", len(transfers), "skipped_unmonitored", skipped)
-		}
-	}
+	runner.Run(ctx)
+	l.Info("ingester stopped")
 }
 
 // mapBlock converts one adapter Block into the []entity.Transfer

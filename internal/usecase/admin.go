@@ -21,6 +21,10 @@ var (
 	ErrTransferAlreadyRouted = errors.New("transfer is already routed")
 	ErrInvalidDepositRoute   = errors.New("deposit route does not belong to this transfer's monitored account")
 	ErrWriteOffNoteRequired  = errors.New("a resolution note is required to write off a case")
+	ErrChainNotFound         = errors.New("chain not found")
+	ErrChainAlreadyHalted    = errors.New("chain is already halted")
+	ErrChainNotHalted        = errors.New("chain is not halted")
+	ErrHaltReasonRequired    = errors.New("a reason is required to halt a chain")
 )
 
 var (
