@@ -83,6 +83,9 @@ func NewRouter(l *slog.Logger, h *Handlers, admin *AdminHandlers, validateSessio
 			adminAuth.POST("/chains/:id/resume", opsOnly, admin.resumeChain)
 			adminAuth.GET("/chain-health", allRoles, admin.listChainHealth)
 			adminAuth.GET("/webhook-health", allRoles, admin.listWebhookHealth)
+			adminAuth.GET("/customers", allRoles, admin.listCustomers)
+			adminAuth.GET("/customers/:id", allRoles, admin.getCustomer)
+			adminAuth.POST("/customers/:id/kyc-status", opsOnly, admin.setCustomerKYCStatus)
 		}
 	}
 

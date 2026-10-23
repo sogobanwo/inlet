@@ -527,7 +527,6 @@ func (q *Queries) GetAdminUserForAudit(ctx context.Context, id uuid.UUID) (GetAd
 }
 
 const getChainSyncForUpdate = `-- name: GetChainSyncForUpdate :one
-
 SELECT sync_status, last_error, last_processed_height
 FROM chain_sync_status WHERE chain_id = $1 FOR UPDATE
 `
@@ -538,20 +537,54 @@ type GetChainSyncForUpdateRow struct {
 	LastProcessedHeight int64
 }
 
-// -- name: RecordChainSyncError :exec
-// -- 'lagging' here means "erroring or not keeping up". Nothing wrote
-// -- last_error before this, so the T20b dashboard column was always NULL.
-// UPDATE chain_sync_status
-// SET last_error  = CASE WHEN sync_status = 'halted' THEN last_error ELSE $2 END,
-//
-//	sync_status = CASE WHEN sync_status = 'halted' THEN 'halted' ELSE 'lagging' END
-//
-// WHERE chain_id = $1;
 func (q *Queries) GetChainSyncForUpdate(ctx context.Context, chainID uuid.UUID) (GetChainSyncForUpdateRow, error) {
 	row := q.db.QueryRowContext(ctx, getChainSyncForUpdate, chainID)
 	var i GetChainSyncForUpdateRow
 	err := row.Scan(&i.SyncStatus, &i.LastError, &i.LastProcessedHeight)
 	return i, err
+}
+
+const getCustomer = `-- name: GetCustomer :one
+SELECT u.id, u.email, u.org_name, u.kyc_status, u.created_at, u.updated_at,
+       (SELECT count(*) FROM wallets w WHERE w.user_id = u.id) AS wallet_count
+FROM users u
+WHERE u.id = $1
+`
+
+type GetCustomerRow struct {
+	ID          uuid.UUID
+	Email       string
+	OrgName     sql.NullString
+	KycStatus   string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	WalletCount int64
+}
+
+func (q *Queries) GetCustomer(ctx context.Context, id uuid.UUID) (GetCustomerRow, error) {
+	row := q.db.QueryRowContext(ctx, getCustomer, id)
+	var i GetCustomerRow
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.OrgName,
+		&i.KycStatus,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.WalletCount,
+	)
+	return i, err
+}
+
+const getCustomerKYCForUpdate = `-- name: GetCustomerKYCForUpdate :one
+SELECT kyc_status FROM users WHERE id = $1 FOR UPDATE
+`
+
+func (q *Queries) GetCustomerKYCForUpdate(ctx context.Context, id uuid.UUID) (string, error) {
+	row := q.db.QueryRowContext(ctx, getCustomerKYCForUpdate, id)
+	var kyc_status string
+	err := row.Scan(&kyc_status)
+	return kyc_status, err
 }
 
 const getMonitoredAccountForAudit = `-- name: GetMonitoredAccountForAudit :one
@@ -1031,6 +1064,50 @@ func (q *Queries) ListChainHealth(ctx context.Context) ([]ListChainHealthRow, er
 	return items, nil
 }
 
+const listCustomers = `-- name: ListCustomers :many
+SELECT id, email, org_name, kyc_status, created_at, updated_at
+FROM users
+WHERE ($1::text IS NULL OR kyc_status = $1)
+ORDER BY created_at DESC, id
+LIMIT $3 OFFSET $2
+`
+
+type ListCustomersParams struct {
+	KycStatus   sql.NullString
+	OffsetCount int32
+	LimitCount  int32
+}
+
+func (q *Queries) ListCustomers(ctx context.Context, arg ListCustomersParams) ([]User, error) {
+	rows, err := q.db.QueryContext(ctx, listCustomers, arg.KycStatus, arg.OffsetCount, arg.LimitCount)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []User
+	for rows.Next() {
+		var i User
+		if err := rows.Scan(
+			&i.ID,
+			&i.Email,
+			&i.OrgName,
+			&i.KycStatus,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listReconciliationQueue = `-- name: ListReconciliationQueue :many
 SELECT transaction_id, chain, address, tx_hash, event_index, memo_type, memo, symbol,
        amount_raw, created_at,
@@ -1335,7 +1412,6 @@ func (q *Queries) NextIDMemo(ctx context.Context, monitoredAccountID uuid.UUID) 
 }
 
 const openReconciliationCase = `-- name: OpenReconciliationCase :one
-
 INSERT INTO reconciliation_cases (transaction_id)
 VALUES ($1)
 RETURNING id, status, opened_at
@@ -1347,10 +1423,6 @@ type OpenReconciliationCaseRow struct {
 	OpenedAt time.Time
 }
 
-// -- name: ListReconciliationQueue :many
-// -- Row shape inferred by sqlc from the view's real columns — do not guess
-// -- at this ahead of running `sqlc generate`.
-// SELECT * FROM admin_v_reconciliation_queue;
 func (q *Queries) OpenReconciliationCase(ctx context.Context, transactionID uuid.UUID) (OpenReconciliationCaseRow, error) {
 	row := q.db.QueryRowContext(ctx, openReconciliationCase, transactionID)
 	var i OpenReconciliationCaseRow
@@ -1359,9 +1431,6 @@ func (q *Queries) OpenReconciliationCase(ctx context.Context, transactionID uuid
 }
 
 const pollConfirmations = `-- name: PollConfirmations :many
-
-
-
 UPDATE transactions t
 SET confirmations = $1::bigint - t.block_height + 1,
     status = CASE WHEN $1::bigint - t.block_height + 1 >= $2::int
@@ -1396,28 +1465,6 @@ type PollConfirmationsRow struct {
 	ChainID        uuid.UUID
 }
 
-// -- name: AdvanceCursor :execrows
-// -- A halt set by ops must survive a block that was already mid-flight:
-// -- the commit advances the cursor but never flips a halted chain back to
-// -- healthy, and never clears the halt reason (stored in last_error).
-// UPDATE chain_sync_status
-// SET last_processed_height = $2,
-//
-//	last_processed_block_hash = $3,
-//	sync_status = CASE WHEN sync_status = 'halted' THEN 'halted' ELSE 'healthy' END,
-//	last_error  = CASE WHEN sync_status = 'halted' THEN last_error ELSE NULL END
-//
-// WHERE chain_id = $1;
-// -- name: DueWebhooks :many
-// SELECT id, webhook_endpoint_id, event_type, payload, delivery_status, retry_count
-// FROM webhook_events
-// WHERE delivery_status = 'pending'
-//
-//	AND (next_retry_at IS NULL OR next_retry_at <= now())
-//
-// ORDER BY created_at
-// LIMIT $1
-// FOR UPDATE SKIP LOCKED;
 // IMPLEMENTATION.md §4.2. Idempotent under concurrent poller ticks: a row
 // already flipped by a concurrent transaction no longer matches
 // status='pending' and simply won't appear here. Every returned row WAS
@@ -1603,6 +1650,20 @@ type SetChainSyncStatusParams struct {
 
 func (q *Queries) SetChainSyncStatus(ctx context.Context, arg SetChainSyncStatusParams) error {
 	_, err := q.db.ExecContext(ctx, setChainSyncStatus, arg.ChainID, arg.SyncStatus, arg.LastError)
+	return err
+}
+
+const setCustomerKYCStatus = `-- name: SetCustomerKYCStatus :exec
+UPDATE users SET kyc_status = $2 WHERE id = $1
+`
+
+type SetCustomerKYCStatusParams struct {
+	ID        uuid.UUID
+	KycStatus string
+}
+
+func (q *Queries) SetCustomerKYCStatus(ctx context.Context, arg SetCustomerKYCStatusParams) error {
+	_, err := q.db.ExecContext(ctx, setCustomerKYCStatus, arg.ID, arg.KycStatus)
 	return err
 }
 

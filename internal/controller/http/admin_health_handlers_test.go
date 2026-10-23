@@ -56,6 +56,14 @@ func getWebhookHealth(reader *fakeHealthReader, identity *usecase.AdminIdentity)
 	return rec.Code, rec.Body.String()
 }
 
+func (f *fakeHealthReader) ListCustomers(context.Context, usecase.CustomerFilter) ([]entity.Customer, error) {
+	return nil, nil
+}
+
+func (f *fakeHealthReader) GetCustomer(context.Context, string) (*entity.CustomerDetail, error) {
+	return nil, usecase.ErrCustomerNotFound
+}
+
 func decodeList(t *testing.T, body string) []map[string]any {
 	t.Helper()
 	var out []map[string]any

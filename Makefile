@@ -145,5 +145,5 @@ api-logs:
 
 admin-test:
 	@test -n "$(ADMIN_EMAIL)" || (echo "usage: make admin-test ADMIN_EMAIL=you@example.com" && exit 1)
-	ADMIN_EMAIL="$(ADMIN_EMAIL)" ./scripts/adm4-live-check.sh
+	ADMIN_EMAIL="$(ADMIN_EMAIL)" ./scripts/adm5-live-check.sh
 

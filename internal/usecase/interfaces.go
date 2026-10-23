@@ -79,6 +79,11 @@ type AdminMutationTx interface {
 	HaltChain(ctx context.Context, meta AdminMutationMeta, chainID, reason string) error
 	// ResumeChain clears the halt; the ingester restarts from the cursor.
 	ResumeChain(ctx context.Context, meta AdminMutationMeta, chainID string) error
+
+	// SetCustomerKYCStatus moves a customer's kyc_status within the CHECK
+	// vocabulary (FR-TEN-3), audited with a before/after diff. A no-op change
+	// returns ErrKYCStatusUnchanged and writes nothing.
+	SetCustomerKYCStatus(ctx context.Context, meta AdminMutationMeta, customerID string, status KYCStatus, note string) error
 }
 
 type AdminMutationTxBeginner interface {
@@ -177,4 +182,7 @@ type AdminReader interface {
 	ListReconciliationQueue(ctx context.Context) ([]entity.ReconciliationQueueItem, error)
 	ListChainHealth(ctx context.Context) ([]entity.ChainHealth, error)
 	ListWebhookHealth(ctx context.Context) ([]entity.WebhookEndpointHealth, error)
+
+	ListCustomers(ctx context.Context, f CustomerFilter) ([]entity.Customer, error)
+	GetCustomer(ctx context.Context, customerID string) (*entity.CustomerDetail, error)
 }

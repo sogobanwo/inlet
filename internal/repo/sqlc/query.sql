@@ -411,3 +411,22 @@ SELECT endpoint_id, owner_email, url, active,
        COALESCE(EXTRACT(EPOCH FROM (now() - oldest_pending_at)), 0)::bigint AS oldest_pending_age_seconds
 FROM admin_v_webhook_health
 ORDER BY failed DESC, pending DESC;
+
+-- name: ListCustomers :many
+SELECT id, email, org_name, kyc_status, created_at, updated_at
+FROM users
+WHERE (sqlc.narg(kyc_status)::text IS NULL OR kyc_status = sqlc.narg(kyc_status))
+ORDER BY created_at DESC, id
+LIMIT sqlc.arg(limit_count) OFFSET sqlc.arg(offset_count);
+
+-- name: GetCustomer :one
+SELECT u.id, u.email, u.org_name, u.kyc_status, u.created_at, u.updated_at,
+       (SELECT count(*) FROM wallets w WHERE w.user_id = u.id) AS wallet_count
+FROM users u
+WHERE u.id = $1;
+
+-- name: GetCustomerKYCForUpdate :one
+SELECT kyc_status FROM users WHERE id = $1 FOR UPDATE;
+
+-- name: SetCustomerKYCStatus :exec
+UPDATE users SET kyc_status = $2 WHERE id = $1;

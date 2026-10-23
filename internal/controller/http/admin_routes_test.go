@@ -45,6 +45,8 @@ type fakeAdminMutationTx struct {
 
 	haltChainFn   func(ctx context.Context, meta usecase.AdminMutationMeta, chainID, reason string) error
 	resumeChainFn func(ctx context.Context, meta usecase.AdminMutationMeta, chainID string) error
+
+	setCustomerKYCStatusFn func(ctx context.Context, meta usecase.AdminMutationMeta, customerID string, status usecase.KYCStatus, note string) error
 }
 
 func (f *fakeAdminMutationTx) CreateMonitoredAccount(ctx context.Context, meta usecase.AdminMutationMeta, chainID, address string) (string, error) {
@@ -95,6 +97,13 @@ func (f *fakeAdminMutationTxBeginner) BeginAdminMutationTx(_ context.Context) (u
 		return nil, f.beginErr
 	}
 	return f.tx, nil
+}
+
+func (f *fakeAdminMutationTx) SetCustomerKYCStatus(ctx context.Context, meta usecase.AdminMutationMeta, customerID string, status usecase.KYCStatus, note string) error {
+	if f.setCustomerKYCStatusFn != nil {
+		return f.setCustomerKYCStatusFn(ctx, meta, customerID, status, note)
+	}
+	return nil
 }
 
 func (f *fakeAdminMutationTx) CreateStaff(ctx context.Context, meta usecase.AdminMutationMeta, email, displayName string, role usecase.AdminRole) (string, string, error) {

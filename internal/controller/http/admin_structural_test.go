@@ -14,7 +14,7 @@ import (
 )
 
 // trackingAdminMutationTx wraps fakeAdminMutationTx, additionally recording
-// whether ANY mutation method was invoked — used to prove, per real
+// whether ANY mutation method was invoked used to prove, per real
 // registered route, that the handler actually goes through
 // usecase.AdminMutationTx rather than some other path.
 type trackingAdminMutationTx struct {
@@ -82,6 +82,11 @@ func (t *trackingAdminMutationTx) WriteOffReconciliationCase(ctx context.Context
 	return t.fakeAdminMutationTx.WriteOffReconciliationCase(ctx, meta, caseID, note)
 }
 
+func (t *trackingAdminMutationTx) SetCustomerKYCStatus(ctx context.Context, meta usecase.AdminMutationMeta, customerID string, status usecase.KYCStatus, note string) error {
+	t.invoked = true
+	return t.fakeAdminMutationTx.SetCustomerKYCStatus(ctx, meta, customerID, status, note)
+}
+
 type trackingAdminMutationTxBeginner struct {
 	tx *trackingAdminMutationTx
 }
@@ -145,7 +150,9 @@ func TestStructural_EveryAdminMutationRouteGoesThroughAuditedTx(t *testing.T) {
 				"transaction_id":"tx-1",
 				"assignee_admin_id":"admin-2",
 				"deposit_route_id":"route-1",
-				"note":"resolved"
+				"note":"resolved",
+				"reason":"routine maintenance",
+				"status":"verified"
 			}`
 
 			req := httptest.NewRequest(route.Method, path, strings.NewReader(body))
