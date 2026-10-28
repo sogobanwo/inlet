@@ -103,6 +103,58 @@ services:
     networks:
       - inlet-network
 
+  # OPS-1 metrics exporter. Reads only the three admin monitoring views (role
+  # svc_metrics). No "ports:" on purpose: /metrics is unauthenticated, so it is
+  # reachable only from inside inlet-network (Prometheus scrapes it there).
+  exporter:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE: exporter
+    env_file: [.env]
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: svc_metrics
+      POSTGRES_PASSWORD: metrics_secret_change_me
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    networks:
+      - inlet-network
+
+  # OPS-1 monitoring stack. Opt-in: `docker compose --profile monitoring up -d`.
+  # Both UIs are published on localhost only; neither has authentication.
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    profiles: ["monitoring"]
+    volumes:
+      - ./ops/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./ops/alerts:/etc/prometheus/alerts:ro
+    ports:
+      - "127.0.0.1:9090:9090"
+    depends_on:
+      - exporter
+      - alertmanager
+    restart: unless-stopped
+    networks:
+      - inlet-network
+
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    profiles: ["monitoring"]
+    volumes:
+      - ./ops/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    ports:
+      - "127.0.0.1:9093:9093"
+    restart: unless-stopped
+    networks:
+      - inlet-network
+
   postgres-test:
     image: postgres:16-alpine
     profiles: ["test"]
@@ -120,6 +172,53 @@ services:
       timeout: 3s
       retries: 5
       start_period: 5s
+    networks:
+      - inlet-network
+
+  # OPS-2 load-test database. Opt-in: `docker compose --profile loadtest up -d postgres-load`.
+  # Unlike postgres-test (tmpfs), this one lives on a real volume so size, I/O and
+  # bloat behave like production. Settings are explicit so the baseline is
+  # reproducible; record them next to any numbers you publish.
+  # NEVER use `docker compose down -v` with this profile: remove the volume by
+  # name instead (make loadtest-reset), so the dev database volume is untouched.
+  postgres-load:
+    image: postgres:16-alpine
+    profiles: ["loadtest"]
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      - "127.0.0.1:${POSTGRES_LOAD_PORT:-5440}:5432"
+    volumes:
+      - postgres_load_data:/var/lib/postgresql/data
+    shm_size: 1g
+    command:
+      - postgres
+      - -c
+      - shared_buffers=1GB
+      - -c
+      - effective_cache_size=3GB
+      - -c
+      - work_mem=32MB
+      - -c
+      - maintenance_work_mem=512MB
+      - -c
+      - max_wal_size=8GB
+      - -c
+      - checkpoint_timeout=15min
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - track_io_timing=on
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
     networks:
       - inlet-network
 
@@ -145,6 +244,7 @@ services:
 
 volumes:
   postgres_data:
+  postgres_load_data:
 
 networks:
   inlet-network:

@@ -19,6 +19,8 @@ type Config struct {
 	Log       LogConfig
 	RateLimit RateLimitConfig
 	Stellar   StellarConfig
+	// in Config:
+	Exporter ExporterConfig
 }
 
 type AppConfig struct {
@@ -38,6 +40,10 @@ type PostgresConfig struct {
 	Password string `env:"POSTGRES_PASSWORD" env-required:"true"`
 	DBName   string `env:"POSTGRES_DB"       env-required:"true"`
 	SSLMode  string `env:"POSTGRES_SSLMODE"  env-default:"disable"`
+}
+
+type ExporterConfig struct {
+	Port string `env:"EXPORTER_PORT" env-default:"9187"`
 }
 
 // DSN renders a lib/pq connection string.

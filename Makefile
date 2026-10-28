@@ -4,7 +4,8 @@ export
 .PHONY: build run-api run-ingester run-dispatcher test test-all lint fmt tidy \
         compose-up compose-down compose-logs compose-fresh \
         migrate-up migrate-down migrate-version db-migrate smoke \
-        help test-integration swagger api-run run-swag-api
+        help test-integration swagger api-run run-swag-api \
+				loadtest loadtest-up loadtest-seed loadtest-reset
 
 # ── build ────────────────────────────────────────────────
 build:
@@ -147,3 +148,36 @@ admin-test:
 	@test -n "$(ADMIN_EMAIL)" || (echo "usage: make admin-test ADMIN_EMAIL=you@example.com" && exit 1)
 	ADMIN_EMAIL="$(ADMIN_EMAIL)" ./scripts/adm5-live-check.sh
 
+chaos-alert:
+	@test -n "$(ADMIN_EMAIL)" || (echo "usage: make chaos-alert ADMIN_EMAIL=you@example.com" && exit 1)
+	ADMIN_EMAIL="$(ADMIN_EMAIL)" ./scripts/chaos-alerts.sh
+
+execute-chaos-alert:
+	chmod +x ./scripts/chaos-alerts.sh
+
+LOAD_NETWORK := $(notdir $(CURDIR))_inlet-network
+LOAD_VOLUME  := $(notdir $(CURDIR))_postgres_load_data
+LOAD_PORT    ?= $(or $(POSTGRES_LOAD_PORT),5440)
+ROWS         ?= 100000
+PENDING      ?= 1000
+
+loadtest-up:
+	docker compose --profile loadtest up -d --wait postgres-load
+	docker run --rm --network $(LOAD_NETWORK) \
+		-v $(CURDIR)/migrations:/db/migrations \
+		-e DATABASE_URL="postgres://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@postgres-load:5432/$(POSTGRES_DB)?sslmode=disable" \
+		amacneil/dbmate:2 up
+
+loadtest-seed:
+	docker compose exec -T postgres-load psql -U $(POSTGRES_USER) -d $(POSTGRES_DB) \
+		-v rows=$(ROWS) -v pending=$(PENDING) < loadtest/seed.sql
+
+# Never `down -v` this profile: remove the one volume by name so the dev database is untouched.
+loadtest-reset:
+	docker compose --profile loadtest rm -sf postgres-load
+	docker volume rm -f $(LOAD_VOLUME)
+
+LOADTEST_URL = postgres://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@localhost:$(LOAD_PORT)/$(POSTGRES_DB)?sslmode=disable
+
+loadtest:
+	LOADTEST_DATABASE_URL="$(LOADTEST_URL)" go test -tags=loadtest ./internal/loadtest/... -v -count=1 -timeout 6h

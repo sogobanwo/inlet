@@ -1,0 +1,150 @@
+# Unit tests for inlet.rules.yml. Run from this directory:
+#   promtool check rules inlet.rules.yml
+#   promtool test rules inlet.rules.test.yml
+#
+# promtool compares labels AND annotations exactly, which is why the alert
+# annotations avoid $value: they stay deterministic and testable.
+rule_files:
+  - inlet.rules.yml
+
+evaluation_interval: 15s
+
+tests:
+  # --- chain lagging -------------------------------------------------------
+  - name: chain lagging respects the 1m for-duration and resolves
+    interval: 15s
+    input_series:
+      # age 5s for 1m, then 30s (> 5 x 5s) until 4m, then healthy again
+      - series: 'inlet_chain_cursor_age_seconds{chain="stellar"}'
+        values: "5+0x4 30+0x12 5+0x30"
+      - series: 'inlet_chain_block_time_seconds{chain="stellar"}'
+        values: "5+0x50"
+    alert_rule_test:
+      - eval_time: 60s
+        alertname: InletChainLagging
+        exp_alerts: []
+      - eval_time: 100s # breaching since 75s, but not yet for a full minute
+        alertname: InletChainLagging
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: InletChainLagging
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              chain: stellar
+            exp_annotations:
+              summary: "Chain stellar: cursor age is over 5x block time"
+              runbook_url: "https://github.com/jes-labs/inlet/blob/main/docs/IMPLEMENTATION.md#runbook-chain-lagging"
+      - eval_time: 6m
+        alertname: InletChainLagging
+        exp_alerts: []
+
+  - name: chain lagging threshold is per chain
+    interval: 15s
+    input_series:
+      # both chains are 50s behind; that is lagging at 5s block time, not at 12s
+      - series: 'inlet_chain_cursor_age_seconds{chain="stellar"}'
+        values: "50+0x40"
+      - series: 'inlet_chain_block_time_seconds{chain="stellar"}'
+        values: "5+0x40"
+      - series: 'inlet_chain_cursor_age_seconds{chain="ethereum"}'
+        values: "50+0x40"
+      - series: 'inlet_chain_block_time_seconds{chain="ethereum"}'
+        values: "12+0x40"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: InletChainLagging
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              chain: stellar
+            exp_annotations:
+              summary: "Chain stellar: cursor age is over 5x block time"
+              runbook_url: "https://github.com/jes-labs/inlet/blob/main/docs/IMPLEMENTATION.md#runbook-chain-lagging"
+
+  - name: chain lagging boundary is strictly greater than 5x
+    interval: 15s
+    input_series:
+      - series: 'inlet_chain_cursor_age_seconds{chain="stellar"}'
+        values: "25+0x40"
+      - series: 'inlet_chain_block_time_seconds{chain="stellar"}'
+        values: "5+0x40"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: InletChainLagging
+        exp_alerts: []
+
+  # --- webhook backlog -----------------------------------------------------
+  - name: webhook backlog fires only above 1h, per endpoint
+    interval: 15s
+    input_series:
+      - series: 'inlet_webhook_oldest_pending_age_seconds{endpoint_id="ep-a"}'
+        values: "3600+0x20"
+      - series: 'inlet_webhook_oldest_pending_age_seconds{endpoint_id="ep-b"}'
+        values: "3601+0x20"
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: InletWebhookBacklog
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              endpoint_id: ep-b
+            exp_annotations:
+              summary: "Webhook endpoint ep-b: oldest pending event is over 1h old"
+              runbook_url: "https://github.com/jes-labs/inlet/blob/main/docs/IMPLEMENTATION.md#runbook-webhook-backlog"
+
+  # --- reconciliation SLA --------------------------------------------------
+  - name: reconciliation SLA does not fire at exactly 48h
+    interval: 15s
+    input_series:
+      - series: "inlet_reconciliation_oldest_unassigned_age_seconds"
+        values: "172800+0x20"
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: InletReconciliationSLA
+        exp_alerts: []
+
+  - name: reconciliation SLA pages above 48h
+    interval: 15s
+    input_series:
+      - series: "inlet_reconciliation_oldest_unassigned_age_seconds"
+        values: "172801+0x20"
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: InletReconciliationSLA
+        exp_alerts:
+          - exp_labels:
+              severity: page
+            exp_annotations:
+              summary: "Reconciliation queue: an unassigned item is over 48h old"
+              runbook_url: "https://github.com/jes-labs/inlet/blob/main/docs/IMPLEMENTATION.md#runbook-reconciliation-sla"
+
+  # --- the pipeline watching itself ---------------------------------------
+  - name: missing exporter metrics page
+    interval: 15s
+    input_series: []
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: InletMetricsStale
+        exp_alerts:
+          - exp_labels:
+              severity: page
+            exp_annotations:
+              summary: "Inlet exporter has not completed a scrape recently; runbook alerts cannot fire"
+              runbook_url: "https://github.com/jes-labs/inlet/blob/main/docs/IMPLEMENTATION.md#runbook-alerting-pipeline"
+
+  - name: a stale last-success timestamp pages
+    interval: 15s
+    input_series:
+      # last success at t=0 and never updated again
+      - series: "inlet_exporter_last_success_timestamp_seconds"
+        values: "0+0x40"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: InletMetricsStale
+        exp_alerts:
+          - exp_labels:
+              severity: page
+            exp_annotations:
+              summary: "Inlet exporter has not completed a scrape recently; runbook alerts cannot fire"
+              runbook_url: "https://github.com/jes-labs/inlet/blob/main/docs/IMPLEMENTATION.md#runbook-alerting-pipeline"
