@@ -1,11 +1,11 @@
 # Implementation Guide — Chain-Agnostic Deposit Monitoring Platform
 
-| | |
-|---|---|
-| **Date** | July 14, 2026 |
-| **Stack** | Go services · PostgreSQL 15+ (developed/tested on 16) |
-| **Authoritative schema** | `schema_v3.sql` (v3.1) — migrations baseline |
-| **Companion docs** | `PRD.md` · `FRD.md` (requirement IDs referenced throughout) |
+|                          |                                                             |
+| ------------------------ | ----------------------------------------------------------- |
+| **Date**                 | July 14, 2026                                               |
+| **Stack**                | Go services · PostgreSQL 15+ (developed/tested on 16)       |
+| **Authoritative schema** | `schema_v3.sql` (v3.1) — migrations baseline                |
+| **Companion docs**       | `PRD.md` · `FRD.md` (requirement IDs referenced throughout) |
 
 ---
 
@@ -126,10 +126,10 @@ Status at insert: `pending` when below `FinalityDepth()` (or mempool-seen, with 
 
 ### 4.1 Reorg handling (EVM family)
 
-On receiving block *h* whose `Parent` ≠ stored hash at *h−1*:
+On receiving block _h_ whose `Parent` ≠ stored hash at _h−1_:
 
 1. Walk back to the fork point comparing stored hashes.
-2. For each abandoned block hash *B*: `UPDATE transactions SET status='orphaned' WHERE chain_id=$1 AND block_hash=$B` — served by `idx_transactions_block_hash`; rows are never deleted (FR-REO-2).
+2. For each abandoned block hash _B_: `UPDATE transactions SET status='orphaned' WHERE chain_id=$1 AND block_hash=$B` — served by `idx_transactions_block_hash`; rows are never deleted (FR-REO-2).
 3. Rewind the cursor to the fork point; rescan the canonical branch.
 4. Re-mined transfers hit the same `(chain_id, tx_hash, event_index)` identity → `UPDATE ... SET status, block_height, block_hash, confirmations = 0` in place (exactly the T9 flow). Transfers not re-mined stay `orphaned`; if their inclusion later fails permanently, mark `failed`.
 
@@ -204,12 +204,21 @@ Block coordinates are deliberately excluded: a post-anchor re-mine changes `bloc
   "event_id": "5f0c…",
   "occurred_at": "2026-07-14T10:32:11Z",
   "data": {
-    "transfer_id": "…", "chain": "stellar", "tx_hash": "…", "event_index": 0,
-    "outer_tx_hash": null, "asset": {"symbol": "XLM", "decimals": 7},
-    "amount_raw": "25000000", "from": "GAAA…", "to": "GA7Q…",
-    "memo_type": "id", "memo": "1001",
-    "wallet_id": "…", "deposit_route_id": "…",
-    "block_height": 5002, "confirmations": 1
+    "transfer_id": "…",
+    "chain": "stellar",
+    "tx_hash": "…",
+    "event_index": 0,
+    "outer_tx_hash": null,
+    "asset": { "symbol": "XLM", "decimals": 7 },
+    "amount_raw": "25000000",
+    "from": "GAAA…",
+    "to": "GA7Q…",
+    "memo_type": "id",
+    "memo": "1001",
+    "wallet_id": "…",
+    "deposit_route_id": "…",
+    "block_height": 5002,
+    "confirmations": 1
   }
 }
 ```
@@ -226,14 +235,14 @@ Receivers must verify the HMAC and reject `|now − t| > 300s`. 2xx → `deliver
 
 **Public API** (auth: `Authorization: Bearer <raw key>` → SHA-256 → `api_keys.key_hash` lookup; environment scoping from the key row):
 
-| Method & path | Purpose |
-|---|---|
-| `POST /v1/wallets` · `GET /v1/wallets/:id` | customer wallet lifecycle |
-| `POST /v1/wallets/:id/deposit-routes` | allocate route (§6); returns address + memo instructions |
-| `GET /v1/deposit-routes/:id` · `DELETE …` | inspect / deactivate (never hard-delete — FR-RTE-6) |
-| `GET /v1/transfers?wallet_id=&status=&memo=` | list; filters ride the partial indexes |
-| `GET /v1/transfers/:id` · `GET /v1/transfers/:id/proof` | detail; Merkle proof + anchor pointer (P1) |
-| `POST /v1/webhook-endpoints` · `GET/DELETE …` | delivery targets; secret returned once |
+| Method & path                                           | Purpose                                                  |
+| ------------------------------------------------------- | -------------------------------------------------------- |
+| `POST /v1/wallets` · `GET /v1/wallets/:id`              | customer wallet lifecycle                                |
+| `POST /v1/wallets/:id/deposit-routes`                   | allocate route (§6); returns address + memo instructions |
+| `GET /v1/deposit-routes/:id` · `DELETE …`               | inspect / deactivate (never hard-delete — FR-RTE-6)      |
+| `GET /v1/transfers?wallet_id=&status=&memo=`            | list; filters ride the partial indexes                   |
+| `GET /v1/transfers/:id` · `GET /v1/transfers/:id/proof` | detail; Merkle proof + anchor pointer (P1)               |
+| `POST /v1/webhook-endpoints` · `GET/DELETE …`           | delivery targets; secret returned once                   |
 
 Base-unit `amount_raw` is returned as a **string** (uint256 exceeds JSON number safety) alongside `decimals`.
 
@@ -263,11 +272,56 @@ test "$(grep -c ' OK: ' out.log)" -eq 36
 
 ## 12. Runbook Stubs
 
-- **Chain lagging:** alert when `admin_v_chain_health.cursor_age` > 5× block time; check adapter logs / RPC provider; cursor is the resume point — restart is always safe (FR-ING-9).
-- **Halt a chain:** set `chain_sync_status.sync_status='halted'` (+ reason in `last_error`); adapters stop at the next block boundary. `chains.active=false` additionally hides it from provisioning.
-- **Webhook backlog:** alert on `oldest_pending_at` > 1h; usually one dead customer endpoint — deactivate it, `failed` rows are the customer's replay list.
-- **Reconciliation SLA:** page when `admin_v_reconciliation_queue` max age > 48h with no assigned case.
-- **Reorg storm (EVM):** expect `orphaned` spikes; T9 semantics mean no manual repair — verify re-mine rate, watch batcher exclusion of un-final rows.
+Alerts are defined in `ops/alerts/inlet.rules.yml`; each links to its heading below. The `Halt a chain` and `Reorg storm` entries are not alert-driven and stay as bullets.
+
+### Runbook: chain lagging
+
+**Alert:** `InletChainLagging` (warning) fires when `admin_v_chain_health.cursor_age` is more than 5x the chain's `block_time_seconds` for one minute.
+
+**Meaning:** the ingester has stopped committing blocks at the expected rate, so deposits are detected late. Nothing is lost: the cursor is the resume point, and restarting the ingester is always safe (FR-ING-9).
+
+1. `GET /admin/chain-health` and read `sync_status`, `last_error` and `cursor_age_seconds` for the chain.
+2. **`halted`:** someone halted it. `last_error` holds the reason, and `chain.halt` in `admin_audit_log` says who. If the halt was deliberate, this alert is expected; resume with `POST /admin/chains/{id}/resume` when the work is done.
+3. **`lagging` with a `last_error`:** a block failed to process and is being retried from the persisted cursor (it is never skipped). Read the ingester logs for the cause.
+4. **No error, cursor not moving:** look for `Stellar stream stalled` warnings (the 30s no-ledger watchdog). That points at the RPC provider or the network. Check the provider's status; restarting the ingester is safe.
+
+**Resolved when:** `cursor_age_seconds` drops back under 5x block time. After an outage the backlog replays quickly and heights stay contiguous.
+
+### Runbook: webhook backlog
+
+**Alert:** `InletWebhookBacklog` (warning) fires when an active endpoint's oldest pending event (`oldest_pending_at`) is older than 1 hour.
+
+**Meaning:** deliveries to that customer's endpoint keep failing. Retries back off at 1m, 5m, 30m, 2h and 12h; after the fifth failure an event becomes `failed` and terminal.
+
+1. `GET /admin/webhook-health` and find the endpoint with the old `oldest_pending_at`. Usually it is one dead customer endpoint.
+2. Check the dispatcher logs and the event's `failure_reason` (for example an SSRF policy refusal or a non-HTTPS URL, which fail terminally on the first attempt).
+3. Contact the customer. If the endpoint is abandoned, deactivate it: customers can do it with `DELETE /v1/webhook-endpoints/{id}`. There is currently no staff-side endpoint for this, so a staff deactivation is a direct database update (tracked as a follow-up).
+
+`failed` events are the customer's replay list. Events that are still pending on a deactivated endpoint are never claimed and are excluded from this alert.
+
+### Runbook: reconciliation SLA
+
+**Alert:** `InletReconciliationSLA` (page) fires when the oldest unrouted transfer with no assigned admin is older than 48 hours. Resolved and written-off cases are excluded.
+
+**Meaning:** a deposit with an unknown or wrong memo is waiting for a human and has missed the SLA.
+
+1. `GET /admin/reconciliation-queue` and pick the oldest item with no `assigned_admin_id`.
+2. Open a case if there is none (`POST /admin/reconciliation-cases`), then assign an owner (`POST /admin/reconciliation-cases/{id}/assign`). Assigning stops the SLA clock for that item.
+3. Finish it either by routing it to the right deposit route (`.../{id}/resolve`) or by writing it off with a note (`.../{id}/write-off`).
+
+### Runbook: alerting pipeline
+
+**Alert:** `InletMetricsStale` (page) fires when the metrics exporter has not completed a scrape recently, or its metrics are missing. While it fires, the three alerts above cannot fire.
+
+1. Check the exporter container and its logs, and Prometheus's targets page for the `inlet-exporter` job.
+2. From inside the network, `GET /metrics` on the exporter. A 500 means it cannot read a monitoring view.
+3. Check database reachability and that the `svc_metrics` role still has `SELECT` on `admin_v_chain_health`, `admin_v_webhook_health` and `admin_v_reconciliation_queue`.
+
+### Other procedures
+
+- **RPC redundancy:** see the section above; sustained provider failure halts the chain and sets `last_error`.
+- **Halt a chain:** `POST /admin/chains/{id}/halt` with a reason (ops/superadmin). Adapters stop at the next block boundary; resume with `POST /admin/chains/{id}/resume`. `chains.active=false` additionally hides the chain from provisioning.
+- **Reorg storm (EVM):** expect `orphaned` spikes; T9 semantics mean no manual repair. Verify the re-mine rate and watch batcher exclusion of non-final rows.
 
 ## 13. Testing Strategy
 

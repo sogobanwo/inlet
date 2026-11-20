@@ -1,0 +1,53 @@
+# Alert rules for the section 12 runbook (docs/IMPLEMENTATION.md).
+#
+# Thresholds live here, not in the exporter, so they can be tuned without a
+# redeploy. The exporter (cmd/exporter) publishes raw ages read from
+# admin_v_chain_health, admin_v_webhook_health and admin_v_reconciliation_queue.
+#
+# Severity follows the runbook wording: only the reconciliation SLA says "page".
+# Every alert carries a runbook_url that must resolve to a heading in
+# docs/IMPLEMENTATION.md (checked by scripts/check-runbook-links.sh).
+groups:
+  - name: inlet-runbook
+    rules:
+      - alert: InletChainLagging
+        # cursor_age > 5x block time. Block time is per chain, so Stellar (5s)
+        # alerts at 25s and a 12s chain at 60s. Exported only for active chains.
+        expr: inlet_chain_cursor_age_seconds > on(chain) (5 * inlet_chain_block_time_seconds)
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Chain {{ $labels.chain }}: cursor age is over 5x block time"
+          runbook_url: "https://github.com/jes-labs/inlet/blob/main/docs/IMPLEMENTATION.md#runbook-chain-lagging"
+
+      - alert: InletWebhookBacklog
+        # oldest pending event older than 1h on an ACTIVE endpoint. Pending
+        # events on deactivated endpoints are excluded by the exporter.
+        expr: inlet_webhook_oldest_pending_age_seconds > 3600
+        labels:
+          severity: warning
+        annotations:
+          summary: "Webhook endpoint {{ $labels.endpoint_id }}: oldest pending event is over 1h old"
+          runbook_url: "https://github.com/jes-labs/inlet/blob/main/docs/IMPLEMENTATION.md#runbook-webhook-backlog"
+
+      - alert: InletReconciliationSLA
+        # oldest unrouted transfer with no assigned case, older than 48h.
+        expr: inlet_reconciliation_oldest_unassigned_age_seconds > 48 * 3600
+        labels:
+          severity: page
+        annotations:
+          summary: "Reconciliation queue: an unassigned item is over 48h old"
+          runbook_url: "https://github.com/jes-labs/inlet/blob/main/docs/IMPLEMENTATION.md#runbook-reconciliation-sla"
+
+      - alert: InletMetricsStale
+        # If the exporter dies, the three alerts above go silent. This one
+        # fires when the exporter has not completed a scrape recently, or its
+        # metrics are missing entirely.
+        expr: (time() - inlet_exporter_last_success_timestamp_seconds > 120) or absent(inlet_exporter_last_success_timestamp_seconds)
+        for: 2m
+        labels:
+          severity: page
+        annotations:
+          summary: "Inlet exporter has not completed a scrape recently; runbook alerts cannot fire"
+          runbook_url: "https://github.com/jes-labs/inlet/blob/main/docs/IMPLEMENTATION.md#runbook-alerting-pipeline"

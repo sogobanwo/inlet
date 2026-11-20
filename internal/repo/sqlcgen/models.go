@@ -56,6 +56,7 @@ type AdminVChainHealth struct {
 	CursorAge              int32
 	PendingTransfers       int64
 	UnroutedTransfers      int64
+	BlockTimeSeconds       int32
 }
 
 type AdminVDailyVolume struct {
@@ -133,6 +134,7 @@ type Chain struct {
 	SupportsMemo          bool
 	Active                bool
 	CreatedAt             time.Time
+	BlockTimeSeconds      int32
 }
 
 type ChainSyncStatus struct {
