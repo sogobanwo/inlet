@@ -92,6 +92,18 @@ func TestExplain_HotQueriesStayOnTheirIndexes(t *testing.T) {
 			noSeqScan: []string{"transactions"}, anyIndex: []string{"transactions_pkey"},
 		},
 		{
+			name:      "FK lookup when a transaction is deleted (webhook_events.transaction_id)",
+			sql:       `UPDATE webhook_events SET transaction_id = NULL WHERE transaction_id = $1`,
+			args:      []any{txID},
+			noSeqScan: []string{"webhook_events"}, anyIndex: []string{"idx_webhook_events_transaction_id"},
+			note: "the lookup Postgres runs for ON DELETE SET NULL once per deleted transaction; without an index each delete scans every event (migration 000016)",
+		},
+		{
+			name: "ActiveEndpointsForDepositRoute (poller, per confirmed transfer)", sql: shippedSQL(t, "ActiveEndpointsForDepositRoute"),
+			args: []any{r.id},
+			note: "webhook_endpoints is small at this seed (a seq scan is the right plan here), so report-only; it matters as endpoints grow (migration 000017)",
+		},
+		{
 			name: "admin_v_chain_health (API and exporter)", sql: `SELECT * FROM admin_v_chain_health`,
 			noSeqScan:  []string{"transactions"},
 			allIndexes: []string{"idx_transactions_pending", "idx_transactions_unrouted"},
