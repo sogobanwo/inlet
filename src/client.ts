@@ -1,5 +1,6 @@
 import { InletApiError } from "./errors.js";
 import type {
+  CreateDepositRouteParams,
   DepositRoute,
   ListTransfersParams,
   Transfer,
@@ -54,7 +55,11 @@ export class InletClient {
   constructor(opts: InletClientOptions) {
     if (!opts.apiKey) throw new Error("InletClient: apiKey is required");
     this.apiKey = opts.apiKey;
-    this.baseUrl = (opts.baseUrl ?? "https://api.inlet.example").replace(
+    const envBaseUrl =
+      typeof process !== "undefined" && process?.env
+        ? process.env.INLET_BASE_URL
+        : undefined;
+    this.baseUrl = (opts.baseUrl ?? envBaseUrl ?? "https://api.inlet.example").replace(
       /\/+$/,
       "",
     );
@@ -99,7 +104,7 @@ export class InletClient {
   }
 
   readonly wallets = {
-    create: (body: { label?: string }): Promise<Wallet> =>
+    create: (body: { label?: string } = {}): Promise<Wallet> =>
       this.request("POST", "/v1/wallets", { body }),
     get: (id: string): Promise<Wallet> =>
       this.request("GET", `/v1/wallets/${encodeURIComponent(id)}`),
@@ -108,12 +113,12 @@ export class InletClient {
   readonly depositRoutes = {
     create: (
       walletId: string,
-      body: Record<string, never> = {},
+      body: CreateDepositRouteParams = {},
     ): Promise<DepositRoute> =>
       this.request(
         "POST",
         `/v1/wallets/${encodeURIComponent(walletId)}/deposit-routes`,
-        { body },
+        { body: { chain: body.chain ?? "stellar" } },
       ),
     get: (id: string): Promise<DepositRoute> =>
       this.request("GET", `/v1/deposit-routes/${encodeURIComponent(id)}`),
@@ -122,16 +127,39 @@ export class InletClient {
   };
 
   readonly transfers = {
-    list: (params: ListTransfersParams = {}): Promise<{ items: Transfer[] }> =>
-      this.request("GET", "/v1/transfers", {
-        query: {
-          wallet_id: params.walletId,
-          status: params.status,
-          memo: params.memo,
+    list: async (
+      params: ListTransfersParams = {},
+    ): Promise<{ items: Transfer[]; data?: Transfer[] }> => {
+      const res = await this.request<{ items?: Transfer[]; data?: Transfer[] }>(
+        "GET",
+        "/v1/transfers",
+        {
+          query: {
+            wallet_id: params.walletId,
+            status: params.status,
+            memo: params.memo,
+            limit: params.limit !== undefined ? String(params.limit) : undefined,
+            offset: params.offset !== undefined ? String(params.offset) : undefined,
+          },
         },
-      }),
-    get: (id: string): Promise<Transfer> =>
-      this.request("GET", `/v1/transfers/${encodeURIComponent(id)}`),
+      );
+      const items = res.items ?? res.data ?? [];
+      const out: { items: Transfer[]; data?: Transfer[] } = { items };
+      if (res.data !== undefined) {
+        out.data = items;
+      }
+      return out;
+    },
+    get: async (id: string): Promise<Transfer> => {
+      const res = await this.request<Transfer | { data: Transfer }>(
+        "GET",
+        `/v1/transfers/${encodeURIComponent(id)}`,
+      );
+      if (res && typeof res === "object" && "data" in res && res.data) {
+        return res.data;
+      }
+      return res as Transfer;
+    },
     proof: (id: string): Promise<TransferProof> =>
       this.request("GET", `/v1/transfers/${encodeURIComponent(id)}/proof`),
   };

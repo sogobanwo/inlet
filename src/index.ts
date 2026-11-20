@@ -15,6 +15,7 @@ export { computeLeaf, verifyProof, verifyTransferProof } from "./merkle.js";
 export type { LeafFields } from "./merkle.js";
 export { formatBaseUnits, parseToBaseUnits } from "./amounts.js";
 export type {
+  CreateDepositRouteParams,
   DepositRoute,
   ListTransfersParams,
   MemoType,
@@ -24,4 +25,6 @@ export type {
   TransferStatus,
   Wallet,
   WebhookEndpoint,
+  WebhookEvent,
+  WebhookTransferData,
 } from "./types.js";

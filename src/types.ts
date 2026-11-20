@@ -11,6 +11,11 @@ export interface Wallet {
   createdAt: string;
 }
 
+export interface CreateDepositRouteParams {
+  /** The chain to allocate the route on (e.g. "stellar", "ethereum"). Defaults to "stellar". */
+  chain?: string;
+}
+
 export interface DepositRoute {
   id: string;
   monitoredAccountId: string;
@@ -36,8 +41,10 @@ export interface Transfer {
   txHash: string;
   eventIndex: number;
   outerTxHash?: string | null;
-  fromAddress: string;
-  toAddress: string;
+  fromAddress?: string;
+  toAddress?: string;
+  from?: string;
+  to?: string;
   memoType?: MemoType | null;
   memo?: string | null;
   /** Base units as a decimal string — uint256-safe. Never parseFloat this. */
@@ -76,4 +83,31 @@ export interface ListTransfersParams {
   walletId?: string;
   status?: TransferStatus;
   memo?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface WebhookTransferData {
+  transferId: string;
+  chain: string;
+  txHash: string;
+  eventIndex: number;
+  outerTxHash?: string | null;
+  asset?: { symbol: string; decimals: number };
+  amountRaw: string;
+  from: string;
+  to: string;
+  memoType?: MemoType | null;
+  memo?: string | null;
+  walletId?: string | null;
+  depositRouteId?: string | null;
+  blockHeight?: number | null;
+  confirmations: number;
+}
+
+export interface WebhookEvent<T = WebhookTransferData> {
+  eventType: string;
+  eventId: string;
+  occurredAt: string;
+  data: T;
 }
