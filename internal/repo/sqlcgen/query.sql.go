@@ -226,6 +226,87 @@ func (q *Queries) AssignReconciliationCase(ctx context.Context, arg AssignReconc
 	return err
 }
 
+const blockHeaderAtHeight = `-- name: BlockHeaderAtHeight :one
+SELECT block_hash, parent_hash FROM chain_block_headers
+WHERE chain_id = $1 AND height = $2
+`
+
+type BlockHeaderAtHeightParams struct {
+	ChainID uuid.UUID
+	Height  int64
+}
+
+type BlockHeaderAtHeightRow struct {
+	BlockHash  string
+	ParentHash string
+}
+
+func (q *Queries) BlockHeaderAtHeight(ctx context.Context, arg BlockHeaderAtHeightParams) (BlockHeaderAtHeightRow, error) {
+	row := q.db.QueryRowContext(ctx, blockHeaderAtHeight, arg.ChainID, arg.Height)
+	var i BlockHeaderAtHeightRow
+	err := row.Scan(&i.BlockHash, &i.ParentHash)
+	return i, err
+}
+
+const candidatesForMerkleBatch = `-- name: CandidatesForMerkleBatch :many
+SELECT t.id, t.chain_id, t.tx_hash, t.event_index, t.from_address, t.to_address,
+       t.amount_raw, t.asset_id, t.status, t.confirmations
+FROM transactions t
+JOIN chains c ON c.id = t.chain_id
+WHERE t.merkle_batch_id IS NULL
+  AND t.status = 'confirmed'
+  AND t.confirmations >= c.confirmations_required
+ORDER BY t.created_at ASC
+LIMIT $1
+`
+
+type CandidatesForMerkleBatchRow struct {
+	ID            uuid.UUID
+	ChainID       uuid.UUID
+	TxHash        string
+	EventIndex    int32
+	FromAddress   string
+	ToAddress     string
+	AmountRaw     string
+	AssetID       uuid.UUID
+	Status        string
+	Confirmations int32
+}
+
+func (q *Queries) CandidatesForMerkleBatch(ctx context.Context, limit int32) ([]CandidatesForMerkleBatchRow, error) {
+	rows, err := q.db.QueryContext(ctx, candidatesForMerkleBatch, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CandidatesForMerkleBatchRow
+	for rows.Next() {
+		var i CandidatesForMerkleBatchRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ChainID,
+			&i.TxHash,
+			&i.EventIndex,
+			&i.FromAddress,
+			&i.ToAddress,
+			&i.AmountRaw,
+			&i.AssetID,
+			&i.Status,
+			&i.Confirmations,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const chainByName = `-- name: ChainByName :one
 SELECT id, confirmations_required FROM chains WHERE name = $1 AND active
 `
@@ -239,6 +320,24 @@ func (q *Queries) ChainByName(ctx context.Context, name string) (ChainByNameRow,
 	row := q.db.QueryRowContext(ctx, chainByName, name)
 	var i ChainByNameRow
 	err := row.Scan(&i.ID, &i.ConfirmationsRequired)
+	return i, err
+}
+
+const chainSyncCursor = `-- name: ChainSyncCursor :one
+SELECT sync_status, last_processed_height, COALESCE(last_processed_block_hash, '')::text AS last_processed_block_hash
+FROM chain_sync_status WHERE chain_id = $1
+`
+
+type ChainSyncCursorRow struct {
+	SyncStatus             string
+	LastProcessedHeight    int64
+	LastProcessedBlockHash string
+}
+
+func (q *Queries) ChainSyncCursor(ctx context.Context, chainID uuid.UUID) (ChainSyncCursorRow, error) {
+	row := q.db.QueryRowContext(ctx, chainSyncCursor, chainID)
+	var i ChainSyncCursorRow
+	err := row.Scan(&i.SyncStatus, &i.LastProcessedHeight, &i.LastProcessedBlockHash)
 	return i, err
 }
 
@@ -868,7 +967,12 @@ INSERT INTO transactions (
     tx_hash, event_index, outer_tx_hash, from_address, to_address,
     memo_type, memo, amount_raw, status, block_height, block_hash, confirmations)
 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
-ON CONFLICT (chain_id, tx_hash, event_index) DO NOTHING
+ON CONFLICT (chain_id, tx_hash, event_index) DO UPDATE
+SET status = EXCLUDED.status,
+    block_height = EXCLUDED.block_height,
+    block_hash = EXCLUDED.block_hash,
+    confirmations = 0
+WHERE transactions.status = 'orphaned'
 RETURNING id
 `
 
@@ -1352,6 +1456,27 @@ func (q *Queries) LockAccountForRouteCreation(ctx context.Context, dollar_1 stri
 	return err
 }
 
+const markPermanentlyExcludedFailed = `-- name: MarkPermanentlyExcludedFailed :execrows
+UPDATE transactions
+SET status = 'failed'
+WHERE chain_id = $1
+  AND status = 'orphaned'
+  AND block_height <= $2
+`
+
+type MarkPermanentlyExcludedFailedParams struct {
+	ChainID     uuid.UUID
+	BlockHeight sql.NullInt64
+}
+
+func (q *Queries) MarkPermanentlyExcludedFailed(ctx context.Context, arg MarkPermanentlyExcludedFailedParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, markPermanentlyExcludedFailed, arg.ChainID, arg.BlockHeight)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const markWebhookDelivered = `-- name: MarkWebhookDelivered :exec
 UPDATE webhook_events
 SET delivery_status = 'delivered', delivered_at = now(), last_attempted_at = now()
@@ -1428,6 +1553,25 @@ func (q *Queries) OpenReconciliationCase(ctx context.Context, transactionID uuid
 	var i OpenReconciliationCaseRow
 	err := row.Scan(&i.ID, &i.Status, &i.OpenedAt)
 	return i, err
+}
+
+const orphanTransfersByBlockHash = `-- name: OrphanTransfersByBlockHash :execrows
+UPDATE transactions
+SET status = 'orphaned'
+WHERE chain_id = $1 AND block_hash = $2 AND status != 'orphaned'
+`
+
+type OrphanTransfersByBlockHashParams struct {
+	ChainID   uuid.UUID
+	BlockHash sql.NullString
+}
+
+func (q *Queries) OrphanTransfersByBlockHash(ctx context.Context, arg OrphanTransfersByBlockHashParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, orphanTransfersByBlockHash, arg.ChainID, arg.BlockHash)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const pollConfirmations = `-- name: PollConfirmations :many
@@ -1507,6 +1651,34 @@ func (q *Queries) PollConfirmations(ctx context.Context, arg PollConfirmationsPa
 		return nil, err
 	}
 	return items, nil
+}
+
+const recordBlockHeader = `-- name: RecordBlockHeader :exec
+
+INSERT INTO chain_block_headers (chain_id, height, block_hash, parent_hash)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (chain_id, height) DO UPDATE
+SET block_hash = EXCLUDED.block_hash, parent_hash = EXCLUDED.parent_hash
+`
+
+type RecordBlockHeaderParams struct {
+	ChainID    uuid.UUID
+	Height     int64
+	BlockHash  string
+	ParentHash string
+}
+
+// =====================================================================
+// ============================ EVM & REORG RECONCILER (§4.1) ===========
+// =====================================================================
+func (q *Queries) RecordBlockHeader(ctx context.Context, arg RecordBlockHeaderParams) error {
+	_, err := q.db.ExecContext(ctx, recordBlockHeader,
+		arg.ChainID,
+		arg.Height,
+		arg.BlockHash,
+		arg.ParentHash,
+	)
+	return err
 }
 
 const recordChainSyncError = `-- name: RecordChainSyncError :exec
@@ -1615,6 +1787,29 @@ func (q *Queries) ResolveRoute(ctx context.Context, arg ResolveRouteParams) (uui
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const rewindCursor = `-- name: RewindCursor :execrows
+UPDATE chain_sync_status
+SET last_processed_height = $2,
+    last_processed_block_hash = $3,
+    sync_status = 'healthy',
+    last_error = NULL
+WHERE chain_id = $1
+`
+
+type RewindCursorParams struct {
+	ChainID                uuid.UUID
+	LastProcessedHeight    int64
+	LastProcessedBlockHash sql.NullString
+}
+
+func (q *Queries) RewindCursor(ctx context.Context, arg RewindCursorParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, rewindCursor, arg.ChainID, arg.LastProcessedHeight, arg.LastProcessedBlockHash)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const routeTransactionForReconciliation = `-- name: RouteTransactionForReconciliation :execrows
@@ -1762,6 +1957,21 @@ func (q *Queries) TransferChainAndAsset(ctx context.Context, id uuid.UUID) (Tran
 	var i TransferChainAndAssetRow
 	err := row.Scan(&i.ChainName, &i.AssetSymbol, &i.AssetDecimals)
 	return i, err
+}
+
+const truncateBlockHeadersAbove = `-- name: TruncateBlockHeadersAbove :exec
+DELETE FROM chain_block_headers
+WHERE chain_id = $1 AND height > $2
+`
+
+type TruncateBlockHeadersAboveParams struct {
+	ChainID uuid.UUID
+	Height  int64
+}
+
+func (q *Queries) TruncateBlockHeadersAbove(ctx context.Context, arg TruncateBlockHeadersAboveParams) error {
+	_, err := q.db.ExecContext(ctx, truncateBlockHeadersAbove, arg.ChainID, arg.Height)
+	return err
 }
 
 const writeOffReconciliationCase = `-- name: WriteOffReconciliationCase :exec

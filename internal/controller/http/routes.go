@@ -66,6 +66,8 @@ func (h *Handlers) createDepositRoute(c *gin.Context) {
 			respond(c, http.StatusNotFound, errorResponse{Error: "wallet not found"})
 		case errors.Is(err, repo.ErrChainNotFound):
 			respond(c, http.StatusBadRequest, errorResponse{Error: "unknown chain"})
+		case errors.Is(err, repo.ErrMemoNotSupported):
+			respond(c, http.StatusBadRequest, errorResponse{Error: "chain does not support memos"})
 		case errors.Is(err, repo.ErrNoActiveAccount):
 			respond(c, http.StatusInternalServerError, errorResponse{Error: "no active account available for this chain"})
 		case errors.Is(err, repo.ErrMemoAllocationFailed):

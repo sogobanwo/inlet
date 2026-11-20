@@ -11,6 +11,7 @@ export
 build:
 	go build -v -o bin/api ./cmd/api
 	go build -v -o bin/ingester ./cmd/ingester
+	go build -v -o bin/evm-ingester ./cmd/evm-ingester
 	go build -v -o bin/dispatcher ./cmd/dispatcher
 
 run-api:

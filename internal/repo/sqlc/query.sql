@@ -15,7 +15,12 @@ INSERT INTO transactions (
     tx_hash, event_index, outer_tx_hash, from_address, to_address,
     memo_type, memo, amount_raw, status, block_height, block_hash, confirmations)
 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
-ON CONFLICT (chain_id, tx_hash, event_index) DO NOTHING
+ON CONFLICT (chain_id, tx_hash, event_index) DO UPDATE
+SET status = EXCLUDED.status,
+    block_height = EXCLUDED.block_height,
+    block_hash = EXCLUDED.block_hash,
+    confirmations = 0
+WHERE transactions.status = 'orphaned'
 RETURNING id;
 
 -- name: PollConfirmations :many
@@ -372,6 +377,10 @@ UPDATE chain_sync_status SET sync_status = $2, last_error = $3 WHERE chain_id = 
 -- name: ChainSyncState :one
 SELECT sync_status, last_processed_height FROM chain_sync_status WHERE chain_id = $1;
 
+-- name: ChainSyncCursor :one
+SELECT sync_status, last_processed_height, COALESCE(last_processed_block_hash, '')::text AS last_processed_block_hash
+FROM chain_sync_status WHERE chain_id = $1;
+
 -- name: AdvanceCursor :execrows
 UPDATE chain_sync_status
 SET last_processed_height = $2,
@@ -430,3 +439,53 @@ SELECT kyc_status FROM users WHERE id = $1 FOR UPDATE;
 
 -- name: SetCustomerKYCStatus :exec
 UPDATE users SET kyc_status = $2 WHERE id = $1;
+
+-- =====================================================================
+-- ============================ EVM & REORG RECONCILER (§4.1) ===========
+-- =====================================================================
+
+-- name: RecordBlockHeader :exec
+INSERT INTO chain_block_headers (chain_id, height, block_hash, parent_hash)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (chain_id, height) DO UPDATE
+SET block_hash = EXCLUDED.block_hash, parent_hash = EXCLUDED.parent_hash;
+
+-- name: BlockHeaderAtHeight :one
+SELECT block_hash, parent_hash FROM chain_block_headers
+WHERE chain_id = $1 AND height = $2;
+
+-- name: TruncateBlockHeadersAbove :exec
+DELETE FROM chain_block_headers
+WHERE chain_id = $1 AND height > $2;
+
+-- name: OrphanTransfersByBlockHash :execrows
+UPDATE transactions
+SET status = 'orphaned'
+WHERE chain_id = $1 AND block_hash = $2 AND status != 'orphaned';
+
+-- name: RewindCursor :execrows
+UPDATE chain_sync_status
+SET last_processed_height = $2,
+    last_processed_block_hash = $3,
+    sync_status = 'healthy',
+    last_error = NULL
+WHERE chain_id = $1;
+
+-- name: MarkPermanentlyExcludedFailed :execrows
+UPDATE transactions
+SET status = 'failed'
+WHERE chain_id = $1
+  AND status = 'orphaned'
+  AND block_height <= $2;
+
+-- name: CandidatesForMerkleBatch :many
+SELECT t.id, t.chain_id, t.tx_hash, t.event_index, t.from_address, t.to_address,
+       t.amount_raw, t.asset_id, t.status, t.confirmations
+FROM transactions t
+JOIN chains c ON c.id = t.chain_id
+WHERE t.merkle_batch_id IS NULL
+  AND t.status = 'confirmed'
+  AND t.confirmations >= c.confirmations_required
+ORDER BY t.created_at ASC
+LIMIT $1;
+
