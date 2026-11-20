@@ -44,25 +44,26 @@ func (in *Ingest) ResolveRoute(ctx context.Context, accountID string, memoType, 
 	return nil, nil
 }
 
+// BlockHeaderRecorder is an optional extension for BlockTx to persist headers for reorg walkback.
+type BlockHeaderRecorder interface {
+	RecordBlockHeader(ctx context.Context, chainID string, height int64, blockHash, parentHash string) error
+}
+
 // ProcessBlock implements IMPLEMENTATION.md §4 / ING-4: resolve a route and
 // insert each transfer, then advance the cursor  all in ONE DB transaction
 // (FR-ING-9). The cursor advances even when transfers is empty (most blocks
 // on most chains carry no monitored activity, but sync must still progress).
-//
-// Crash-safety: any error here  including a mid-loop crash via kill -9
-// leaves the transaction uncommitted, so Postgres rolls it back and the
-// cursor stays at its last committed value. The next call reprocesses the
-// same block; InsertTransfer's ON CONFLICT DO NOTHING makes every re-insert
-// a no-op, so replay produces zero duplicates.
 func (in *Ingest) ProcessBlock(ctx context.Context, chainID string, blockHeight int64, blockHash string, transfers []entity.Transfer) error {
+	return in.ProcessBlockWithParent(ctx, chainID, blockHeight, blockHash, "", transfers)
+}
+
+// ProcessBlockWithParent persists transfers, records block headers if parentHash is non-empty,
+// and advances the cursor atomically.
+func (in *Ingest) ProcessBlockWithParent(ctx context.Context, chainID string, blockHeight int64, blockHash, parentHash string, transfers []entity.Transfer) error {
 	btx, err := in.txs.BeginBlockTx(ctx)
 	if err != nil {
 		return fmt.Errorf("begin block tx (chain %s height %d): %w", chainID, blockHeight, err)
 	}
-	// If we return before Commit, this rolls back. Rollback after a
-	// successful Commit returns sql.ErrTxDone, which we discard  it's not
-	// an error in this position, just Go's DB/SQL package telling us the
-	// transaction is already finished.
 	defer func() { _ = btx.Rollback() }()
 
 	for _, t := range transfers {
@@ -70,9 +71,6 @@ func (in *Ingest) ProcessBlock(ctx context.Context, chainID string, blockHeight 
 		if err != nil {
 			return fmt.Errorf("resolve route for %s#%d: %w", t.TxHash, t.EventIndex, err)
 		}
-		// routeID == nil here is the expected "unrouted" outcome (FR-ING-2)
-		//  the transfer is still recorded, just lands in the
-		// reconciliation queue via a NULL deposit_route_id.
 		t.DepositRouteID = routeID
 		if t.Status == "" {
 			t.Status = "pending"
@@ -80,6 +78,14 @@ func (in *Ingest) ProcessBlock(ctx context.Context, chainID string, blockHeight 
 
 		if _, err := btx.InsertTransfer(ctx, t); err != nil {
 			return fmt.Errorf("insert transfer %s#%d: %w", t.TxHash, t.EventIndex, err)
+		}
+	}
+
+	if parentHash != "" {
+		if rec, ok := btx.(BlockHeaderRecorder); ok {
+			if err := rec.RecordBlockHeader(ctx, chainID, blockHeight, blockHash, parentHash); err != nil {
+				return fmt.Errorf("record block header %d: %w", blockHeight, err)
+			}
 		}
 	}
 

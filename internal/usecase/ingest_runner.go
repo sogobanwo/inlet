@@ -30,6 +30,10 @@ type BlockProcessor interface {
 	ProcessBlock(ctx context.Context, chainID string, blockHeight int64, blockHash string, transfers []entity.Transfer) error
 }
 
+type BlockWithParentProcessor interface {
+	ProcessBlockWithParent(ctx context.Context, chainID string, blockHeight int64, blockHash, parentHash string, transfers []entity.Transfer) error
+}
+
 type BlockMapper interface {
 	MapBlock(ctx context.Context, block adapters.Block) (transfers []entity.Transfer, skippedUnmonitored int, err error)
 }
@@ -54,17 +58,23 @@ func DefaultRunnerConfig() RunnerConfig {
 //     persisted cursor with backoff. The idempotent insert makes replay safe;
 //     skipping ahead would lose that block's deposits for good.
 type IngestRunner struct {
-	cfg     RunnerConfig
-	source  BlockSource
-	state   ChainSyncStore
-	process BlockProcessor
-	mapper  BlockMapper
-	chainID string
-	log     *slog.Logger
+	cfg        RunnerConfig
+	source     BlockSource
+	state      ChainSyncStore
+	process    BlockProcessor
+	mapper     BlockMapper
+	reconciler *ReorgReconciler
+	chainID    string
+	log        *slog.Logger
 }
 
 func NewIngestRunner(cfg RunnerConfig, source BlockSource, state ChainSyncStore, process BlockProcessor, mapper BlockMapper, chainID string, log *slog.Logger) *IngestRunner {
 	return &IngestRunner{cfg: cfg, source: source, state: state, process: process, mapper: mapper, chainID: chainID, log: log}
+}
+
+func (r *IngestRunner) WithReconciler(reconciler *ReorgReconciler) *IngestRunner {
+	r.reconciler = reconciler
+	return r
 }
 
 func (r *IngestRunner) Run(ctx context.Context) {
@@ -152,12 +162,36 @@ func (r *IngestRunner) runStream(ctx context.Context, from int64) (int, error) {
 				return processed, nil
 			}
 
+			// Reorg check (EVM family §4.1): parent-hash mismatch detection
+			if r.reconciler != nil {
+				detected, err := r.reconciler.Detect(ctx, r.chainID, block.Height, block.Parent)
+				if err != nil {
+					return processed, fmt.Errorf("detect reorg at block %d: %w", block.Height, err)
+				}
+				if detected {
+					forkPoint, abandoned, err := r.reconciler.Reconcile(ctx, r.chainID, block)
+					if err != nil {
+						return processed, fmt.Errorf("reconcile reorg at block %d: %w", block.Height, err)
+					}
+					r.log.Warn("reorg reconciled: restarting stream from fork point",
+						"chain_id", r.chainID, "fork_point", forkPoint, "abandoned_blocks", len(abandoned))
+					// Exiting stream causes runner to re-read cursor from DB and restart from forkPoint+1
+					return processed, nil
+				}
+			}
+
 			transfers, skipped, err := r.mapper.MapBlock(ctx, block)
 			if err != nil {
 				return processed, fmt.Errorf("map block %d: %w", block.Height, err)
 			}
-			if err := r.process.ProcessBlock(ctx, r.chainID, block.Height, block.Hash, transfers); err != nil {
-				return processed, fmt.Errorf("process block %d: %w", block.Height, err)
+			if proc, ok := r.process.(BlockWithParentProcessor); ok {
+				if err := proc.ProcessBlockWithParent(ctx, r.chainID, block.Height, block.Hash, block.Parent, transfers); err != nil {
+					return processed, fmt.Errorf("process block %d: %w", block.Height, err)
+				}
+			} else {
+				if err := r.process.ProcessBlock(ctx, r.chainID, block.Height, block.Hash, transfers); err != nil {
+					return processed, fmt.Errorf("process block %d: %w", block.Height, err)
+				}
 			}
 			processed++
 			r.log.Info("block processed", "chain_id", r.chainID, "height", block.Height,

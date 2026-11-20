@@ -1,8 +1,11 @@
 \set ON_ERROR_STOP on
 
 -- ============================================================= fixtures
-INSERT INTO chains (name, chain_type, rpc_endpoint, confirmations_required)
-VALUES ('ethereum', 'evm', 'https://eth.example.com', 12);
+-- 'ethereum' is seeded by migration 000018 (with supports_memo=false and
+-- block_time_seconds=12). Update rpc_endpoint to the smoke-test fixture URL
+-- for deterministic tests; all other columns are already correct.
+-- Pattern established by: XLM (migration 000006), chain_sync_status (migration 000004).
+UPDATE chains SET rpc_endpoint = 'https://eth.example.com' WHERE name = 'ethereum';
 
 INSERT INTO users (email) VALUES ('dev@example.com'), ('second@example.com');
 INSERT INTO wallets (user_id, label)
@@ -10,8 +13,11 @@ SELECT id, 'customer-1' FROM users WHERE email = 'dev@example.com';
 INSERT INTO wallets (user_id, label)
 SELECT id, 'customer-2' FROM users WHERE email = 'second@example.com';
 
-INSERT INTO assets (chain_id, symbol, contract_or_issuer, decimals)
-SELECT id, 'ETH', NULL, 18 FROM chains WHERE name = 'ethereum';
+-- ETH native asset for 'ethereum' is now seeded by migration 000018 (decimals=18,
+-- active=true) -- removed here to avoid a duplicate-key conflict on
+-- assets_chain_id_symbol_contract_or_issuer_key. Every later T-check below
+-- that looks up "WHERE symbol = 'ETH'" is unaffected by which migration/
+-- fixture step created the row.
 -- XLM for 'stellar' is now seeded by migration 000006 (with decimals=7,
 -- active=true) -- removed here to avoid a duplicate-key conflict on
 -- assets_chain_id_symbol_contract_or_issuer_key. Every later T-check below
@@ -500,14 +506,15 @@ BEGIN
     END IF;
 END $$;
 
--- T20b: chain health view — both chains, correct pending backlog for ethereum
+-- T20b: chain health view — stellar + ethereum + polygon, correct pending backlog for ethereum
+-- (ethereum and polygon are seeded by migration 000018; stellar by migration 000001)
 DO $$
 DECLARE n INT; p BIGINT;
 BEGIN
     SELECT count(*) INTO n FROM admin_v_chain_health;
     SELECT pending_transfers INTO p FROM admin_v_chain_health WHERE name = 'ethereum';
-    IF n = 2 AND p = 1 THEN
-        RAISE NOTICE 'T20b OK: chain health view shows both chains, 1 pending on ethereum';
+    IF n = 3 AND p = 1 THEN
+        RAISE NOTICE 'T20b OK: chain health view shows 3 chains, 1 pending on ethereum';
     ELSE
         RAISE EXCEPTION 'T20b FAILED: rows=% eth_pending=%', n, p;
     END IF;

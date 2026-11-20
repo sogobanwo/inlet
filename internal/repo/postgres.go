@@ -157,6 +157,19 @@ func (b *postgresBlockTx) AdvanceCursor(ctx context.Context, chainID string, hei
 	return nil
 }
 
+func (b *postgresBlockTx) RecordBlockHeader(ctx context.Context, chainID string, height int64, blockHash, parentHash string) error {
+	id, err := uuid.Parse(chainID)
+	if err != nil {
+		return fmt.Errorf("invalid chain id %q: %w", chainID, err)
+	}
+	return b.q.RecordBlockHeader(ctx, sqlcgen.RecordBlockHeaderParams{
+		ChainID:    id,
+		Height:     height,
+		BlockHash:  blockHash,
+		ParentHash: parentHash,
+	})
+}
+
 func (b *postgresBlockTx) Commit() error   { return b.tx.Commit() }
 func (b *postgresBlockTx) Rollback() error { return b.tx.Rollback() }
 
@@ -728,6 +741,11 @@ func (b *postgresAdminMutationTx) writeAudit(ctx context.Context, meta usecase.A
 func (b *postgresAdminMutationTx) Commit() error   { return b.tx.Commit() }
 func (b *postgresAdminMutationTx) Rollback() error { return b.tx.Rollback() }
 
+func isCheckViolation(err error) bool {
+	var pqErr *pq.Error
+	return errors.As(err, &pqErr) && pqErr.Code == "23514"
+}
+
 func isUniqueViolation(err error) bool {
 	var pqErr *pq.Error
 	return errors.As(err, &pqErr) && pqErr.Code == "23505"
@@ -796,6 +814,7 @@ var (
 	ErrChainNotFound        = errors.New("chain not found")
 	ErrNoActiveAccount      = errors.New("no active monitored account for chain")
 	ErrMemoAllocationFailed = errors.New("could not allocate a deposit route after multiple attempts")
+	ErrMemoNotSupported     = errors.New("chain does not support memos")
 	ErrRouteNotFound        = errors.New("deposit route not found")
 )
 
@@ -839,6 +858,9 @@ func (p *Postgres) CreateDepositRoute(ctx context.Context, walletID, userID, env
 				WalletID: wallet.ID, Address: account.Address,
 				MemoType: res.MemoType, Memo: res.Memo, Active: true,
 			}, nil
+		}
+		if isCheckViolation(err) {
+			return entity.DepositRoute{}, ErrMemoNotSupported
 		}
 		if !isUniqueViolation(err) {
 			return entity.DepositRoute{}, err
@@ -1655,4 +1677,84 @@ func (p *Postgres) ListWebhookHealth(ctx context.Context) ([]entity.WebhookEndpo
 		out[i] = h
 	}
 	return out, nil
+}
+
+func (p *Postgres) ChainSyncCursor(ctx context.Context, chainID string) (string, int64, string, error) {
+	cid, err := uuid.Parse(chainID)
+	if err != nil {
+		return "", 0, "", fmt.Errorf("invalid chain id %q: %w", chainID, err)
+	}
+	row, err := p.queries.ChainSyncCursor(ctx, cid)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", 0, "", fmt.Errorf("no chain_sync_status row for chain %s", chainID)
+	}
+	if err != nil {
+		return "", 0, "", err
+	}
+	return row.SyncStatus, row.LastProcessedHeight, row.LastProcessedBlockHash, nil
+}
+
+func (p *Postgres) BlockHeaderAtHeight(ctx context.Context, chainID string, height int64) (string, string, error) {
+	cid, err := uuid.Parse(chainID)
+	if err != nil {
+		return "", "", fmt.Errorf("invalid chain id %q: %w", chainID, err)
+	}
+	row, err := p.queries.BlockHeaderAtHeight(ctx, sqlcgen.BlockHeaderAtHeightParams{
+		ChainID: cid,
+		Height:  height,
+	})
+	if err != nil {
+		return "", "", err
+	}
+	return row.BlockHash, row.ParentHash, nil
+}
+
+func (p *Postgres) OrphanTransfersByBlockHash(ctx context.Context, chainID string, blockHash string) (int64, error) {
+	cid, err := uuid.Parse(chainID)
+	if err != nil {
+		return 0, fmt.Errorf("invalid chain id %q: %w", chainID, err)
+	}
+	return p.queries.OrphanTransfersByBlockHash(ctx, sqlcgen.OrphanTransfersByBlockHashParams{
+		ChainID:   cid,
+		BlockHash: nullIfEmpty(blockHash),
+	})
+}
+
+func (p *Postgres) RewindCursor(ctx context.Context, chainID string, height int64, blockHash string) error {
+	cid, err := uuid.Parse(chainID)
+	if err != nil {
+		return fmt.Errorf("invalid chain id %q: %w", chainID, err)
+	}
+	_, err = p.queries.RewindCursor(ctx, sqlcgen.RewindCursorParams{
+		ChainID:                cid,
+		LastProcessedHeight:    height,
+		LastProcessedBlockHash: nullIfEmpty(blockHash),
+	})
+	return err
+}
+
+func (p *Postgres) TruncateBlockHeadersAbove(ctx context.Context, chainID string, height int64) error {
+	cid, err := uuid.Parse(chainID)
+	if err != nil {
+		return fmt.Errorf("invalid chain id %q: %w", chainID, err)
+	}
+	return p.queries.TruncateBlockHeadersAbove(ctx, sqlcgen.TruncateBlockHeadersAboveParams{
+		ChainID: cid,
+		Height:  height,
+	})
+}
+
+func (p *Postgres) MarkPermanentlyExcludedFailed(ctx context.Context, chainID string, olderThanHeight int64) (int64, error) {
+	cid, err := uuid.Parse(chainID)
+	if err != nil {
+		return 0, fmt.Errorf("invalid chain id %q: %w", chainID, err)
+	}
+	return p.queries.MarkPermanentlyExcludedFailed(ctx, sqlcgen.MarkPermanentlyExcludedFailedParams{
+		ChainID:     cid,
+		BlockHeight: sql.NullInt64{Int64: olderThanHeight, Valid: true},
+	})
+}
+
+func (p *Postgres) CandidatesForMerkleBatch(ctx context.Context, limit int32) ([]sqlcgen.CandidatesForMerkleBatchRow, error) {
+	return p.queries.CandidatesForMerkleBatch(ctx, limit)
 }

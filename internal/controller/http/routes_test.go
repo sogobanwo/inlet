@@ -67,6 +67,7 @@ func TestCreateDepositRoute_ErrorMapping(t *testing.T) {
 	}{
 		{"wallet not found", repo.ErrWalletNotFound, 404},
 		{"unknown chain", repo.ErrChainNotFound, 400},
+		{"memo not supported", repo.ErrMemoNotSupported, 400},
 		{"no active account", repo.ErrNoActiveAccount, 500},
 		{"memo allocation exhausted", repo.ErrMemoAllocationFailed, 503},
 		{"unexpected error", errors.New("db boom"), 500},

@@ -137,6 +137,14 @@ type Chain struct {
 	BlockTimeSeconds      int32
 }
 
+type ChainBlockHeader struct {
+	ChainID    uuid.UUID
+	Height     int64
+	BlockHash  string
+	ParentHash string
+	CreatedAt  time.Time
+}
+
 type ChainSyncStatus struct {
 	ChainID                uuid.UUID
 	LastProcessedHeight    int64
