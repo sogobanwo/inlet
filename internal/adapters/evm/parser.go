@@ -43,10 +43,10 @@ func (a *Adapter) ParseLog(log RPCLog, blockHeight int64, blockHash string) (*ad
 	symbol := a.resolveTokenSymbol(contractAddr)
 
 	return &adapters.Transfer{
-		TxHash:      strings.ToLower(log.TransactionHash),
-		EventIndex:  eventIndex,
-		From:        from,
-		To:          to,
+		TxHash:     strings.ToLower(log.TransactionHash),
+		EventIndex: eventIndex,
+		From:       from,
+		To:         to,
 		Asset: adapters.AssetRef{
 			Symbol:           symbol,
 			ContractOrIssuer: &contractAddr,
@@ -81,10 +81,10 @@ func (a *Adapter) ParseNativeTransfer(tx RPCTransaction, blockHeight int64, bloc
 	to := a.NormalizeAddress(*tx.To)
 
 	return &adapters.Transfer{
-		TxHash:      strings.ToLower(tx.Hash),
-		EventIndex:  0, // External native transfer is primary event 0 of the tx
-		From:        from,
-		To:          to,
+		TxHash:     strings.ToLower(tx.Hash),
+		EventIndex: 0, // External native transfer is primary event 0 of the tx
+		From:       from,
+		To:         to,
 		Asset: adapters.AssetRef{
 			Symbol:           a.cfg.NativeSymbol,
 			ContractOrIssuer: nil, // native asset

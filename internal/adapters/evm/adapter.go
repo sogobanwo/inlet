@@ -127,4 +127,3 @@ func (a *Adapter) BlockHeader(ctx context.Context, height int64) (string, string
 	}
 	return strings.ToLower(block.Hash), strings.ToLower(block.ParentHash), nil
 }
-

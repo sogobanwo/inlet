@@ -18,9 +18,9 @@ type fakeReorgStore struct {
 	cursorHeight int64
 	cursorHash   string
 
-	headers     map[int64]storedHeader // height -> header
+	headers     map[int64]storedHeader      // height -> header
 	transfers   map[string]*entity.Transfer // "txHash#eventIndex" -> transfer
-	orphanCalls []string                   // block hashes orphaned
+	orphanCalls []string                    // block hashes orphaned
 }
 
 type storedHeader struct {
