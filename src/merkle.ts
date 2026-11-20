@@ -14,8 +14,10 @@ export interface LeafFields {
   chain: string;
   txHash: string;
   eventIndex: number;
-  fromAddress: string;
-  toAddress: string;
+  fromAddress?: string;
+  toAddress?: string;
+  from?: string;
+  to?: string;
   /** Base-unit decimal string, exactly as stored/returned by the API. */
   amountRaw: string;
   assetId: string;
@@ -41,7 +43,9 @@ async function sha256Hex(data: Uint8Array): Promise<string> {
 
 /** Recomputes the leaf digest from transfer fields (hex, lowercase). */
 export async function computeLeaf(f: LeafFields): Promise<string> {
-  const preimage = [f.chain, f.txHash, String(f.eventIndex), f.fromAddress, f.toAddress, f.amountRaw, f.assetId].join("|");
+  const from = f.fromAddress ?? f.from ?? "";
+  const to = f.toAddress ?? f.to ?? "";
+  const preimage = [f.chain, f.txHash, String(f.eventIndex), from, to, f.amountRaw, f.assetId].join("|");
   return sha256Hex(new TextEncoder().encode(preimage));
 }
 

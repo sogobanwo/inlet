@@ -128,3 +128,87 @@ test("snake_case conversion is deep, including array items", async (t) => {
     "115792089237316195423570985008687907853269984665640564039457584007913129639935",
   );
 });
+
+test("depositRoutes.create sends chain in payload, defaulting to stellar", async (t) => {
+  let seenBody: unknown;
+  let seenUrl = "";
+  const srv = createServer(async (req, res) => {
+    seenUrl = req.url ?? "";
+    let data = "";
+    for await (const chunk of req) data += chunk;
+    seenBody = JSON.parse(data);
+    res.setHeader("Content-Type", "application/json");
+    res.statusCode = 201;
+    res.end(
+      JSON.stringify({
+        id: "rte-1",
+        address: "GAAA",
+        memo_type: "id",
+        memo: "1001",
+      }),
+    );
+  });
+  t.after(() => srv.close());
+  const base = await listen(srv);
+  const inlet = new InletClient({ apiKey: "k", baseUrl: base });
+
+  // Default chain
+  const r1 = await inlet.depositRoutes.create("w-1");
+  assert.deepEqual(seenBody, { chain: "stellar" });
+  assert.equal(seenUrl, "/v1/wallets/w-1/deposit-routes");
+  assert.equal(r1.id, "rte-1");
+  assert.equal(r1.address, "GAAA");
+  assert.equal(r1.memo, "1001");
+
+  // Explicit chain
+  await inlet.depositRoutes.create("w-1", { chain: "ethereum" });
+  assert.deepEqual(seenBody, { chain: "ethereum" });
+});
+
+test("transfers.list and transfers.get handle wrapped { data: ... } wire format from API", async (t) => {
+  const srv = createServer((req, res) => {
+    res.setHeader("Content-Type", "application/json");
+    if (req.url?.startsWith("/v1/transfers/tx-1")) {
+      res.end(
+        JSON.stringify({
+          data: {
+            id: "tx-1",
+            chain: "stellar",
+            tx_hash: "0xdeadbeef",
+            amount_raw: "5000000",
+            status: "confirmed",
+          },
+        }),
+      );
+    } else {
+      res.end(
+        JSON.stringify({
+          data: [
+            {
+              id: "tx-1",
+              chain: "stellar",
+              tx_hash: "0xdeadbeef",
+              amount_raw: "5000000",
+              status: "confirmed",
+            },
+          ],
+        }),
+      );
+    }
+  });
+  t.after(() => srv.close());
+  const base = await listen(srv);
+  const inlet = new InletClient({ apiKey: "k", baseUrl: base });
+
+  const list = await inlet.transfers.list();
+  assert.equal(list.items.length, 1);
+  assert.equal(list.items[0].id, "tx-1");
+  assert.equal(list.items[0].txHash, "0xdeadbeef");
+  assert.equal(list.data?.[0].id, "tx-1");
+
+  const single = await inlet.transfers.get("tx-1");
+  assert.equal(single.id, "tx-1");
+  assert.equal(single.txHash, "0xdeadbeef");
+  assert.equal(single.amountRaw, "5000000");
+});
+

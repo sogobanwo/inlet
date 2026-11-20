@@ -12,14 +12,31 @@
       "import": "./dist/src/index.js"
     }
   },
-  "files": ["dist/src"],
-  "engines": { "node": ">=18.17" },
+  "files": [
+    "dist/src"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jes-labs/inlet-sdk.git"
+  },
+  "engines": {
+    "node": ">=18.17"
+  },
   "scripts": {
     "build": "tsc",
-    "test": "tsc && node --test dist/test/*.test.js"
+    "test": "tsc && node --test dist/test/*.test.js",
+    "test:live": "tsx scratch/live-check.ts",
+    "prepack": "tsc",
+    "prepublishOnly": "tsc && node --test dist/test/*.test.js"
   },
   "devDependencies": {
+    "@types/express": "^5.0.6",
     "@types/node": "^22.0.0",
+    "express": "^5.3.0",
+    "tsx": "^4.23.15",
     "typescript": "^5.5.0"
   }
 }
