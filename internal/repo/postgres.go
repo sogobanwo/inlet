@@ -2050,3 +2050,30 @@ func (p *Postgres) GetTransferProof(ctx context.Context, transferID, userID, env
 
 	return result, nil
 }
+
+func (p *Postgres) CustomerDailyVolume(ctx context.Context, userID, environment string) ([]entity.CustomerVolume, error) {
+	uUUID, err := uuid.Parse(userID)
+	if err != nil {
+		return nil, fmt.Errorf("invalid user_id %q: %w", userID, err)
+	}
+
+	rows, err := p.queries.CustomerDailyVolume(ctx, sqlcgen.CustomerDailyVolumeParams{
+		UserID:      uUUID,
+		Environment: environment,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("db customer daily volume: %w", err)
+	}
+
+	res := make([]entity.CustomerVolume, len(rows))
+	for i, r := range rows {
+		res[i] = entity.CustomerVolume{
+			Chain:        r.Chain,
+			Symbol:       r.Symbol,
+			Decimals:     int(r.Decimals),
+			Transfers24h: r.Transfers24h,
+			VolumeRaw24h: r.VolumeRaw24h,
+		}
+	}
+	return res, nil
+}

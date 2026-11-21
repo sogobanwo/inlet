@@ -182,3 +182,67 @@ func TestGetProof_MissingIdentity_Returns401(t *testing.T) {
 		t.Fatalf("expected 401 Unauthorized, got %d", rec.Code)
 	}
 }
+
+func TestGetVolumeAnalytics_Success_Returns200AndData(t *testing.T) {
+	store := &fakeStore{
+		customerDailyVolumeFn: func(ctx context.Context, userID, environment string) ([]entity.CustomerVolume, error) {
+			if userID != "user-1" || environment != "sandbox" {
+				t.Fatalf("unexpected user/env: %s / %s", userID, environment)
+			}
+			return []entity.CustomerVolume{
+				{
+					Chain:        "ethereum",
+					Symbol:       "ETH",
+					Decimals:     18,
+					Transfers24h: 5,
+					VolumeRaw24h: "5000000000000000000",
+				},
+				{
+					Chain:        "stellar",
+					Symbol:       "XLM",
+					Decimals:     7,
+					Transfers24h: 12,
+					VolumeRaw24h: "120000000",
+				},
+			}, nil
+		},
+	}
+
+	h := &Handlers{Store: store}
+	c, rec := newTestContext("GET", "/v1/analytics/volume", nil,
+		&CustomerIdentity{UserID: "user-1", Environment: "sandbox"}, nil)
+
+	h.getVolumeAnalytics(c)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestGetVolumeAnalytics_MissingIdentity_Returns401(t *testing.T) {
+	h := &Handlers{Store: nil}
+	c, rec := newTestContext("GET", "/v1/analytics/volume", nil, nil, nil)
+
+	h.getVolumeAnalytics(c)
+
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 Unauthorized, got %d", rec.Code)
+	}
+}
+
+func TestGetVolumeAnalytics_StoreError_Returns500(t *testing.T) {
+	store := &fakeStore{
+		customerDailyVolumeFn: func(ctx context.Context, userID, environment string) ([]entity.CustomerVolume, error) {
+			return nil, errors.New("db error")
+		},
+	}
+	h := &Handlers{Store: store}
+	c, rec := newTestContext("GET", "/v1/analytics/volume", nil,
+		&CustomerIdentity{UserID: "user-1", Environment: "sandbox"}, nil)
+
+	h.getVolumeAnalytics(c)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("expected 500 Internal Server Error, got %d", rec.Code)
+	}
+}

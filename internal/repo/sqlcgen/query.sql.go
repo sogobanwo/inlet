@@ -645,6 +645,70 @@ func (q *Queries) CreateWallet(ctx context.Context, arg CreateWalletParams) (Cre
 	return i, err
 }
 
+const customerDailyVolume = `-- name: CustomerDailyVolume :many
+SELECT c.name AS chain,
+       a.symbol,
+       a.decimals,
+       count(*)::bigint AS transfers_24h,
+       COALESCE(sum(t.amount_raw), 0)::text AS volume_raw_24h
+FROM transactions t
+JOIN deposit_routes dr ON dr.id = t.deposit_route_id
+JOIN wallets w ON w.id = dr.wallet_id
+JOIN chains c ON c.id = t.chain_id
+JOIN assets a ON a.id = t.asset_id
+WHERE w.user_id = $1
+  AND w.environment = $2
+  AND t.status = 'confirmed'
+  AND t.created_at > now() - interval '24 hours'
+GROUP BY c.name, a.symbol, a.decimals
+ORDER BY c.name ASC, a.symbol ASC
+`
+
+type CustomerDailyVolumeParams struct {
+	UserID      uuid.UUID
+	Environment string
+}
+
+type CustomerDailyVolumeRow struct {
+	Chain        string
+	Symbol       string
+	Decimals     int32
+	Transfers24h int64
+	VolumeRaw24h string
+}
+
+// VOL-1 (PRD P1-3): Confirmed trailing-24h volume by chain/asset for customer.
+// Airtight tenant scoping: joined through deposit_routes -> wallets (w.user_id, w.environment).
+// amount_raw is NUMERIC(78,0) -> sum(t.amount_raw) is NUMERIC -> text cast keeps base-unit string without float loss.
+func (q *Queries) CustomerDailyVolume(ctx context.Context, arg CustomerDailyVolumeParams) ([]CustomerDailyVolumeRow, error) {
+	rows, err := q.db.QueryContext(ctx, customerDailyVolume, arg.UserID, arg.Environment)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CustomerDailyVolumeRow
+	for rows.Next() {
+		var i CustomerDailyVolumeRow
+		if err := rows.Scan(
+			&i.Chain,
+			&i.Symbol,
+			&i.Decimals,
+			&i.Transfers24h,
+			&i.VolumeRaw24h,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const deactivateAPIKey = `-- name: DeactivateAPIKey :execrows
 UPDATE api_keys SET active = false WHERE id = $1
 `

@@ -25,6 +25,7 @@ type fakeStore struct {
 	listTransfersFn             func(ctx context.Context, filter entity.ListTransfersFilter) ([]entity.CustomerTransfer, error)
 	getTransferFn               func(ctx context.Context, transferID, userID, environment string) (*entity.CustomerTransfer, error)
 	getTransferProofFn          func(ctx context.Context, transferID, userID, environment string) (*entity.TransferProof, error)
+	customerDailyVolumeFn       func(ctx context.Context, userID, environment string) ([]entity.CustomerVolume, error)
 	createWebhookEndpointFn     func(ctx context.Context, userID, environment, url string) (entity.WebhookEndpoint, string, error)
 	deactivateWebhookEndpointFn func(ctx context.Context, endpointID, userID string) error
 }
@@ -76,6 +77,13 @@ func (f *fakeStore) GetTransferProof(ctx context.Context, transferID, userID, en
 		return f.getTransferProofFn(ctx, transferID, userID, environment)
 	}
 	return nil, nil
+}
+
+func (f *fakeStore) CustomerDailyVolume(ctx context.Context, userID, environment string) ([]entity.CustomerVolume, error) {
+	if f.customerDailyVolumeFn != nil {
+		return f.customerDailyVolumeFn(ctx, userID, environment)
+	}
+	return []entity.CustomerVolume{}, nil
 }
 
 func (f *fakeStore) CreateWebhookEndpoint(ctx context.Context, userID, environment, url string) (entity.WebhookEndpoint, string, error) {

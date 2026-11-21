@@ -583,3 +583,24 @@ FROM transactions t
 JOIN deposit_routes d ON d.id = t.deposit_route_id
 WHERE t.merkle_batch_id = $1 AND t.deposit_route_id IS NOT NULL;
 
+-- name: CustomerDailyVolume :many
+-- VOL-1 (PRD P1-3): Confirmed trailing-24h volume by chain/asset for customer.
+-- Airtight tenant scoping: joined through deposit_routes -> wallets (w.user_id, w.environment).
+-- amount_raw is NUMERIC(78,0) -> sum(t.amount_raw) is NUMERIC -> text cast keeps base-unit string without float loss.
+SELECT c.name AS chain,
+       a.symbol,
+       a.decimals,
+       count(*)::bigint AS transfers_24h,
+       COALESCE(sum(t.amount_raw), 0)::text AS volume_raw_24h
+FROM transactions t
+JOIN deposit_routes dr ON dr.id = t.deposit_route_id
+JOIN wallets w ON w.id = dr.wallet_id
+JOIN chains c ON c.id = t.chain_id
+JOIN assets a ON a.id = t.asset_id
+WHERE w.user_id = sqlc.arg(user_id)
+  AND w.environment = sqlc.arg(environment)
+  AND t.status = 'confirmed'
+  AND t.created_at > now() - interval '24 hours'
+GROUP BY c.name, a.symbol, a.decimals
+ORDER BY c.name ASC, a.symbol ASC;
+

@@ -38,6 +38,15 @@ type CustomerTransfer struct {
 	CreatedAt          time.Time
 }
 
+// CustomerVolume represents trailing volume analytics for a customer per chain/asset.
+type CustomerVolume struct {
+	Chain        string `json:"chain"`
+	Symbol       string `json:"symbol"`
+	Decimals     int    `json:"decimals"`
+	Transfers24h int64  `json:"transfers_24h"`
+	VolumeRaw24h string `json:"volume_raw_24h"`
+}
+
 // ProofPathEntry represents one step in the Merkle proof path.
 type ProofPathEntry struct {
 	Hash     string `json:"hash"`
