@@ -188,3 +188,56 @@ func TestParseOperations_TextMemo_PrefersMemoBytesForByteExactness(t *testing.T)
 	}
 	assert.Equal(t, "MiXeD CaSe Memo!", *transfers[0].Memo)
 }
+
+func TestDemuxAddress_StandardGAddress(t *testing.T) {
+	gAddr := "GA33H6TKSZPCSRPZ25DDJCUUVWLATYNUMNPNRJTKQITKFBBYOQULIHC3"
+	base, id, err := DemuxAddress(gAddr)
+	assert.NoError(t, err)
+	assert.Equal(t, gAddr, base)
+	assert.Nil(t, id)
+}
+
+func TestDemuxAddress_MuxedMAddress(t *testing.T) {
+	gAddr := "GA33H6TKSZPCSRPZ25DDJCUUVWLATYNUMNPNRJTKQITKFBBYOQULIHC3"
+	mAddr := "MA33H6TKSZPCSRPZ25DDJCUUVWLATYNUMNPNRJTKQITKFBBYOQULIAAAAAAAAAAD5FEIG"
+
+	base, id, err := DemuxAddress(mAddr)
+	assert.NoError(t, err)
+	assert.Equal(t, gAddr, base)
+	if assert.NotNil(t, id) {
+		assert.Equal(t, uint64(1001), *id)
+	}
+}
+
+func TestParseOperations_MuxedAddress_ExtractsBaseAndMemoID(t *testing.T) {
+	gSource := "GASOURCE000000000000000000000000000000000000000000000000"
+	gDest := "GA33H6TKSZPCSRPZ25DDJCUUVWLATYNUMNPNRJTKQITKFBBYOQULIHC3"
+	mDest := "MA33H6TKSZPCSRPZ25DDJCUUVWLATYNUMNPNRJTKQITKFBBYOQULIAAAAAAAAAAD5FEIG"
+
+	tx := horizon.Transaction{
+		Hash: "tx_muxed_test",
+	}
+	ops := []operations.Operation{
+		operations.Payment{
+			From:    gSource,
+			To:      gDest,
+			ToMuxed: mDest,
+			Amount:  "10.5000000",
+		},
+	}
+
+	a := &Adapter{}
+	transfers, err := a.ParseOperations(tx, ops, 100, "block_hash")
+	assert.NoError(t, err)
+	if assert.Len(t, transfers, 1) {
+		tr := transfers[0]
+		assert.Equal(t, gDest, tr.To, "destination must be demuxed to base G-address")
+		if assert.NotNil(t, tr.MemoType) {
+			assert.Equal(t, "id", *tr.MemoType)
+		}
+		if assert.NotNil(t, tr.Memo) {
+			assert.Equal(t, "1001", *tr.Memo, "muxed id must be mapped to memo")
+		}
+		assert.Equal(t, "105000000", tr.AmountRaw.String())
+	}
+}
