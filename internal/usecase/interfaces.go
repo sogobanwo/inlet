@@ -186,3 +186,39 @@ type AdminReader interface {
 	ListCustomers(ctx context.Context, f CustomerFilter) ([]entity.Customer, error)
 	GetCustomer(ctx context.Context, customerID string) (*entity.CustomerDetail, error)
 }
+
+// MerkleMember represents a transfer that is a member of a Merkle batch.
+type MerkleMember struct {
+	ID          string
+	ChainID     string
+	ChainName   string
+	TxHash      string
+	EventIndex  int
+	FromAddress string
+	ToAddress   string
+	AmountRaw   string
+	AssetID     string
+}
+
+// MerkleBatchTx provides atomic operations for Merkle batching:
+// assigning transfers to batches, closing batches, writing proofs, and anchoring.
+type MerkleBatchTx interface {
+	GetOrCreateOpenBatch(ctx context.Context) (batchID string, txCount int, err error)
+	AssignCandidatesToBatch(ctx context.Context, batchID string, txIDs []string) error
+	GetBatchMembers(ctx context.Context, batchID string) ([]MerkleMember, error)
+	CloseBatch(ctx context.Context, batchID string, root string, proofs map[string][]byte) error
+	AnchorBatch(ctx context.Context, batchID string, anchorChainID string, anchorTxHash string) error
+	EnqueueBatchSettledWebhooks(ctx context.Context, batchID string) error
+	Commit() error
+	Rollback() error
+}
+
+// MerkleBatchTxBeginner begins a MerkleBatchTx.
+type MerkleBatchTxBeginner interface {
+	BeginMerkleBatchTx(ctx context.Context) (MerkleBatchTx, error)
+}
+
+// MerkleProofReader retrieves proof and batch info for a transfer.
+type MerkleProofReader interface {
+	GetTransferProof(ctx context.Context, transferID, userID, environment string) (*entity.TransferProof, error)
+}

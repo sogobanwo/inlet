@@ -103,3 +103,82 @@ func TestGetTransfer_StoreError_Returns500(t *testing.T) {
 		t.Fatalf("expected 500 Internal Server Error, got %d", rec.Code)
 	}
 }
+
+func TestGetProof_Success_Returns200AndProof(t *testing.T) {
+	anchorChain := "stellar"
+	anchorTx := "tx_stellar_123"
+	store := &fakeStore{
+		getTransferFn: func(ctx context.Context, transferID, userID, environment string) (*entity.CustomerTransfer, error) {
+			return &entity.CustomerTransfer{ID: transferID, Status: "confirmed"}, nil
+		},
+		getTransferProofFn: func(ctx context.Context, transferID, userID, environment string) (*entity.TransferProof, error) {
+			return &entity.TransferProof{
+				TransferID:   transferID,
+				MerkleRoot:   "root_hex_123",
+				ProofPath:    []entity.ProofPathEntry{{Hash: "sibling_hex", Position: "right"}},
+				AnchorChain:  &anchorChain,
+				AnchorTxHash: &anchorTx,
+			}, nil
+		},
+	}
+
+	h := &Handlers{Store: store}
+	c, rec := newTestContext("GET", "/v1/transfers/tr_123/proof", nil,
+		&CustomerIdentity{UserID: "usr_123", Environment: "sandbox"}, gin.Params{{Key: "id", Value: "tr_123"}})
+
+	h.getProof(c)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK, got %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestGetProof_TransferNotFoundOrCrossTenant_Returns404(t *testing.T) {
+	store := &fakeStore{
+		getTransferFn: func(ctx context.Context, transferID, userID, environment string) (*entity.CustomerTransfer, error) {
+			return nil, nil // not found or belongs to another user
+		},
+	}
+
+	h := &Handlers{Store: store}
+	c, rec := newTestContext("GET", "/v1/transfers/tr_other/proof", nil,
+		&CustomerIdentity{UserID: "usr_123", Environment: "sandbox"}, gin.Params{{Key: "id", Value: "tr_other"}})
+
+	h.getProof(c)
+
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 Not Found, got %d", rec.Code)
+	}
+}
+
+func TestGetProof_UnbatchedTransfer_Returns409(t *testing.T) {
+	store := &fakeStore{
+		getTransferFn: func(ctx context.Context, transferID, userID, environment string) (*entity.CustomerTransfer, error) {
+			return &entity.CustomerTransfer{ID: transferID, Status: "pending"}, nil
+		},
+		getTransferProofFn: func(ctx context.Context, transferID, userID, environment string) (*entity.TransferProof, error) {
+			return nil, nil // transfer exists but not batched yet
+		},
+	}
+
+	h := &Handlers{Store: store}
+	c, rec := newTestContext("GET", "/v1/transfers/tr_pending/proof", nil,
+		&CustomerIdentity{UserID: "usr_123", Environment: "sandbox"}, gin.Params{{Key: "id", Value: "tr_pending"}})
+
+	h.getProof(c)
+
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("expected 409 Conflict, got %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestGetProof_MissingIdentity_Returns401(t *testing.T) {
+	h := &Handlers{Store: nil}
+	c, rec := newTestContext("GET", "/v1/transfers/tr_123/proof", nil, nil, gin.Params{{Key: "id", Value: "tr_123"}})
+
+	h.getProof(c)
+
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 Unauthorized, got %d", rec.Code)
+	}
+}

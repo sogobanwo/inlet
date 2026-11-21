@@ -1758,3 +1758,295 @@ func (p *Postgres) MarkPermanentlyExcludedFailed(ctx context.Context, chainID st
 func (p *Postgres) CandidatesForMerkleBatch(ctx context.Context, limit int32) ([]sqlcgen.CandidatesForMerkleBatchRow, error) {
 	return p.queries.CandidatesForMerkleBatch(ctx, limit)
 }
+
+func (p *Postgres) BeginMerkleBatchTx(ctx context.Context) (usecase.MerkleBatchTx, error) {
+	tx, err := p.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	return &postgresMerkleBatchTx{tx: tx, q: p.queries.WithTx(tx)}, nil
+}
+
+type postgresMerkleBatchTx struct {
+	tx *sql.Tx
+	q  *sqlcgen.Queries
+}
+
+func (b *postgresMerkleBatchTx) Commit() error   { return b.tx.Commit() }
+func (b *postgresMerkleBatchTx) Rollback() error { return b.tx.Rollback() }
+
+func (b *postgresMerkleBatchTx) GetOrCreateOpenBatch(ctx context.Context) (string, int, error) {
+	batch, err := b.q.GetOpenMerkleBatch(ctx)
+	if err == nil {
+		return batch.ID.String(), int(batch.TxCount), nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return "", 0, fmt.Errorf("get open batch: %w", err)
+	}
+
+	created, err := b.q.CreateMerkleBatch(ctx)
+	if err != nil {
+		return "", 0, fmt.Errorf("create merkle batch: %w", err)
+	}
+	return created.ID.String(), int(created.TxCount), nil
+}
+
+func (b *postgresMerkleBatchTx) AssignCandidatesToBatch(ctx context.Context, batchID string, txIDs []string) error {
+	bUUID, err := uuid.Parse(batchID)
+	if err != nil {
+		return fmt.Errorf("invalid batch id %q: %w", batchID, err)
+	}
+	uuids := make([]uuid.UUID, len(txIDs))
+	for i, idStr := range txIDs {
+		u, err := uuid.Parse(idStr)
+		if err != nil {
+			return fmt.Errorf("invalid tx id %q: %w", idStr, err)
+		}
+		uuids[i] = u
+	}
+
+	if err := b.q.AssignTransactionsToBatch(ctx, sqlcgen.AssignTransactionsToBatchParams{
+		MerkleBatchID: uuid.NullUUID{UUID: bUUID, Valid: true},
+		Column2:       uuids,
+	}); err != nil {
+		return fmt.Errorf("assign tx to batch: %w", err)
+	}
+
+	if _, err := b.q.IncrementBatchTxCount(ctx, sqlcgen.IncrementBatchTxCountParams{
+		ID:      bUUID,
+		TxCount: int32(len(txIDs)),
+	}); err != nil {
+		return fmt.Errorf("increment batch tx_count: %w", err)
+	}
+
+	return nil
+}
+
+func (b *postgresMerkleBatchTx) GetBatchMembers(ctx context.Context, batchID string) ([]usecase.MerkleMember, error) {
+	bUUID, err := uuid.Parse(batchID)
+	if err != nil {
+		return nil, fmt.Errorf("invalid batch id %q: %w", batchID, err)
+	}
+
+	rows, err := b.q.GetBatchMembersForTree(ctx, uuid.NullUUID{UUID: bUUID, Valid: true})
+	if err != nil {
+		return nil, fmt.Errorf("get batch members: %w", err)
+	}
+
+	members := make([]usecase.MerkleMember, len(rows))
+	for i, r := range rows {
+		members[i] = usecase.MerkleMember{
+			ID:          r.ID.String(),
+			ChainID:     r.ChainID.String(),
+			ChainName:   r.ChainName,
+			TxHash:      r.TxHash,
+			EventIndex:  int(r.EventIndex),
+			FromAddress: r.FromAddress,
+			ToAddress:   r.ToAddress,
+			AmountRaw:   r.AmountRaw,
+			AssetID:     r.AssetID.String(),
+		}
+	}
+	return members, nil
+}
+
+func (b *postgresMerkleBatchTx) CloseBatch(ctx context.Context, batchID string, root string, proofs map[string][]byte) error {
+	bUUID, err := uuid.Parse(batchID)
+	if err != nil {
+		return fmt.Errorf("invalid batch id %q: %w", batchID, err)
+	}
+
+	if _, err := b.q.CloseMerkleBatch(ctx, sqlcgen.CloseMerkleBatchParams{
+		ID:         bUUID,
+		MerkleRoot: sql.NullString{String: root, Valid: true},
+	}); err != nil {
+		return fmt.Errorf("close batch: %w", err)
+	}
+
+	for txIDStr, proofJSON := range proofs {
+		txUUID, err := uuid.Parse(txIDStr)
+		if err != nil {
+			return fmt.Errorf("invalid tx id %q in proofs: %w", txIDStr, err)
+		}
+		if err := b.q.InsertMerkleProof(ctx, sqlcgen.InsertMerkleProofParams{
+			MerkleBatchID: bUUID,
+			TransactionID: txUUID,
+			ProofPath:     proofJSON,
+		}); err != nil {
+			return fmt.Errorf("insert merkle proof for %s: %w", txIDStr, err)
+		}
+	}
+
+	return nil
+}
+
+func (b *postgresMerkleBatchTx) AnchorBatch(ctx context.Context, batchID string, anchorChainID string, anchorTxHash string) error {
+	bUUID, err := uuid.Parse(batchID)
+	if err != nil {
+		return fmt.Errorf("invalid batch id %q: %w", batchID, err)
+	}
+	cUUID, err := uuid.Parse(anchorChainID)
+	if err != nil {
+		return fmt.Errorf("invalid chain id %q: %w", anchorChainID, err)
+	}
+
+	if _, err := b.q.AnchorMerkleBatch(ctx, sqlcgen.AnchorMerkleBatchParams{
+		ID:            bUUID,
+		AnchorChainID: uuid.NullUUID{UUID: cUUID, Valid: true},
+		AnchorTxHash:  sql.NullString{String: anchorTxHash, Valid: true},
+	}); err != nil {
+		return fmt.Errorf("anchor batch: %w", err)
+	}
+	return nil
+}
+
+type batchSettledEnvelope struct {
+	EventType  string           `json:"event_type"`
+	EventID    string           `json:"event_id"`
+	OccurredAt string           `json:"occurred_at"`
+	Data       batchSettledData `json:"data"`
+}
+
+type batchSettledData struct {
+	BatchID      string  `json:"batch_id"`
+	MerkleRoot   string  `json:"merkle_root"`
+	TxCount      int     `json:"tx_count"`
+	AnchorChain  string  `json:"anchor_chain"`
+	AnchorTxHash string  `json:"anchor_tx_hash"`
+	AnchoredAt   *string `json:"anchored_at,omitempty"`
+}
+
+func (b *postgresMerkleBatchTx) EnqueueBatchSettledWebhooks(ctx context.Context, batchID string) error {
+	bUUID, err := uuid.Parse(batchID)
+	if err != nil {
+		return fmt.Errorf("invalid batch id %q: %w", batchID, err)
+	}
+
+	// Fetch batch info
+	batchRows, err := b.q.GetClosedMerkleBatches(ctx)
+	if err != nil {
+		return fmt.Errorf("get batch: %w", err)
+	}
+	var batch *sqlcgen.MerkleBatch
+	for _, br := range batchRows {
+		if br.ID == bUUID {
+			bCopy := br
+			batch = &bCopy
+			break
+		}
+	}
+	if batch == nil {
+		// Try querying directly by getting chain info as well
+		// If not found in closed, check if already anchored
+		return fmt.Errorf("batch %s not found in eligible state", batchID)
+	}
+
+	// Resolve anchor chain name
+	var anchorChainName string
+	if batch.AnchorChainID.Valid {
+		c, err := b.q.ChainByID(ctx, batch.AnchorChainID.UUID)
+		if err == nil {
+			anchorChainName = c.Name
+		}
+	}
+
+	var anchoredAtStr *string
+	if batch.AnchoredAt.Valid {
+		s := batch.AnchoredAt.Time.UTC().Format(time.RFC3339)
+		anchoredAtStr = &s
+	}
+
+	data := batchSettledData{
+		BatchID:      batchID,
+		MerkleRoot:   batch.MerkleRoot.String,
+		TxCount:      int(batch.TxCount),
+		AnchorChain:  anchorChainName,
+		AnchorTxHash: batch.AnchorTxHash.String,
+		AnchoredAt:   anchoredAtStr,
+	}
+
+	env := batchSettledEnvelope{
+		EventType:  "batch.settled",
+		EventID:    uuid.New().String(),
+		OccurredAt: time.Now().UTC().Format(time.RFC3339),
+		Data:       data,
+	}
+
+	payload, err := json.Marshal(env)
+	if err != nil {
+		return fmt.Errorf("marshal batch.settled payload: %w", err)
+	}
+
+	// Find distinct wallets of batch members
+	wallets, err := b.q.GetWalletsForBatchMembers(ctx, uuid.NullUUID{UUID: bUUID, Valid: true})
+	if err != nil {
+		return fmt.Errorf("get wallets for batch: %w", err)
+	}
+
+	seenEndpoints := make(map[uuid.UUID]bool)
+	for _, wID := range wallets {
+		endpoints, err := b.q.ActiveEndpointsForWallet(ctx, wID)
+		if err != nil {
+			return fmt.Errorf("get active endpoints for wallet %s: %w", wID, err)
+		}
+		for _, ep := range endpoints {
+			if seenEndpoints[ep] {
+				continue
+			}
+			seenEndpoints[ep] = true
+
+			if _, err := b.q.InsertBatchWebhookEvent(ctx, sqlcgen.InsertBatchWebhookEventParams{
+				WebhookEndpointID: ep,
+				MerkleBatchID:     uuid.NullUUID{UUID: bUUID, Valid: true},
+				EventType:         "batch.settled",
+				Payload:           payload,
+			}); err != nil {
+				return fmt.Errorf("insert batch webhook event for endpoint %s: %w", ep, err)
+			}
+		}
+	}
+
+	return nil
+}
+
+func (p *Postgres) GetTransferProof(ctx context.Context, transferID, userID, environment string) (*entity.TransferProof, error) {
+	tUUID, err := uuid.Parse(transferID)
+	if err != nil {
+		return nil, fmt.Errorf("invalid transfer_id %q: %w", transferID, err)
+	}
+	uUUID, err := uuid.Parse(userID)
+	if err != nil {
+		return nil, fmt.Errorf("invalid user_id %q: %w", userID, err)
+	}
+
+	row, err := p.queries.GetTransferProof(ctx, sqlcgen.GetTransferProofParams{
+		TransferID:  tUUID,
+		UserID:      uUUID,
+		Environment: environment,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("db get transfer proof: %w", err)
+	}
+
+	var proofPath []entity.ProofPathEntry
+	if err := json.Unmarshal(row.ProofPath, &proofPath); err != nil {
+		return nil, fmt.Errorf("unmarshal proof path: %w", err)
+	}
+
+	result := &entity.TransferProof{
+		TransferID: row.TransactionID.String(),
+		MerkleRoot: row.MerkleRoot.String,
+		ProofPath:  proofPath,
+	}
+	if row.AnchorChain.Valid {
+		result.AnchorChain = &row.AnchorChain.String
+	}
+	if row.AnchorTxHash.Valid {
+		result.AnchorTxHash = &row.AnchorTxHash.String
+	}
+
+	return result, nil
+}

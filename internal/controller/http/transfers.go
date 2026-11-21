@@ -20,6 +20,7 @@ type Store interface {
 	DeactivateDepositRoute(ctx context.Context, routeID, userID string) error
 	ListTransfersForCustomer(ctx context.Context, filter entity.ListTransfersFilter) ([]entity.CustomerTransfer, error)
 	GetTransferForCustomer(ctx context.Context, transferID, userID, environment string) (*entity.CustomerTransfer, error)
+	GetTransferProof(ctx context.Context, transferID, userID, environment string) (*entity.TransferProof, error)
 	CreateWebhookEndpoint(ctx context.Context, userID, environment, url string) (entity.WebhookEndpoint, string, error)
 	DeactivateWebhookEndpoint(ctx context.Context, endpointID, userID string) error
 }
@@ -42,15 +43,50 @@ func (h *Handlers) healthz(c *gin.Context) {
 }
 
 // @Summary      Get transfer proof
-// @Description  Returns the merkle proof for a transfer (not yet implemented)
+// @Description  Returns the merkle proof for a confirmed transfer
 // @Tags         transfers
 // @Produce      json
 // @Param        id path string true "Transfer ID"
-// @Success      501 {object} errorResponse
+// @Success      200 {object} entity.TransferProof
+// @Failure      401 {object} errorResponse
+// @Failure      404 {object} errorResponse
+// @Failure      409 {object} errorResponse
+// @Failure      500 {object} errorResponse
 // @Security     ApiKeyAuth
 // @Router       /v1/transfers/{id}/proof [get]
 func (h *Handlers) getProof(c *gin.Context) {
-	notImplemented(c, "merkle proof")
+	identity, ok := CustomerIdentityFromContext(c.Request.Context())
+	if !ok {
+		respond(c, http.StatusUnauthorized, errorResponse{Error: "missing customer identity"})
+		return
+	}
+
+	transferID := c.Param("id")
+
+	// First verify the transfer exists and belongs to the caller's tenant
+	transfer, err := h.Store.GetTransferForCustomer(c.Request.Context(), transferID, identity.UserID, identity.Environment)
+	if err != nil {
+		respond(c, http.StatusInternalServerError, errorResponse{Error: "failed to retrieve transfer"})
+		return
+	}
+	if transfer == nil {
+		respond(c, http.StatusNotFound, errorResponse{Error: "transfer not found"})
+		return
+	}
+
+	// Fetch proof
+	proof, err := h.Store.GetTransferProof(c.Request.Context(), transferID, identity.UserID, identity.Environment)
+	if err != nil {
+		respond(c, http.StatusInternalServerError, errorResponse{Error: "failed to retrieve transfer proof"})
+		return
+	}
+	if proof == nil {
+		// Transfer exists for this tenant, but is not yet batched/closed
+		respond(c, http.StatusConflict, errorResponse{Error: "transfer is not batched yet"})
+		return
+	}
+
+	respond(c, http.StatusOK, proof)
 }
 
 // @Summary      List transfers
