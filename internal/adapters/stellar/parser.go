@@ -4,12 +4,33 @@ import (
 	"encoding/base64"
 	"fmt"
 	"math/big"
+	"strconv"
 	"strings"
 
 	"github.com/jes-labs/inlet/internal/adapters"
 	"github.com/stellar/go/protocols/horizon"
 	"github.com/stellar/go/protocols/horizon/operations"
+	"github.com/stellar/go/strkey"
 )
+
+// DemuxAddress demuxes a Stellar address (SEP-23 / CAP-27):
+// If addr is an M-address, it returns the base G-address and its multiplexed uint64 ID.
+// If addr is a standard G-address or other, it returns (addr, nil, nil).
+func DemuxAddress(addr string) (string, *uint64, error) {
+	if strings.HasPrefix(addr, "M") {
+		muxed, err := strkey.DecodeMuxedAccount(addr)
+		if err != nil {
+			return "", nil, fmt.Errorf("invalid muxed address %q: %w", addr, err)
+		}
+		baseG, err := muxed.AccountID()
+		if err != nil {
+			return "", nil, fmt.Errorf("resolve base G-address for %q: %w", addr, err)
+		}
+		id := muxed.ID()
+		return baseG, &id, nil
+	}
+	return addr, nil, nil
+}
 
 // ParseOperations converts payment / path-payment operations from a single
 // transaction into adapters.Transfer rows, one per operation (EventIndex = op
@@ -44,12 +65,30 @@ func (a *Adapter) ParseOperations(tx horizon.Transaction, ops []operations.Opera
 		switch v := op.(type) {
 		case operations.Payment:
 			amountStr, from, to = v.Amount, v.From, v.To
+			if v.ToMuxed != "" {
+				to = v.ToMuxed
+			}
+			if v.FromMuxed != "" {
+				from = v.FromMuxed
+			}
 			assetType, assetCode, assetIssuer = v.Asset.Type, v.Asset.Code, v.Asset.Issuer
 		case operations.PathPayment: // json type "path_payment_strict_receive"
 			amountStr, from, to = v.Amount, v.From, v.To
+			if v.ToMuxed != "" {
+				to = v.ToMuxed
+			}
+			if v.FromMuxed != "" {
+				from = v.FromMuxed
+			}
 			assetType, assetCode, assetIssuer = v.Asset.Type, v.Asset.Code, v.Asset.Issuer
 		case operations.PathPaymentStrictSend:
 			amountStr, from, to = v.Amount, v.From, v.To
+			if v.ToMuxed != "" {
+				to = v.ToMuxed
+			}
+			if v.FromMuxed != "" {
+				from = v.FromMuxed
+			}
 			assetType, assetCode, assetIssuer = v.Asset.Type, v.Asset.Code, v.Asset.Issuer
 		default:
 			continue // not a value-movement op
@@ -67,16 +106,37 @@ func (a *Adapter) ParseOperations(tx horizon.Transaction, ops []operations.Opera
 			asset.ContractOrIssuer = &issuer
 		}
 
+		// Normalize / Demux destination address (ADR 0007 / PRD P2-2)
+		destG, muxedID, err := DemuxAddress(to)
+		if err != nil {
+			return nil, fmt.Errorf("tx %s op %d: %w", txHash, i, err)
+		}
+
+		opMemoType := memoType
+		opMemo := memo
+		// If sent to an M-address and no transaction memo was set, map M-id onto memo_type 'id'
+		if muxedID != nil && opMemo == nil {
+			idType := "id"
+			idVal := strconv.FormatUint(*muxedID, 10)
+			opMemoType = &idType
+			opMemo = &idVal
+		}
+
+		fromG, _, err := DemuxAddress(from)
+		if err != nil {
+			return nil, fmt.Errorf("tx %s op %d: from %w", txHash, i, err)
+		}
+
 		transfers = append(transfers, adapters.Transfer{
 			TxHash:      txHash,
 			OuterTxHash: outerHash,
 			EventIndex:  i,
-			From:        a.NormalizeAddress(from),
-			To:          a.NormalizeAddress(to),
+			From:        a.NormalizeAddress(fromG),
+			To:          a.NormalizeAddress(destG),
 			Asset:       asset,
 			AmountRaw:   amountRaw,
-			MemoType:    memoType,
-			Memo:        memo,
+			MemoType:    opMemoType,
+			Memo:        opMemo,
 			BlockHeight: blockHeight,
 			BlockHash:   blockHash,
 		})
