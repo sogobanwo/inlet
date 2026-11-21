@@ -192,6 +192,72 @@ func TestCustomerTransfers_Integration(t *testing.T) {
 			t.Fatalf("expected plan to use idx_transactions_route, got:\n%s", planText)
 		}
 	})
+
+	t.Run("customer volume analytics - tenant scoped and base-unit precision", func(t *testing.T) {
+		fxA := seedFixture(t, db, true, nil, nil)
+		var userA, routeA string
+		if err := db.QueryRow(`SELECT user_id FROM wallets WHERE id = $1`, fxA.WalletID).Scan(&userA); err != nil {
+			t.Fatalf("lookup userA: %v", err)
+		}
+		if err := db.QueryRow(`SELECT id FROM deposit_routes WHERE wallet_id = $1`, fxA.WalletID).Scan(&routeA); err != nil {
+			t.Fatalf("lookup routeA: %v", err)
+		}
+
+		fxB := seedFixture(t, db, true, nil, nil)
+		var userB, routeB string
+		if err := db.QueryRow(`SELECT user_id FROM wallets WHERE id = $1`, fxB.WalletID).Scan(&userB); err != nil {
+			t.Fatalf("lookup userB: %v", err)
+		}
+		if err := db.QueryRow(`SELECT id FROM deposit_routes WHERE wallet_id = $1`, fxB.WalletID).Scan(&routeB); err != nil {
+			t.Fatalf("lookup routeB: %v", err)
+		}
+
+		// User A: 2 confirmed transfers with large uint256-scale base units
+		amt1 := "1000000000000000000" // 1 ETH
+		amt2 := "2000000000000000000" // 2 ETH
+		expectedSumA := "3000000000000000000"
+
+		_ = seedTestTransfer(t, db, fxA.ChainID, fxA.AssetID, fxA.MonitoredAccountID, &routeA, "confirmed", amt1, "")
+		_ = seedTestTransfer(t, db, fxA.ChainID, fxA.AssetID, fxA.MonitoredAccountID, &routeA, "confirmed", amt2, "")
+
+		// User A: 1 pending transfer (must NOT be counted in confirmed trailing volume)
+		_ = seedTestTransfer(t, db, fxA.ChainID, fxA.AssetID, fxA.MonitoredAccountID, &routeA, "pending", "5000000000000000000", "")
+
+		// User B: 1 confirmed transfer (must NOT leak into User A's volume)
+		_ = seedTestTransfer(t, db, fxB.ChainID, fxB.AssetID, fxB.MonitoredAccountID, &routeB, "confirmed", "9999999999999999999", "")
+
+		// Query volume for User A
+		volA, err := pg.CustomerDailyVolume(ctx, userA, "sandbox")
+		if err != nil {
+			t.Fatalf("failed to get volume for User A: %v", err)
+		}
+
+		if len(volA) != 1 {
+			t.Fatalf("expected 1 volume entry for User A, got %d", len(volA))
+		}
+
+		if volA[0].Transfers24h != 2 {
+			t.Errorf("expected 2 confirmed transfers for User A, got %d", volA[0].Transfers24h)
+		}
+		if volA[0].VolumeRaw24h != expectedSumA {
+			t.Errorf("expected volume %s for User A, got %s", expectedSumA, volA[0].VolumeRaw24h)
+		}
+
+		// Query volume for User B
+		volB, err := pg.CustomerDailyVolume(ctx, userB, "sandbox")
+		if err != nil {
+			t.Fatalf("failed to get volume for User B: %v", err)
+		}
+		if len(volB) != 1 {
+			t.Fatalf("expected 1 volume entry for User B, got %d", len(volB))
+		}
+		if volB[0].Transfers24h != 1 {
+			t.Errorf("expected 1 confirmed transfer for User B, got %d", volB[0].Transfers24h)
+		}
+		if volB[0].VolumeRaw24h != "9999999999999999999" {
+			t.Errorf("expected volume 9999999999999999999 for User B, got %s", volB[0].VolumeRaw24h)
+		}
+	})
 }
 
 func seedTestTransfer(t *testing.T, db *sql.DB, chainID, assetID, accountID string, routeID *string, status, amountRaw, memo string) string {

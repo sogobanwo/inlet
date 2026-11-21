@@ -21,6 +21,7 @@ type Store interface {
 	ListTransfersForCustomer(ctx context.Context, filter entity.ListTransfersFilter) ([]entity.CustomerTransfer, error)
 	GetTransferForCustomer(ctx context.Context, transferID, userID, environment string) (*entity.CustomerTransfer, error)
 	GetTransferProof(ctx context.Context, transferID, userID, environment string) (*entity.TransferProof, error)
+	CustomerDailyVolume(ctx context.Context, userID, environment string) ([]entity.CustomerVolume, error)
 	CreateWebhookEndpoint(ctx context.Context, userID, environment, url string) (entity.WebhookEndpoint, string, error)
 	DeactivateWebhookEndpoint(ctx context.Context, endpointID, userID string) error
 }
@@ -87,6 +88,35 @@ func (h *Handlers) getProof(c *gin.Context) {
 	}
 
 	respond(c, http.StatusOK, proof)
+}
+
+// @Summary      Get daily volume analytics
+// @Description  Returns trailing 24-hour confirmed deposit volume and transfer count grouped by chain and asset for the authenticated customer
+// @Tags         analytics
+// @Produce      json
+// @Success      200 {object} map[string][]entity.CustomerVolume
+// @Failure      401 {object} errorResponse
+// @Failure      500 {object} errorResponse
+// @Security     ApiKeyAuth
+// @Router       /v1/analytics/volume [get]
+func (h *Handlers) getVolumeAnalytics(c *gin.Context) {
+	identity, ok := CustomerIdentityFromContext(c.Request.Context())
+	if !ok {
+		respond(c, http.StatusUnauthorized, errorResponse{Error: "missing customer identity"})
+		return
+	}
+
+	volume, err := h.Store.CustomerDailyVolume(c.Request.Context(), identity.UserID, identity.Environment)
+	if err != nil {
+		respond(c, http.StatusInternalServerError, errorResponse{Error: "failed to retrieve volume analytics"})
+		return
+	}
+
+	if volume == nil {
+		volume = []entity.CustomerVolume{}
+	}
+
+	respond(c, http.StatusOK, gin.H{"items": volume})
 }
 
 // @Summary      List transfers
