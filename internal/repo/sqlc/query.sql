@@ -50,8 +50,19 @@ JOIN wallets w ON w.id = dr.wallet_id
 JOIN webhook_endpoints we ON we.user_id = w.user_id AND we.environment = w.environment
 WHERE dr.id = $1 AND we.active;
 
+-- name: ActiveEndpointsForWallet :many
+SELECT we.id AS endpoint_id
+FROM wallets w
+JOIN webhook_endpoints we ON we.user_id = w.user_id AND we.environment = w.environment
+WHERE w.id = $1 AND we.active;
+
 -- name: InsertWebhookEvent :one
 INSERT INTO webhook_events (webhook_endpoint_id, transaction_id, event_type, payload)
+VALUES ($1, $2, $3, $4)
+RETURNING id;
+
+-- name: InsertBatchWebhookEvent :one
+INSERT INTO webhook_events (webhook_endpoint_id, merkle_batch_id, event_type, payload)
 VALUES ($1, $2, $3, $4)
 RETURNING id;
 
@@ -59,6 +70,11 @@ RETURNING id;
 -- Tip proxy for confirmation math is the INGESTER'S OWN cursor, never a
 -- live RPC call — see usecase.ChainTipReader doc for why.
 SELECT last_processed_height FROM chain_sync_status WHERE chain_id = $1;
+
+-- name: ChainByID :one
+SELECT id, name, chain_type, rpc_endpoint, confirmations_required, supports_memo, active, created_at, block_time_seconds
+FROM chains
+WHERE id = $1;
 
 -- name: TransferChainAndAsset :one
 SELECT c.name AS chain_name, a.symbol AS asset_symbol, a.decimals AS asset_decimals
@@ -479,7 +495,7 @@ WHERE chain_id = $1
   AND block_height <= $2;
 
 -- name: CandidatesForMerkleBatch :many
-SELECT t.id, t.chain_id, t.tx_hash, t.event_index, t.from_address, t.to_address,
+SELECT t.id, t.chain_id, c.name AS chain_name, t.tx_hash, t.event_index, t.from_address, t.to_address,
        t.amount_raw, t.asset_id, t.status, t.confirmations
 FROM transactions t
 JOIN chains c ON c.id = t.chain_id
@@ -488,4 +504,82 @@ WHERE t.merkle_batch_id IS NULL
   AND t.confirmations >= c.confirmations_required
 ORDER BY t.created_at ASC
 LIMIT $1;
+
+-- name: GetOpenMerkleBatch :one
+SELECT id, merkle_root, tx_count, status, anchor_chain_id, anchor_tx_hash, opened_at, closed_at, anchored_at
+FROM merkle_batches
+WHERE status = 'open'
+ORDER BY opened_at ASC
+LIMIT 1;
+
+-- name: CreateMerkleBatch :one
+INSERT INTO merkle_batches (status, tx_count, opened_at)
+VALUES ('open', 0, now())
+RETURNING id, merkle_root, tx_count, status, anchor_chain_id, anchor_tx_hash, opened_at, closed_at, anchored_at;
+
+-- name: AssignTransactionsToBatch :exec
+UPDATE transactions
+SET merkle_batch_id = $1
+WHERE id = ANY($2::uuid[]);
+
+-- name: IncrementBatchTxCount :one
+UPDATE merkle_batches
+SET tx_count = tx_count + $2
+WHERE id = $1
+RETURNING id, merkle_root, tx_count, status, anchor_chain_id, anchor_tx_hash, opened_at, closed_at, anchored_at;
+
+-- name: GetBatchMembersForTree :many
+SELECT t.id, t.chain_id, c.name AS chain_name, t.tx_hash, t.event_index, t.from_address, t.to_address,
+       t.amount_raw, t.asset_id
+FROM transactions t
+JOIN chains c ON c.id = t.chain_id
+WHERE t.merkle_batch_id = $1
+ORDER BY t.created_at ASC, t.id ASC;
+
+-- name: CloseMerkleBatch :one
+UPDATE merkle_batches
+SET status = 'closed',
+    merkle_root = $2,
+    closed_at = now()
+WHERE id = $1 AND status = 'open'
+RETURNING id, merkle_root, tx_count, status, anchor_chain_id, anchor_tx_hash, opened_at, closed_at, anchored_at;
+
+-- name: InsertMerkleProof :exec
+INSERT INTO merkle_proofs (merkle_batch_id, transaction_id, proof_path)
+VALUES ($1, $2, $3);
+
+-- name: GetTransferProof :one
+SELECT p.id, p.merkle_batch_id, p.transaction_id, p.proof_path,
+       b.merkle_root, b.status AS batch_status,
+       c.name AS anchor_chain, b.anchor_tx_hash
+FROM merkle_proofs p
+JOIN merkle_batches b ON b.id = p.merkle_batch_id
+JOIN transactions t ON t.id = p.transaction_id
+JOIN deposit_routes dr ON dr.id = t.deposit_route_id
+JOIN wallets w ON w.id = dr.wallet_id
+LEFT JOIN chains c ON c.id = b.anchor_chain_id
+WHERE p.transaction_id = sqlc.arg(transfer_id)
+  AND w.user_id = sqlc.arg(user_id)
+  AND w.environment = sqlc.arg(environment);
+
+-- name: GetClosedMerkleBatches :many
+SELECT id, merkle_root, tx_count, status, anchor_chain_id, anchor_tx_hash, opened_at, closed_at, anchored_at
+FROM merkle_batches
+WHERE status = 'closed'
+ORDER BY closed_at ASC;
+
+-- name: AnchorMerkleBatch :one
+UPDATE merkle_batches
+SET status = 'anchored',
+    anchor_chain_id = $2,
+    anchor_tx_hash = $3,
+    anchored_at = now()
+WHERE id = $1 AND status = 'closed'
+RETURNING id, merkle_root, tx_count, status, anchor_chain_id, anchor_tx_hash, opened_at, closed_at, anchored_at;
+
+-- name: GetWalletsForBatchMembers :many
+SELECT DISTINCT d.wallet_id
+FROM transactions t
+JOIN deposit_routes d ON d.id = t.deposit_route_id
+WHERE t.merkle_batch_id = $1 AND t.deposit_route_id IS NOT NULL;
 

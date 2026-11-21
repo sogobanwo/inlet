@@ -38,6 +38,21 @@ type CustomerTransfer struct {
 	CreatedAt          time.Time
 }
 
+// ProofPathEntry represents one step in the Merkle proof path.
+type ProofPathEntry struct {
+	Hash     string `json:"hash"`
+	Position string `json:"position"`
+}
+
+// TransferProof represents the response for GET /v1/transfers/:id/proof.
+type TransferProof struct {
+	TransferID   string           `json:"transferId"`
+	MerkleRoot   string           `json:"merkleRoot"`
+	ProofPath    []ProofPathEntry `json:"proofPath"`
+	AnchorChain  *string          `json:"anchorChain,omitempty"`
+	AnchorTxHash *string          `json:"anchorTxHash,omitempty"`
+}
+
 // Transfer is one value-movement event (FR-ING-1): an ERC-20 log, a Stellar
 // payment operation, a Solana instruction  never a whole transaction.
 type Transfer struct {

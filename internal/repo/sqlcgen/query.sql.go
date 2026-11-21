@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 	"github.com/sqlc-dev/pqtype"
 )
 
@@ -84,6 +85,36 @@ WHERE dr.id = $1 AND we.active
 // vice versa.
 func (q *Queries) ActiveEndpointsForDepositRoute(ctx context.Context, id uuid.UUID) ([]uuid.UUID, error) {
 	rows, err := q.db.QueryContext(ctx, activeEndpointsForDepositRoute, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var endpoint_id uuid.UUID
+		if err := rows.Scan(&endpoint_id); err != nil {
+			return nil, err
+		}
+		items = append(items, endpoint_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const activeEndpointsForWallet = `-- name: ActiveEndpointsForWallet :many
+SELECT we.id AS endpoint_id
+FROM wallets w
+JOIN webhook_endpoints we ON we.user_id = w.user_id AND we.environment = w.environment
+WHERE w.id = $1 AND we.active
+`
+
+func (q *Queries) ActiveEndpointsForWallet(ctx context.Context, id uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.QueryContext(ctx, activeEndpointsForWallet, id)
 	if err != nil {
 		return nil, err
 	}
@@ -209,6 +240,39 @@ func (q *Queries) AdvanceCursor(ctx context.Context, arg AdvanceCursorParams) (i
 	return result.RowsAffected()
 }
 
+const anchorMerkleBatch = `-- name: AnchorMerkleBatch :one
+UPDATE merkle_batches
+SET status = 'anchored',
+    anchor_chain_id = $2,
+    anchor_tx_hash = $3,
+    anchored_at = now()
+WHERE id = $1 AND status = 'closed'
+RETURNING id, merkle_root, tx_count, status, anchor_chain_id, anchor_tx_hash, opened_at, closed_at, anchored_at
+`
+
+type AnchorMerkleBatchParams struct {
+	ID            uuid.UUID
+	AnchorChainID uuid.NullUUID
+	AnchorTxHash  sql.NullString
+}
+
+func (q *Queries) AnchorMerkleBatch(ctx context.Context, arg AnchorMerkleBatchParams) (MerkleBatch, error) {
+	row := q.db.QueryRowContext(ctx, anchorMerkleBatch, arg.ID, arg.AnchorChainID, arg.AnchorTxHash)
+	var i MerkleBatch
+	err := row.Scan(
+		&i.ID,
+		&i.MerkleRoot,
+		&i.TxCount,
+		&i.Status,
+		&i.AnchorChainID,
+		&i.AnchorTxHash,
+		&i.OpenedAt,
+		&i.ClosedAt,
+		&i.AnchoredAt,
+	)
+	return i, err
+}
+
 const assignReconciliationCase = `-- name: AssignReconciliationCase :exec
 UPDATE reconciliation_cases
 SET assigned_admin_id = $2,
@@ -223,6 +287,22 @@ type AssignReconciliationCaseParams struct {
 
 func (q *Queries) AssignReconciliationCase(ctx context.Context, arg AssignReconciliationCaseParams) error {
 	_, err := q.db.ExecContext(ctx, assignReconciliationCase, arg.ID, arg.AssignedAdminID)
+	return err
+}
+
+const assignTransactionsToBatch = `-- name: AssignTransactionsToBatch :exec
+UPDATE transactions
+SET merkle_batch_id = $1
+WHERE id = ANY($2::uuid[])
+`
+
+type AssignTransactionsToBatchParams struct {
+	MerkleBatchID uuid.NullUUID
+	Column2       []uuid.UUID
+}
+
+func (q *Queries) AssignTransactionsToBatch(ctx context.Context, arg AssignTransactionsToBatchParams) error {
+	_, err := q.db.ExecContext(ctx, assignTransactionsToBatch, arg.MerkleBatchID, pq.Array(arg.Column2))
 	return err
 }
 
@@ -249,7 +329,7 @@ func (q *Queries) BlockHeaderAtHeight(ctx context.Context, arg BlockHeaderAtHeig
 }
 
 const candidatesForMerkleBatch = `-- name: CandidatesForMerkleBatch :many
-SELECT t.id, t.chain_id, t.tx_hash, t.event_index, t.from_address, t.to_address,
+SELECT t.id, t.chain_id, c.name AS chain_name, t.tx_hash, t.event_index, t.from_address, t.to_address,
        t.amount_raw, t.asset_id, t.status, t.confirmations
 FROM transactions t
 JOIN chains c ON c.id = t.chain_id
@@ -263,6 +343,7 @@ LIMIT $1
 type CandidatesForMerkleBatchRow struct {
 	ID            uuid.UUID
 	ChainID       uuid.UUID
+	ChainName     string
 	TxHash        string
 	EventIndex    int32
 	FromAddress   string
@@ -285,6 +366,7 @@ func (q *Queries) CandidatesForMerkleBatch(ctx context.Context, limit int32) ([]
 		if err := rows.Scan(
 			&i.ID,
 			&i.ChainID,
+			&i.ChainName,
 			&i.TxHash,
 			&i.EventIndex,
 			&i.FromAddress,
@@ -305,6 +387,29 @@ func (q *Queries) CandidatesForMerkleBatch(ctx context.Context, limit int32) ([]
 		return nil, err
 	}
 	return items, nil
+}
+
+const chainByID = `-- name: ChainByID :one
+SELECT id, name, chain_type, rpc_endpoint, confirmations_required, supports_memo, active, created_at, block_time_seconds
+FROM chains
+WHERE id = $1
+`
+
+func (q *Queries) ChainByID(ctx context.Context, id uuid.UUID) (Chain, error) {
+	row := q.db.QueryRowContext(ctx, chainByID, id)
+	var i Chain
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.ChainType,
+		&i.RpcEndpoint,
+		&i.ConfirmationsRequired,
+		&i.SupportsMemo,
+		&i.Active,
+		&i.CreatedAt,
+		&i.BlockTimeSeconds,
+	)
+	return i, err
 }
 
 const chainByName = `-- name: ChainByName :one
@@ -416,6 +521,37 @@ func (q *Queries) ClaimDueWebhook(ctx context.Context) (ClaimDueWebhookRow, erro
 	return i, err
 }
 
+const closeMerkleBatch = `-- name: CloseMerkleBatch :one
+UPDATE merkle_batches
+SET status = 'closed',
+    merkle_root = $2,
+    closed_at = now()
+WHERE id = $1 AND status = 'open'
+RETURNING id, merkle_root, tx_count, status, anchor_chain_id, anchor_tx_hash, opened_at, closed_at, anchored_at
+`
+
+type CloseMerkleBatchParams struct {
+	ID         uuid.UUID
+	MerkleRoot sql.NullString
+}
+
+func (q *Queries) CloseMerkleBatch(ctx context.Context, arg CloseMerkleBatchParams) (MerkleBatch, error) {
+	row := q.db.QueryRowContext(ctx, closeMerkleBatch, arg.ID, arg.MerkleRoot)
+	var i MerkleBatch
+	err := row.Scan(
+		&i.ID,
+		&i.MerkleRoot,
+		&i.TxCount,
+		&i.Status,
+		&i.AnchorChainID,
+		&i.AnchorTxHash,
+		&i.OpenedAt,
+		&i.ClosedAt,
+		&i.AnchoredAt,
+	)
+	return i, err
+}
+
 const createAdminSession = `-- name: CreateAdminSession :one
 INSERT INTO admin_sessions (admin_user_id, token_hash, expires_at)
 VALUES ($1, $2, $3)
@@ -433,6 +569,29 @@ func (q *Queries) CreateAdminSession(ctx context.Context, arg CreateAdminSession
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const createMerkleBatch = `-- name: CreateMerkleBatch :one
+INSERT INTO merkle_batches (status, tx_count, opened_at)
+VALUES ('open', 0, now())
+RETURNING id, merkle_root, tx_count, status, anchor_chain_id, anchor_tx_hash, opened_at, closed_at, anchored_at
+`
+
+func (q *Queries) CreateMerkleBatch(ctx context.Context) (MerkleBatch, error) {
+	row := q.db.QueryRowContext(ctx, createMerkleBatch)
+	var i MerkleBatch
+	err := row.Scan(
+		&i.ID,
+		&i.MerkleRoot,
+		&i.TxCount,
+		&i.Status,
+		&i.AnchorChainID,
+		&i.AnchorTxHash,
+		&i.OpenedAt,
+		&i.ClosedAt,
+		&i.AnchoredAt,
+	)
+	return i, err
 }
 
 const createMonitoredAccount = `-- name: CreateMonitoredAccount :one
@@ -625,6 +784,60 @@ func (q *Queries) GetAdminUserForAudit(ctx context.Context, id uuid.UUID) (GetAd
 	return i, err
 }
 
+const getBatchMembersForTree = `-- name: GetBatchMembersForTree :many
+SELECT t.id, t.chain_id, c.name AS chain_name, t.tx_hash, t.event_index, t.from_address, t.to_address,
+       t.amount_raw, t.asset_id
+FROM transactions t
+JOIN chains c ON c.id = t.chain_id
+WHERE t.merkle_batch_id = $1
+ORDER BY t.created_at ASC, t.id ASC
+`
+
+type GetBatchMembersForTreeRow struct {
+	ID          uuid.UUID
+	ChainID     uuid.UUID
+	ChainName   string
+	TxHash      string
+	EventIndex  int32
+	FromAddress string
+	ToAddress   string
+	AmountRaw   string
+	AssetID     uuid.UUID
+}
+
+func (q *Queries) GetBatchMembersForTree(ctx context.Context, merkleBatchID uuid.NullUUID) ([]GetBatchMembersForTreeRow, error) {
+	rows, err := q.db.QueryContext(ctx, getBatchMembersForTree, merkleBatchID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetBatchMembersForTreeRow
+	for rows.Next() {
+		var i GetBatchMembersForTreeRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ChainID,
+			&i.ChainName,
+			&i.TxHash,
+			&i.EventIndex,
+			&i.FromAddress,
+			&i.ToAddress,
+			&i.AmountRaw,
+			&i.AssetID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getChainSyncForUpdate = `-- name: GetChainSyncForUpdate :one
 SELECT sync_status, last_error, last_processed_height
 FROM chain_sync_status WHERE chain_id = $1 FOR UPDATE
@@ -641,6 +854,46 @@ func (q *Queries) GetChainSyncForUpdate(ctx context.Context, chainID uuid.UUID) 
 	var i GetChainSyncForUpdateRow
 	err := row.Scan(&i.SyncStatus, &i.LastError, &i.LastProcessedHeight)
 	return i, err
+}
+
+const getClosedMerkleBatches = `-- name: GetClosedMerkleBatches :many
+SELECT id, merkle_root, tx_count, status, anchor_chain_id, anchor_tx_hash, opened_at, closed_at, anchored_at
+FROM merkle_batches
+WHERE status = 'closed'
+ORDER BY closed_at ASC
+`
+
+func (q *Queries) GetClosedMerkleBatches(ctx context.Context) ([]MerkleBatch, error) {
+	rows, err := q.db.QueryContext(ctx, getClosedMerkleBatches)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []MerkleBatch
+	for rows.Next() {
+		var i MerkleBatch
+		if err := rows.Scan(
+			&i.ID,
+			&i.MerkleRoot,
+			&i.TxCount,
+			&i.Status,
+			&i.AnchorChainID,
+			&i.AnchorTxHash,
+			&i.OpenedAt,
+			&i.ClosedAt,
+			&i.AnchoredAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getCustomer = `-- name: GetCustomer :one
@@ -700,6 +953,31 @@ func (q *Queries) GetMonitoredAccountForAudit(ctx context.Context, id uuid.UUID)
 	row := q.db.QueryRowContext(ctx, getMonitoredAccountForAudit, id)
 	var i GetMonitoredAccountForAuditRow
 	err := row.Scan(&i.ChainID, &i.Address, &i.Active)
+	return i, err
+}
+
+const getOpenMerkleBatch = `-- name: GetOpenMerkleBatch :one
+SELECT id, merkle_root, tx_count, status, anchor_chain_id, anchor_tx_hash, opened_at, closed_at, anchored_at
+FROM merkle_batches
+WHERE status = 'open'
+ORDER BY opened_at ASC
+LIMIT 1
+`
+
+func (q *Queries) GetOpenMerkleBatch(ctx context.Context) (MerkleBatch, error) {
+	row := q.db.QueryRowContext(ctx, getOpenMerkleBatch)
+	var i MerkleBatch
+	err := row.Scan(
+		&i.ID,
+		&i.MerkleRoot,
+		&i.TxCount,
+		&i.Status,
+		&i.AnchorChainID,
+		&i.AnchorTxHash,
+		&i.OpenedAt,
+		&i.ClosedAt,
+		&i.AnchoredAt,
+	)
 	return i, err
 }
 
@@ -806,6 +1084,54 @@ func (q *Queries) GetTransferForCustomer(ctx context.Context, arg GetTransferFor
 	return i, err
 }
 
+const getTransferProof = `-- name: GetTransferProof :one
+SELECT p.id, p.merkle_batch_id, p.transaction_id, p.proof_path,
+       b.merkle_root, b.status AS batch_status,
+       c.name AS anchor_chain, b.anchor_tx_hash
+FROM merkle_proofs p
+JOIN merkle_batches b ON b.id = p.merkle_batch_id
+JOIN transactions t ON t.id = p.transaction_id
+JOIN deposit_routes dr ON dr.id = t.deposit_route_id
+JOIN wallets w ON w.id = dr.wallet_id
+LEFT JOIN chains c ON c.id = b.anchor_chain_id
+WHERE p.transaction_id = $1
+  AND w.user_id = $2
+  AND w.environment = $3
+`
+
+type GetTransferProofParams struct {
+	TransferID  uuid.UUID
+	UserID      uuid.UUID
+	Environment string
+}
+
+type GetTransferProofRow struct {
+	ID            uuid.UUID
+	MerkleBatchID uuid.UUID
+	TransactionID uuid.UUID
+	ProofPath     json.RawMessage
+	MerkleRoot    sql.NullString
+	BatchStatus   string
+	AnchorChain   sql.NullString
+	AnchorTxHash  sql.NullString
+}
+
+func (q *Queries) GetTransferProof(ctx context.Context, arg GetTransferProofParams) (GetTransferProofRow, error) {
+	row := q.db.QueryRowContext(ctx, getTransferProof, arg.TransferID, arg.UserID, arg.Environment)
+	var i GetTransferProofRow
+	err := row.Scan(
+		&i.ID,
+		&i.MerkleBatchID,
+		&i.TransactionID,
+		&i.ProofPath,
+		&i.MerkleRoot,
+		&i.BatchStatus,
+		&i.AnchorChain,
+		&i.AnchorTxHash,
+	)
+	return i, err
+}
+
 const getWalletForUser = `-- name: GetWalletForUser :one
 SELECT id, user_id, environment, label, created_at
 FROM wallets WHERE id = $1 AND user_id = $2 AND environment = $3
@@ -841,6 +1167,36 @@ func (q *Queries) GetWalletForUser(ctx context.Context, arg GetWalletForUserPara
 	return i, err
 }
 
+const getWalletsForBatchMembers = `-- name: GetWalletsForBatchMembers :many
+SELECT DISTINCT d.wallet_id
+FROM transactions t
+JOIN deposit_routes d ON d.id = t.deposit_route_id
+WHERE t.merkle_batch_id = $1 AND t.deposit_route_id IS NOT NULL
+`
+
+func (q *Queries) GetWalletsForBatchMembers(ctx context.Context, merkleBatchID uuid.NullUUID) ([]uuid.UUID, error) {
+	rows, err := q.db.QueryContext(ctx, getWalletsForBatchMembers, merkleBatchID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var wallet_id uuid.UUID
+		if err := rows.Scan(&wallet_id); err != nil {
+			return nil, err
+		}
+		items = append(items, wallet_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const hasWholeAccountRoute = `-- name: HasWholeAccountRoute :one
 SELECT EXISTS(SELECT 1 FROM deposit_routes WHERE monitored_account_id = $1 AND memo IS NULL) AS taken
 `
@@ -853,6 +1209,35 @@ func (q *Queries) HasWholeAccountRoute(ctx context.Context, monitoredAccountID u
 	var taken bool
 	err := row.Scan(&taken)
 	return taken, err
+}
+
+const incrementBatchTxCount = `-- name: IncrementBatchTxCount :one
+UPDATE merkle_batches
+SET tx_count = tx_count + $2
+WHERE id = $1
+RETURNING id, merkle_root, tx_count, status, anchor_chain_id, anchor_tx_hash, opened_at, closed_at, anchored_at
+`
+
+type IncrementBatchTxCountParams struct {
+	ID      uuid.UUID
+	TxCount int32
+}
+
+func (q *Queries) IncrementBatchTxCount(ctx context.Context, arg IncrementBatchTxCountParams) (MerkleBatch, error) {
+	row := q.db.QueryRowContext(ctx, incrementBatchTxCount, arg.ID, arg.TxCount)
+	var i MerkleBatch
+	err := row.Scan(
+		&i.ID,
+		&i.MerkleRoot,
+		&i.TxCount,
+		&i.Status,
+		&i.AnchorChainID,
+		&i.AnchorTxHash,
+		&i.OpenedAt,
+		&i.ClosedAt,
+		&i.AnchoredAt,
+	)
+	return i, err
 }
 
 const insertAPIKey = `-- name: InsertAPIKey :one
@@ -930,6 +1315,31 @@ func (q *Queries) InsertAdminUser(ctx context.Context, arg InsertAdminUserParams
 	return id, err
 }
 
+const insertBatchWebhookEvent = `-- name: InsertBatchWebhookEvent :one
+INSERT INTO webhook_events (webhook_endpoint_id, merkle_batch_id, event_type, payload)
+VALUES ($1, $2, $3, $4)
+RETURNING id
+`
+
+type InsertBatchWebhookEventParams struct {
+	WebhookEndpointID uuid.UUID
+	MerkleBatchID     uuid.NullUUID
+	EventType         string
+	Payload           json.RawMessage
+}
+
+func (q *Queries) InsertBatchWebhookEvent(ctx context.Context, arg InsertBatchWebhookEventParams) (uuid.UUID, error) {
+	row := q.db.QueryRowContext(ctx, insertBatchWebhookEvent,
+		arg.WebhookEndpointID,
+		arg.MerkleBatchID,
+		arg.EventType,
+		arg.Payload,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const insertMemoRoute = `-- name: InsertMemoRoute :one
 INSERT INTO deposit_routes (monitored_account_id, chain_id, wallet_id, memo_type, memo)
 VALUES ($1, $2, $3, 'id', $4)
@@ -959,6 +1369,22 @@ func (q *Queries) InsertMemoRoute(ctx context.Context, arg InsertMemoRouteParams
 	var i InsertMemoRouteRow
 	err := row.Scan(&i.ID, &i.MemoType, &i.Memo)
 	return i, err
+}
+
+const insertMerkleProof = `-- name: InsertMerkleProof :exec
+INSERT INTO merkle_proofs (merkle_batch_id, transaction_id, proof_path)
+VALUES ($1, $2, $3)
+`
+
+type InsertMerkleProofParams struct {
+	MerkleBatchID uuid.UUID
+	TransactionID uuid.UUID
+	ProofPath     json.RawMessage
+}
+
+func (q *Queries) InsertMerkleProof(ctx context.Context, arg InsertMerkleProofParams) error {
+	_, err := q.db.ExecContext(ctx, insertMerkleProof, arg.MerkleBatchID, arg.TransactionID, arg.ProofPath)
+	return err
 }
 
 const insertTransfer = `-- name: InsertTransfer :one
