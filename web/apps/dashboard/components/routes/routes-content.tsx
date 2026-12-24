@@ -2,153 +2,169 @@
 
 import { useState } from "react";
 import { useEnv } from "@/components/providers/env-provider";
-import { Btn, Field, PageHeader } from "@/components/ui/kit";
+import { useToast } from "@/components/providers/toast-provider";
 import { CopyButton } from "@/components/ui/copy-button";
+import { FormDialog } from "@/components/ui/form-dialog";
+import { Btn, Field, PageHeader, inputClass } from "@/components/ui/kit";
+import { QueryState } from "@/components/ui/query-state";
 import { StatusPill } from "@/components/ui/status-pill";
-import { Dialog } from "@/components/ui/dialog";
-import { getData, generated } from "@/lib/data";
+import { type Column, Mono, Table } from "@/components/ui/table";
+import {
+  type RouteRow,
+  useCreateRoute,
+  useDeactivateRoute,
+  useRoutes,
+  useWallets,
+} from "@/lib/api";
 import { middleTruncate } from "@/lib/format";
-import type { DepositRoute } from "@/lib/types";
 
 export function RoutesContent() {
-  const { env } = useEnv();
-  const { routes, wallets } = getData(env);
+  const { demo } = useEnv();
+  const toast = useToast();
+  const wallets = useWallets();
+  const routes = useRoutes();
+  const create = useCreateRoute();
+  const deactivate = useDeactivateRoute();
   const [creating, setCreating] = useState(false);
-  const [walletId, setWalletId] = useState(wallets[0].id);
-  const [created, setCreated] = useState<DepositRoute | null>(null);
+  const [walletId, setWalletId] = useState("");
+  const [stopping, setStopping] = useState<RouteRow | null>(null);
 
-  const submitCreate = () => {
-    const wallet = wallets.find((w) => w.id === walletId) ?? wallets[0];
-    setCreated(generated.route(env, wallet));
-    setCreating(false);
+  const columns: Column<RouteRow>[] = [
+    {
+      header: "Memo",
+      cell: (r) => (
+        <span className="flex items-center gap-2">
+          <Mono className="text-primary">{r.memo ?? "—"}</Mono>
+          {r.memo && <CopyButton value={r.memo} />}
+          {r.memo_type && <span className="text-xs text-muted">{r.memo_type}</span>}
+        </span>
+      ),
+    },
+    {
+      header: "Address",
+      cell: (r) => (
+        <span className="flex items-center gap-2">
+          <Mono>{middleTruncate(r.address)}</Mono>
+          <CopyButton value={r.address} />
+        </span>
+      ),
+    },
+    { header: "Wallet", cell: (r) => <span className="text-muted">{r.wallet_label}</span> },
+    { header: "Status", cell: (r) => <StatusPill status={r.active ? "active" : "inactive"} /> },
+    {
+      header: "Action",
+      align: "right",
+      cell: (r) =>
+        r.active && !demo ? (
+          <button
+            type="button"
+            onClick={() => {
+              deactivate.reset();
+              setStopping(r);
+            }}
+            className="cursor-pointer text-[0.8125rem] text-err hover:underline"
+          >
+            Deactivate
+          </button>
+        ) : null,
+    },
+  ];
+
+  const open = () => {
+    create.reset();
+    setWalletId(wallets.data?.[0]?.id ?? "");
+    setCreating(true);
   };
+  const button =
+    demo || !wallets.data?.length ? undefined : <Btn onClick={open}>Create route</Btn>;
 
   return (
     <>
       <PageHeader
         title="Deposit routes"
-        sub="One funding address, attributed per memo. Show each assigned memo to your user verbatim."
-        action={<Btn onClick={() => setCreating(true)}>+ Create route</Btn>}
+        sub="Give each payer an address and memo. The memo tells you who a deposit came from."
+        action={button}
       />
 
-      {created && <CreatedArtifact route={created} onDismiss={() => setCreated(null)} />}
-
-      <div className="overflow-hidden rounded-xl border border-hair bg-surface">
-        <div className="grid grid-cols-[1.2fr_0.8fr_1.4fr_1fr_0.8fr_0.9fr] gap-3 border-b border-hair px-4 py-[11px]">
-          <div className="th-label">Memo</div>
-          <div className="th-label">Type</div>
-          <div className="th-label">Address</div>
-          <div className="th-label">Wallet</div>
-          <div className="th-label">Status</div>
-          <div className="th-label">Created</div>
-        </div>
-        {routes.map((r) => (
-          <div
-            key={r.id}
-            className="grid grid-cols-[1.2fr_0.8fr_1.4fr_1fr_0.8fr_0.9fr] items-center gap-3 border-b border-hair px-4 py-[13px] transition-colors last:border-b-0 hover:bg-[var(--hover)]"
-          >
-            <span className="flex items-center gap-2">
-              <span className="font-mono text-[0.8125rem] tabular-nums text-primary">{r.memo}</span>
-              <CopyButton value={r.memo} />
-            </span>
-            <span>
-              <span className="rounded-md border border-hair px-[7px] py-0.5 text-xs text-muted">
-                {r.memoType}
-              </span>
-            </span>
-            <span className="flex items-center gap-2">
-              <span className="font-mono text-[0.8125rem] tabular-nums text-ink">
-                {middleTruncate(r.address)}
-              </span>
-              <CopyButton value={r.address} />
-            </span>
-            <span className="text-muted">{r.walletLabel}</span>
-            <StatusPill status={r.active ? "active" : "inactive"} />
-            <span className="font-mono text-[0.8125rem] text-muted">{r.createdAt}</span>
+      {create.data && !creating && (
+        <div className="flex flex-wrap items-center gap-6 rounded-[14px] border border-primary-line bg-primary-soft p-[22px]">
+          <div className="min-w-[220px] flex-1 text-[0.8125rem] text-muted">
+            <div className="mb-1 text-[0.9375rem] font-semibold text-ink">Route created</div>
+            Payers must include this exact memo, or the deposit can&apos;t be credited.
           </div>
-        ))}
-      </div>
-      <div className="text-[0.8125rem] text-muted">
-        Deactivating a route stops new attributions. Routes with history are never hard-deleted, so
-        past transfers stay provable.
-      </div>
+          <Value label={`Memo (${create.data.memo_type ?? "none"})`} value={create.data.memo ?? "—"} />
+          <Value label="Address" value={create.data.address} shown={middleTruncate(create.data.address)} />
+          <Btn variant="secondary" onClick={() => create.reset()}>
+            Done
+          </Btn>
+        </div>
+      )}
 
-      <Dialog
-        open={creating}
-        onClose={() => setCreating(false)}
-        title="Create deposit route"
-        sub="Pick a wallet. Inlet assigns the memo automatically."
+      <QueryState
+        query={routes}
+        empty={{
+          title: "No deposit routes yet",
+          body: wallets.data?.length
+            ? "Create one to get an address and memo you can share."
+            : "Create a wallet first, then add a route to it.",
+          action: button,
+        }}
       >
-        <div className="mb-5">
+        {(list) => <Table columns={columns} rows={list} />}
+      </QueryState>
+
+      {creating && (
+        <FormDialog
+          title="Create deposit route"
+          sub="Inlet assigns the memo."
+          submitLabel="Create route"
+          pending={create.isPending}
+          error={create.error}
+          onSubmit={() => create.mutate(walletId, { onSuccess: () => setCreating(false) })}
+          onClose={() => setCreating(false)}
+        >
           <Field label="Wallet">
-            <select
-              value={walletId}
-              onChange={(e) => setWalletId(e.target.value)}
-              className="rounded-[10px] border border-line bg-surface px-[13px] py-[11px] text-[0.9375rem] text-ink outline-none focus:border-primary"
-            >
-              {wallets.map((w) => (
+            <select value={walletId} onChange={(e) => setWalletId(e.target.value)} className={inputClass}>
+              {wallets.data?.map((w) => (
                 <option key={w.id} value={w.id}>
-                  {w.label}
+                  {w.label || `Unnamed (${middleTruncate(w.id, 8, 4)})`}
                 </option>
               ))}
             </select>
           </Field>
-        </div>
-        <div className="flex justify-end gap-2.5">
-          <Btn variant="secondary" onClick={() => setCreating(false)}>
-            Cancel
-          </Btn>
-          <Btn onClick={submitCreate}>Create route</Btn>
-        </div>
-      </Dialog>
+        </FormDialog>
+      )}
+
+      {stopping && (
+        <FormDialog
+          title="Deactivate this route?"
+          sub={`Deposits sent with memo ${stopping.memo ?? "—"} will no longer be credited to ${stopping.wallet_label}. This can't be undone.`}
+          submitLabel="Deactivate"
+          pending={deactivate.isPending}
+          error={deactivate.error}
+          onSubmit={() =>
+            deactivate.mutate(stopping.id, {
+              onSuccess: () => {
+                setStopping(null);
+                toast("Route deactivated");
+              },
+            })
+          }
+          onClose={() => setStopping(null)}
+        />
+      )}
     </>
   );
 }
 
-function CreatedArtifact({ route, onDismiss }: { route: DepositRoute; onDismiss: () => void }) {
+function Value({ label, value, shown = value }: { label: string; value: string; shown?: string }) {
   return (
-    <div className="flex flex-wrap items-center gap-6 rounded-[14px] border border-primary-line bg-primary-soft p-[22px]">
-      <div className="min-w-[220px] flex-1">
-        <div className="th-label mb-2 text-primary">Route created</div>
-        <div className="mb-1 text-[0.9375rem] font-semibold text-ink">
-          Show this memo to your user, exactly as written
-        </div>
-        <div className="text-[0.8125rem] leading-snug text-muted">
-          The deposit must include this memo or Inlet cannot attribute it. Inlet assigns the memo,
-          your user never invents one.
-        </div>
+    <div className="rounded-xl border border-line bg-bg px-4 py-3">
+      <div className="th-label mb-1.5">{label}</div>
+      <div className="flex items-center gap-2">
+        <Mono className="text-base">{shown}</Mono>
+        <CopyButton value={value} />
       </div>
-      <div className="flex flex-wrap items-stretch gap-3.5">
-        <div className="min-w-[200px] rounded-xl border border-line bg-bg px-4 py-3.5">
-          <div className="th-label mb-2">Memo</div>
-          <div className="flex items-center gap-2">
-            <span className="font-mono text-xl font-medium text-primary">{route.memo}</span>
-            <CopyButton value={route.memo} />
-          </div>
-        </div>
-        <div className="min-w-[240px] rounded-xl border border-line bg-bg px-4 py-3.5">
-          <div className="th-label mb-2">Funding address</div>
-          <div className="flex items-center gap-2">
-            <span className="font-mono text-[0.8125rem] tabular-nums text-ink">
-              {middleTruncate(route.address)}
-            </span>
-            <CopyButton value={route.address} />
-          </div>
-        </div>
-        <div className="flex w-[76px] items-center justify-center rounded-xl border border-line bg-bg text-center text-[0.6875rem] text-muted">
-          QR
-          <br />
-          slot
-        </div>
-      </div>
-      <button
-        type="button"
-        title="Dismiss"
-        onClick={onDismiss}
-        className="cursor-pointer border-none bg-transparent text-[0.8125rem] text-muted"
-      >
-        ✕
-      </button>
     </div>
   );
 }

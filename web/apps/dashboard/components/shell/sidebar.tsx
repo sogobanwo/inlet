@@ -7,12 +7,13 @@ import { InletWordmark, InletIcon } from "@inlet/brand";
 import { useTheme } from "next-themes";
 import { useEnv } from "@/components/providers/env-provider";
 import { navItems } from "./nav-items";
+import { SignOutButton } from "./sign-out-button";
 import { cn } from "@/lib/utils";
 
 export function Sidebar() {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
-  const { env, toggleEnv } = useEnv();
+  const { env } = useEnv();
   const { theme, setTheme } = useTheme();
 
   return (
@@ -74,25 +75,18 @@ export function Sidebar() {
       </nav>
 
       <div className="flex flex-col gap-2.5 border-t border-hair pt-2.5">
-        <button
-          type="button"
-          title="Switch environment"
-          onClick={toggleEnv}
+        <div
+          title={env === "sandbox" ? "Sandbox" : "Live"}
           className={cn(
-            "flex w-full cursor-pointer items-center gap-2 rounded-[9px] border px-2.5 py-[9px] text-[0.8125rem] text-ink",
+            "flex items-center gap-2 rounded-[9px] border px-2.5 py-[9px] text-[0.8125rem] text-ink",
             env === "sandbox" ? "border-accent-line bg-accent-soft" : "border-hair bg-bg",
           )}
         >
           <span
             className={cn("h-2 w-2 flex-none rounded-full", env === "sandbox" ? "bg-accent" : "bg-ok")}
           />
-          {!collapsed && (
-            <span className="flex flex-1 items-center gap-1.5">
-              {env === "sandbox" ? "Sandbox" : "Live"}
-              <span className="ml-auto text-[0.6875rem] text-muted">switch</span>
-            </span>
-          )}
-        </button>
+          {!collapsed && (env === "sandbox" ? "Sandbox" : "Live")}
+        </div>
         <div className={cn("flex gap-2", collapsed ? "flex-col items-center" : "items-center")}>
           <button
             type="button"
@@ -105,29 +99,14 @@ export function Sidebar() {
           >
             <ThemeIcon />
           </button>
-          {collapsed ? (
-            <Link
-              href="/settings"
-              title="Ava Chen"
-              aria-label="Ava Chen, profile"
-              className="flex h-[34px] w-[34px] flex-none items-center justify-center rounded-full bg-primary-soft text-xs font-semibold text-primary transition-[filter] hover:brightness-95"
-            >
-              A
-            </Link>
-          ) : (
-            <Link
-              href="/settings"
-              title="Ava Chen"
-              className="flex h-[34px] flex-[2] items-center gap-2 rounded-lg border border-hair px-2 transition-colors hover:border-primary"
-            >
-              <span className="flex h-6 w-6 flex-none items-center justify-center rounded-full bg-primary-soft text-xs font-semibold text-primary">
-                A
-              </span>
-              <span className="overflow-hidden text-ellipsis whitespace-nowrap text-[0.8125rem] text-ink">
-                Ava Chen
-              </span>
-            </Link>
-          )}
+          <SignOutButton
+            className={cn(
+              "h-[34px] cursor-pointer rounded-lg border border-hair bg-bg text-[0.8125rem] text-ink transition-colors hover:border-primary",
+              collapsed ? "w-[34px] flex-none" : "flex-[2]",
+            )}
+          >
+            {collapsed ? "⏻" : "Sign out"}
+          </SignOutButton>
         </div>
       </div>
     </aside>

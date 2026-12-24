@@ -1,8 +1,6 @@
-import type { Metadata } from "next";
-import { KeysContent } from "@/components/keys/keys-content";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "API keys" };
-
+// Keys are issued by staff through the admin API; customers cannot list them.
 export default function KeysPage() {
-  return <KeysContent />;
+  redirect("/settings");
 }

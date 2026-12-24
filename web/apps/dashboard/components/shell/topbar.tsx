@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { pageTitle } from "./nav-items";
 import { MobileNav } from "./mobile-nav";
@@ -15,7 +14,7 @@ export function Topbar() {
   const submitSearch = (e: React.FormEvent) => {
     e.preventDefault();
     const q = query.trim();
-    if (q) router.push(`/transfers?q=${encodeURIComponent(q)}`);
+    if (q) router.push(`/transfers?memo=${encodeURIComponent(q)}`);
   };
 
   return (
@@ -46,33 +45,11 @@ export function Topbar() {
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search memo, tx hash, transfer id, address…"
+            aria-label="Find transfers by memo"
+            placeholder="Find transfers by memo"
             className="flex-1 border-none bg-transparent font-mono text-[0.8125rem] text-ink outline-none placeholder:text-muted/70"
           />
-          <span className="rounded-[5px] border border-hair px-[5px] py-px font-mono text-[0.6875rem] text-muted">
-            /
-          </span>
         </form>
-        <div className="ml-auto flex items-center gap-2.5">
-          <Link
-            href="https://inlet.dev/developers"
-            target="_blank"
-            className="rounded-lg px-3 py-2 text-sm text-muted transition-colors hover:bg-[var(--hover)] hover:text-ink"
-          >
-            Docs ↗
-          </Link>
-          <button
-            type="button"
-            aria-label="Notifications"
-            className="relative h-9 w-9 cursor-pointer rounded-[9px] border border-hair bg-surface text-muted transition-colors hover:text-ink"
-          >
-            <svg className="mx-auto" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
-              <path d="M21 19a2 2 0 0 0-2-2v-4a7 7 0 1 0-14 0v4a2 2 0 0 0-2 2Z" />
-            </svg>
-            <span className="absolute right-[9px] top-2 h-1.5 w-1.5 rounded-full bg-accent" />
-          </button>
-        </div>
       </header>
       <MobileNav open={menuOpen} onClose={() => setMenuOpen(false)} />
     </>

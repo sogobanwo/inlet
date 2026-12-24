@@ -6,8 +6,9 @@ export const metadata: Metadata = { title: "Transfers" };
 export default async function TransfersPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string }>;
+  searchParams: Promise<{ memo?: string }>;
 }) {
-  const { q } = await searchParams;
-  return <TransfersContent initialQuery={q ?? ""} />;
+  const { memo = "" } = await searchParams;
+  // Keyed, so a new search from the top bar replaces the current one.
+  return <TransfersContent key={memo} initialMemo={memo} />;
 }

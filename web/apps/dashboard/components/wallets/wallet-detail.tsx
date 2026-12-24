@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { CopyButton } from "@/components/ui/copy-button";
 import { StatusPill } from "@/components/ui/status-pill";
-import type { Wallet } from "@/lib/types";
+import type { Wallet } from "@/lib/sample-types";
 import { cn } from "@/lib/utils";
 
 const tabs = ["Routes", "Transfers", "Settings"] as const;

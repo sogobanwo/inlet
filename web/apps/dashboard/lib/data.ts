@@ -8,7 +8,7 @@ import type {
   Transfer,
   Wallet,
   WebhookEndpoint,
-} from "./types";
+} from "./sample-types";
 
 // Deterministic placeholder data until the API is wired. Everything is scoped
 // by environment so switching Sandbox/Live visibly re-scopes the dashboard.

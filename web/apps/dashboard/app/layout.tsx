@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { fontVariables } from "@inlet/brand/fonts";
 import { ThemeProvider } from "@/components/providers/theme-provider";
-import { EnvProvider } from "@/components/providers/env-provider";
 import { ToastProvider } from "@/components/providers/toast-provider";
 import "./globals.css";
 
@@ -11,7 +10,7 @@ export const metadata: Metadata = {
     template: "%s · Inlet",
   },
   description:
-    "Manage wallets, deposit routes, transfers, settlement proofs, webhooks, and API keys.",
+    "Watch deposits arrive, manage wallets and routes, and verify proofs on Stellar.",
   robots: { index: false, follow: false },
 };
 
@@ -24,9 +23,7 @@ export default function RootLayout({
     <html lang="en" className={`${fontVariables} antialiased`} suppressHydrationWarning>
       <body>
         <ThemeProvider>
-          <EnvProvider>
-            <ToastProvider>{children}</ToastProvider>
-          </EnvProvider>
+          <ToastProvider>{children}</ToastProvider>
         </ThemeProvider>
       </body>
     </html>

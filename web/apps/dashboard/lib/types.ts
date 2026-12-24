@@ -1,99 +1,88 @@
-// Mirrors @inlet/sdk types; kept local so the app builds without the SDK dist.
+// The API's JSON, exactly as sent. fixtures/wire/transfer.json pins Transfer.
 
 export type TransferStatus = "pending" | "confirmed" | "failed" | "orphaned";
-export type MemoType = "text" | "id" | "hash" | "return" | "dest_tag";
 export type Env = "sandbox" | "live";
-
-export interface Wallet {
-  id: string;
-  label: string;
-  createdAt: string;
-  routeCount: number;
-  status: "active";
-}
 
 export interface DepositRoute {
   id: string;
-  walletId: string;
-  walletLabel: string;
+  chain: string;
   address: string;
-  memo: string;
-  memoType: MemoType;
+  memo_type: string | null;
+  memo: string | null;
   active: boolean;
-  createdAt: string;
+  created_at: string;
+}
+
+export interface Wallet {
+  id: string;
+  label: string | null;
+  created_at: string;
+  deposit_routes: DepositRoute[];
 }
 
 export interface Transfer {
   id: string;
   chain: string;
-  txHash: string;
-  eventIndex: number;
-  outerTxHash: string | null;
-  fromAddress: string;
-  toAddress: string;
-  memoType: MemoType | null;
-  /** null = unrouted; the deposit carried no matching memo. */
+  deposit_route_id: string | null;
+  asset_id: string;
+  asset_symbol: string;
+  asset_decimals: number;
+  tx_hash: string;
+  event_index: number;
+  outer_tx_hash: string | null;
+  from_address: string;
+  to_address: string;
+  memo_type: string | null;
   memo: string | null;
-  amountRaw: string;
-  assetSymbol: string;
-  assetDecimals: number;
+  /** Base units as a decimal string. Never parse as a float. */
+  amount_raw: string;
   status: TransferStatus;
-  blockHeight: number | null;
-  blockHash: string | null;
+  block_height: number | null;
+  block_hash: string | null;
   confirmations: number;
-  requiredConfirmations: number;
-  walletId: string;
-  detectedAt: string;
-  confirmedAt: string | null;
-  /** Relative label for the feed ("2s", "1m"). */
-  age: string;
-  proof: TransferProofSummary | null;
+  created_at: string;
 }
 
-export interface TransferProofSummary {
+/** GET /v1/transfers/:id/proof is the API's one camelCase response. */
+export interface TransferProof {
+  transferId: string;
   merkleRoot: string;
-  pathLength: number;
+  proofPath: { hash: string; position: "left" | "right" }[];
+  anchorChain?: string;
+  anchorTxHash?: string;
+  anchorContract?: string;
 }
 
 export interface ProofBatch {
-  root: string;
-  transferCount: number;
-  status: "anchored" | "pending";
-  createdAt: string;
-  sample: { txHash: string; memo: string | null; amount: string }[];
+  id: string;
+  merkle_root: string;
+  status: "closed" | "anchored";
+  /** Every customer's transfers, as published on-chain. */
+  tx_count: number;
+  /** Only this customer's. */
+  transfer_ids: string[];
+  anchor_tx_hash: string | null;
+  anchor_contract: string | null;
+  closed_at: string | null;
+  anchored_at: string | null;
 }
 
 export interface WebhookEndpoint {
   id: string;
   url: string;
-  status: "active" | "disabled";
-  createdAt: string;
+  active: boolean;
+  created_at: string;
 }
 
-export type DeliveryEvent = "transfer.confirmed" | "transfer.pending" | "transfer.failed";
-
-export interface Delivery {
+export interface WebhookEvent {
   id: string;
-  event: DeliveryEvent;
-  transferRef: string;
-  code: number;
-  attempts: number;
-  nextRetry: string | null;
-  payload: { event: DeliveryEvent; memo: string | null; amount_raw: string };
-  signature: string;
-  attemptLog: { n: number; result: string; tone: "ok" | "warn" | "err" }[];
-}
-
-export interface ApiKey {
-  id: string;
-  name: string;
-  prefix: string;
-  createdAt: string;
-  lastUsed: string;
-}
-
-export interface Member {
-  name: string;
-  email: string;
-  role: "owner" | "developer" | "viewer";
+  event_type: string;
+  endpoint_url: string;
+  transfer_id: string | null;
+  batch_id: string | null;
+  status: "pending" | "delivered" | "failed";
+  retry_count: number;
+  next_retry_at: string | null;
+  failure_reason: string | null;
+  created_at: string;
 }

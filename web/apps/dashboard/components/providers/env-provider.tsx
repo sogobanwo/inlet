@@ -1,46 +1,19 @@
 "use client";
 
-import { createContext, useCallback, useContext, useSyncExternalStore } from "react";
+import { createContext, useContext } from "react";
 import type { Env } from "@/lib/types";
 
-interface EnvContextValue {
+interface SessionInfo {
+  /** Fixed by the API key: a sandbox key can only ever see sandbox data. */
   env: Env;
-  toggleEnv: () => void;
+  /** Signed in to the shared read-only demo. */
+  demo: boolean;
 }
 
-const EnvContext = createContext<EnvContextValue>({
-  env: "sandbox",
-  toggleEnv: () => {},
-});
+const EnvContext = createContext<SessionInfo>({ env: "sandbox", demo: false });
 
-const STORAGE_KEY = "inlet-env";
-const EVENT = "inlet-env-change";
-
-function read(): Env {
-  if (typeof window === "undefined") return "sandbox";
-  return window.localStorage.getItem(STORAGE_KEY) === "live" ? "live" : "sandbox";
-}
-
-function subscribe(cb: () => void) {
-  window.addEventListener(EVENT, cb);
-  window.addEventListener("storage", cb);
-  return () => {
-    window.removeEventListener(EVENT, cb);
-    window.removeEventListener("storage", cb);
-  };
-}
-
-/** Global Sandbox/Live scope. Non-destructive: switching re-scopes all data. */
-export function EnvProvider({ children }: { children: React.ReactNode }) {
-  const env = useSyncExternalStore(subscribe, read, () => "sandbox" as Env);
-
-  const toggleEnv = useCallback(() => {
-    const next: Env = read() === "sandbox" ? "live" : "sandbox";
-    window.localStorage.setItem(STORAGE_KEY, next);
-    window.dispatchEvent(new Event(EVENT));
-  }, []);
-
-  return <EnvContext.Provider value={{ env, toggleEnv }}>{children}</EnvContext.Provider>;
+export function EnvProvider({ children, ...value }: SessionInfo & { children: React.ReactNode }) {
+  return <EnvContext.Provider value={value}>{children}</EnvContext.Provider>;
 }
 
 export function useEnv() {

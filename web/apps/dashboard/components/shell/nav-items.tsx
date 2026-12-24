@@ -87,19 +87,6 @@ export const navItems: NavItem[] = [
     ),
   },
   {
-    id: "keys",
-    label: "API keys",
-    href: "/keys",
-    icon: (
-      <svg width="16" height="16" viewBox="0 0 24 24" {...stroke}>
-        <circle cx="7.5" cy="15.5" r="4.5" />
-        <path d="m10.7 12.3 8.3-8.3" />
-        <path d="m16 5 3 3" />
-        <path d="m14 7 3 3" />
-      </svg>
-    ),
-  },
-  {
     id: "settings",
     label: "Settings",
     href: "/settings",

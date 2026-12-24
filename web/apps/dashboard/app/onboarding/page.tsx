@@ -1,8 +1,6 @@
-import type { Metadata } from "next";
-import { OnboardingFlow } from "@/components/onboarding/onboarding-flow";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "Get started" };
-
+// The guided flow was a mock-up. Wallets and routes are created for real there.
 export default function OnboardingPage() {
-  return <OnboardingFlow />;
+  redirect("/wallets");
 }

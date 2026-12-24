@@ -100,6 +100,21 @@ curl -X POST localhost:8080/v1/wallets/$WALLET_ID/deposit-routes \
 curl localhost:8080/v1/transfers -H "Authorization: Bearer $KEY"
 ```
 
+To see it in the dashboard, set `INLET_API_URL`, start it, and sign in with your
+API key:
+
+```sh
+cd web && pnpm install
+cp apps/dashboard/.env.example apps/dashboard/.env.local
+pnpm --filter @inlet/dashboard dev   # http://localhost:3000
+```
+
+Opening a deposit shows **Verify on Stellar**. That check runs in your browser
+and calls the public contract directly, not Inlet. Setting `INLET_DEMO_API_KEY`
+adds a read-only demo sign-in for visitors. All dashboard visitors reach the API
+from one address, so raise the API's `RATE_LIMIT_PER_MIN` (default 100) on a
+shared deployment: each open page makes roughly 20 requests a minute.
+
 To publish proofs, deploy your own registry (Stellar CLI 30 or newer), fill in
 `backend/.env.anchorer` from `.env.anchorer.example`, and start the anchorer:
 
@@ -123,10 +138,14 @@ cd ../backend && docker compose --profile anchor up -d anchorer
 - Stellar payments and path payments are recorded. Contract (Soroban token)
   transfers, account merges and account creations are not yet.
 - A proof names its asset by Inlet's internal ID, not the Stellar asset code.
-- The dashboard and staff console show sample data.
+- The staff console shows sample data. The dashboard shows real data.
 
 ## Provenance
 
 This repository combines three earlier repositories (`inlet`, `inlet-sdk`,
 `inlet-web`) with their full commit history. Everything up to the three import
 commits predates this repository; the git log shows what was built afterwards.
+
+## License
+
+[MIT](LICENSE)
