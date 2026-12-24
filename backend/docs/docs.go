@@ -1875,6 +1875,10 @@ const docTemplate = `{
                 "anchorChain": {
                     "type": "string"
                 },
+                "anchorContract": {
+                    "description": "AnchorContract is the Soroban proof registry holding the root.",
+                    "type": "string"
+                },
                 "anchorTxHash": {
                     "type": "string"
                 },

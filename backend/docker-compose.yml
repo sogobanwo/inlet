@@ -89,6 +89,34 @@ services:
     networks:
       - inlet-network
 
+  # Holds the platform's only signing key. Put ANCHOR_SECRET_KEY and
+  # ANCHOR_CONTRACT_ID in .env.anchorer, never in .env, which every service
+  # reads. Start with: docker compose --profile anchor up
+  anchorer:
+    profiles: [anchor]
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE: anchorer
+    env_file:
+      - .env
+      - path: .env.anchorer
+        required: false
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: svc_anchorer
+      POSTGRES_PASSWORD: anchorer_secret_change_me
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    networks:
+      - inlet-network
+
   dispatcher:
     build:
       context: .

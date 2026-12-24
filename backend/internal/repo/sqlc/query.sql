@@ -513,7 +513,7 @@ ORDER BY t.created_at ASC
 LIMIT $1;
 
 -- name: GetOpenMerkleBatch :one
-SELECT id, merkle_root, tx_count, status, anchor_chain_id, anchor_tx_hash, opened_at, closed_at, anchored_at
+SELECT id, merkle_root, tx_count, status, anchor_chain_id, anchor_tx_hash, opened_at, closed_at, anchored_at, anchor_contract
 FROM merkle_batches
 WHERE status = 'open'
 ORDER BY opened_at ASC
@@ -522,7 +522,7 @@ LIMIT 1;
 -- name: CreateMerkleBatch :one
 INSERT INTO merkle_batches (status, tx_count, opened_at)
 VALUES ('open', 0, now())
-RETURNING id, merkle_root, tx_count, status, anchor_chain_id, anchor_tx_hash, opened_at, closed_at, anchored_at;
+RETURNING id, merkle_root, tx_count, status, anchor_chain_id, anchor_tx_hash, opened_at, closed_at, anchored_at, anchor_contract;
 
 -- name: AssignTransactionsToBatch :exec
 UPDATE transactions
@@ -533,7 +533,7 @@ WHERE id = ANY($2::uuid[]);
 UPDATE merkle_batches
 SET tx_count = tx_count + $2
 WHERE id = $1
-RETURNING id, merkle_root, tx_count, status, anchor_chain_id, anchor_tx_hash, opened_at, closed_at, anchored_at;
+RETURNING id, merkle_root, tx_count, status, anchor_chain_id, anchor_tx_hash, opened_at, closed_at, anchored_at, anchor_contract;
 
 -- name: GetBatchMembersForTree :many
 SELECT t.id, t.chain_id, c.name AS chain_name, t.tx_hash, t.event_index, t.from_address, t.to_address,
@@ -549,7 +549,7 @@ SET status = 'closed',
     merkle_root = $2,
     closed_at = now()
 WHERE id = $1 AND status = 'open'
-RETURNING id, merkle_root, tx_count, status, anchor_chain_id, anchor_tx_hash, opened_at, closed_at, anchored_at;
+RETURNING id, merkle_root, tx_count, status, anchor_chain_id, anchor_tx_hash, opened_at, closed_at, anchored_at, anchor_contract;
 
 -- name: InsertMerkleProof :exec
 INSERT INTO merkle_proofs (merkle_batch_id, transaction_id, proof_path)
@@ -558,7 +558,7 @@ VALUES ($1, $2, $3);
 -- name: GetTransferProof :one
 SELECT p.id, p.merkle_batch_id, p.transaction_id, p.proof_path,
        b.merkle_root, b.status AS batch_status,
-       c.name AS anchor_chain, b.anchor_tx_hash
+       c.name AS anchor_chain, b.anchor_tx_hash, b.anchor_contract
 FROM merkle_proofs p
 JOIN merkle_batches b ON b.id = p.merkle_batch_id
 JOIN transactions t ON t.id = p.transaction_id
@@ -569,8 +569,13 @@ WHERE p.transaction_id = sqlc.arg(transfer_id)
   AND w.user_id = sqlc.arg(user_id)
   AND w.environment = sqlc.arg(environment);
 
+-- name: GetMerkleBatch :one
+SELECT id, merkle_root, tx_count, status, anchor_chain_id, anchor_tx_hash, opened_at, closed_at, anchored_at, anchor_contract
+FROM merkle_batches
+WHERE id = $1;
+
 -- name: GetClosedMerkleBatches :many
-SELECT id, merkle_root, tx_count, status, anchor_chain_id, anchor_tx_hash, opened_at, closed_at, anchored_at
+SELECT id, merkle_root, tx_count, status, anchor_chain_id, anchor_tx_hash, opened_at, closed_at, anchored_at, anchor_contract
 FROM merkle_batches
 WHERE status = 'closed'
 ORDER BY closed_at ASC;
@@ -580,9 +585,10 @@ UPDATE merkle_batches
 SET status = 'anchored',
     anchor_chain_id = $2,
     anchor_tx_hash = $3,
+    anchor_contract = $4,
     anchored_at = now()
 WHERE id = $1 AND status = 'closed'
-RETURNING id, merkle_root, tx_count, status, anchor_chain_id, anchor_tx_hash, opened_at, closed_at, anchored_at;
+RETURNING id, merkle_root, tx_count, status, anchor_chain_id, anchor_tx_hash, opened_at, closed_at, anchored_at, anchor_contract;
 
 -- name: GetWalletsForBatchMembers :many
 SELECT DISTINCT d.wallet_id

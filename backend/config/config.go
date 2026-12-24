@@ -83,6 +83,27 @@ func New() (*Config, error) {
 	return cfg, nil
 }
 
+// AnchorConfig is loaded only by cmd/anchorer: it holds the platform's one
+// signing key, which no other service may require or read.
+type AnchorConfig struct {
+	SecretKey       string `env:"ANCHOR_SECRET_KEY"  env-required:"true"`
+	ContractID      string `env:"ANCHOR_CONTRACT_ID" env-required:"true"`
+	RPCURL          string `env:"SOROBAN_RPC_URL"    env-default:"https://soroban-testnet.stellar.org"`
+	Passphrase      string `env:"STELLAR_NETWORK_PASSPHRASE" env-default:"Test SDF Network ; September 2015"`
+	IntervalSeconds int    `env:"ANCHOR_INTERVAL_SECONDS" env-default:"300"`
+}
+
+func NewAnchor() (*AnchorConfig, error) {
+	cfg := &AnchorConfig{}
+	if err := load(reflect.ValueOf(cfg).Elem()); err != nil {
+		return nil, err
+	}
+	if cfg.IntervalSeconds < 1 {
+		return nil, fmt.Errorf("config: ANCHOR_INTERVAL_SECONDS must be at least 1")
+	}
+	return cfg, nil
+}
+
 func load(v reflect.Value) error {
 	t := v.Type()
 	for i := 0; i < t.NumField(); i++ {

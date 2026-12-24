@@ -69,6 +69,8 @@ export interface TransferProof {
   proofPath: ProofPathEntry[];
   anchorChain?: string | null;
   anchorTxHash?: string | null;
+  /** Soroban proof registry holding the root; call its `verify` to check independently. */
+  anchorContract?: string | null;
 }
 
 export interface WebhookEndpoint {

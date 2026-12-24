@@ -1804,6 +1804,19 @@ func (p *Postgres) CandidatesForMerkleBatch(ctx context.Context, limit int32) ([
 	return p.queries.CandidatesForMerkleBatch(ctx, limit)
 }
 
+// ClosedBatches lists batches that have a root but are not anchored yet.
+func (p *Postgres) ClosedBatches(ctx context.Context) ([]usecase.ClosedBatch, error) {
+	rows, err := p.queries.GetClosedMerkleBatches(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]usecase.ClosedBatch, len(rows))
+	for i, r := range rows {
+		out[i] = usecase.ClosedBatch{ID: r.ID.String(), Root: r.MerkleRoot.String, TxCount: int(r.TxCount)}
+	}
+	return out, nil
+}
+
 func (p *Postgres) BeginMerkleBatchTx(ctx context.Context) (usecase.MerkleBatchTx, error) {
 	tx, err := p.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -1925,7 +1938,7 @@ func (b *postgresMerkleBatchTx) CloseBatch(ctx context.Context, batchID string, 
 	return nil
 }
 
-func (b *postgresMerkleBatchTx) AnchorBatch(ctx context.Context, batchID string, anchorChainID string, anchorTxHash string) error {
+func (b *postgresMerkleBatchTx) AnchorBatch(ctx context.Context, batchID string, anchorChainID string, receipt usecase.AnchorReceipt) error {
 	bUUID, err := uuid.Parse(batchID)
 	if err != nil {
 		return fmt.Errorf("invalid batch id %q: %w", batchID, err)
@@ -1936,9 +1949,10 @@ func (b *postgresMerkleBatchTx) AnchorBatch(ctx context.Context, batchID string,
 	}
 
 	if _, err := b.q.AnchorMerkleBatch(ctx, sqlcgen.AnchorMerkleBatchParams{
-		ID:            bUUID,
-		AnchorChainID: uuid.NullUUID{UUID: cUUID, Valid: true},
-		AnchorTxHash:  sql.NullString{String: anchorTxHash, Valid: true},
+		ID:             bUUID,
+		AnchorChainID:  uuid.NullUUID{UUID: cUUID, Valid: true},
+		AnchorTxHash:   sql.NullString{String: receipt.TxHash, Valid: true},
+		AnchorContract: sql.NullString{String: receipt.ContractID, Valid: true},
 	}); err != nil {
 		return fmt.Errorf("anchor batch: %w", err)
 	}
@@ -1953,12 +1967,13 @@ type batchSettledEnvelope struct {
 }
 
 type batchSettledData struct {
-	BatchID      string  `json:"batch_id"`
-	MerkleRoot   string  `json:"merkle_root"`
-	TxCount      int     `json:"tx_count"`
-	AnchorChain  string  `json:"anchor_chain"`
-	AnchorTxHash string  `json:"anchor_tx_hash"`
-	AnchoredAt   *string `json:"anchored_at,omitempty"`
+	BatchID        string  `json:"batch_id"`
+	MerkleRoot     string  `json:"merkle_root"`
+	TxCount        int     `json:"tx_count"`
+	AnchorChain    string  `json:"anchor_chain"`
+	AnchorTxHash   string  `json:"anchor_tx_hash"`
+	AnchorContract string  `json:"anchor_contract"`
+	AnchoredAt     *string `json:"anchored_at,omitempty"`
 }
 
 func (b *postgresMerkleBatchTx) EnqueueBatchSettledWebhooks(ctx context.Context, batchID string) error {
@@ -1967,32 +1982,22 @@ func (b *postgresMerkleBatchTx) EnqueueBatchSettledWebhooks(ctx context.Context,
 		return fmt.Errorf("invalid batch id %q: %w", batchID, err)
 	}
 
-	// Fetch batch info
-	batchRows, err := b.q.GetClosedMerkleBatches(ctx)
+	batch, err := b.q.GetMerkleBatch(ctx, bUUID)
 	if err != nil {
 		return fmt.Errorf("get batch: %w", err)
 	}
-	var batch *sqlcgen.MerkleBatch
-	for _, br := range batchRows {
-		if br.ID == bUUID {
-			bCopy := br
-			batch = &bCopy
-			break
-		}
-	}
-	if batch == nil {
-		// Try querying directly by getting chain info as well
-		// If not found in closed, check if already anchored
-		return fmt.Errorf("batch %s not found in eligible state", batchID)
+	if batch.Status != "anchored" {
+		return fmt.Errorf("batch %s is %s, not anchored", batchID, batch.Status)
 	}
 
 	// Resolve anchor chain name
 	var anchorChainName string
 	if batch.AnchorChainID.Valid {
 		c, err := b.q.ChainByID(ctx, batch.AnchorChainID.UUID)
-		if err == nil {
-			anchorChainName = c.Name
+		if err != nil {
+			return fmt.Errorf("get anchor chain: %w", err)
 		}
+		anchorChainName = c.Name
 	}
 
 	var anchoredAtStr *string
@@ -2002,12 +2007,13 @@ func (b *postgresMerkleBatchTx) EnqueueBatchSettledWebhooks(ctx context.Context,
 	}
 
 	data := batchSettledData{
-		BatchID:      batchID,
-		MerkleRoot:   batch.MerkleRoot.String,
-		TxCount:      int(batch.TxCount),
-		AnchorChain:  anchorChainName,
-		AnchorTxHash: batch.AnchorTxHash.String,
-		AnchoredAt:   anchoredAtStr,
+		BatchID:        batchID,
+		MerkleRoot:     batch.MerkleRoot.String,
+		TxCount:        int(batch.TxCount),
+		AnchorChain:    anchorChainName,
+		AnchorTxHash:   batch.AnchorTxHash.String,
+		AnchorContract: batch.AnchorContract.String,
+		AnchoredAt:     anchoredAtStr,
 	}
 
 	env := batchSettledEnvelope{
@@ -2091,6 +2097,9 @@ func (p *Postgres) GetTransferProof(ctx context.Context, transferID, userID, env
 	}
 	if row.AnchorTxHash.Valid {
 		result.AnchorTxHash = &row.AnchorTxHash.String
+	}
+	if row.AnchorContract.Valid {
+		result.AnchorContract = &row.AnchorContract.String
 	}
 
 	return result, nil

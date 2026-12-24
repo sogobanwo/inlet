@@ -168,15 +168,16 @@ type DepositRoute struct {
 }
 
 type MerkleBatch struct {
-	ID            uuid.UUID
-	MerkleRoot    sql.NullString
-	TxCount       int32
-	Status        string
-	AnchorChainID uuid.NullUUID
-	AnchorTxHash  sql.NullString
-	OpenedAt      time.Time
-	ClosedAt      sql.NullTime
-	AnchoredAt    sql.NullTime
+	ID             uuid.UUID
+	MerkleRoot     sql.NullString
+	TxCount        int32
+	Status         string
+	AnchorChainID  uuid.NullUUID
+	AnchorTxHash   sql.NullString
+	OpenedAt       time.Time
+	ClosedAt       sql.NullTime
+	AnchoredAt     sql.NullTime
+	AnchorContract sql.NullString
 }
 
 type MerkleProof struct {

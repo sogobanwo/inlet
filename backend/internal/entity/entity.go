@@ -64,6 +64,8 @@ type TransferProof struct {
 	ProofPath    []ProofPathEntry `json:"proofPath"`
 	AnchorChain  *string          `json:"anchorChain,omitempty"`
 	AnchorTxHash *string          `json:"anchorTxHash,omitempty"`
+	// AnchorContract is the Soroban proof registry holding the root.
+	AnchorContract *string `json:"anchorContract,omitempty"`
 }
 
 // Transfer is one value-movement event (FR-ING-1): an ERC-20 log, a Stellar

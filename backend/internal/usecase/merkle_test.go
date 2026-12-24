@@ -136,7 +136,7 @@ func (tx *mockMerkleTx) CloseBatch(ctx context.Context, batchID string, root str
 	return nil
 }
 
-func (tx *mockMerkleTx) AnchorBatch(ctx context.Context, batchID string, anchorChainID string, anchorTxHash string) error {
+func (tx *mockMerkleTx) AnchorBatch(ctx context.Context, batchID string, anchorChainID string, receipt usecase.AnchorReceipt) error {
 	b, ok := tx.db.batches[batchID]
 	if !ok {
 		return fmt.Errorf("batch %s not found", batchID)
@@ -150,7 +150,7 @@ func (tx *mockMerkleTx) AnchorBatch(ctx context.Context, batchID string, anchorC
 	}
 	b.Status = "anchored"
 	b.AnchorChainID = uuid.NullUUID{UUID: cUUID, Valid: true}
-	b.AnchorTxHash = sql.NullString{String: anchorTxHash, Valid: true}
+	b.AnchorTxHash = sql.NullString{String: receipt.TxHash, Valid: true}
 	return nil
 }
 
@@ -182,9 +182,9 @@ type mockAnchorClient struct {
 	txHash        string
 }
 
-func (m *mockAnchorClient) AnchorRoot(ctx context.Context, merkleRootHex string) (string, error) {
+func (m *mockAnchorClient) AnchorRoot(ctx context.Context, merkleRootHex string, _ int) (usecase.AnchorReceipt, error) {
 	m.submittedRoot = merkleRootHex
-	return m.txHash, nil
+	return usecase.AnchorReceipt{TxHash: m.txHash}, nil
 }
 
 // Acceptance criteria: Close without root impossible (T5 live); tx_count matches membership
@@ -302,9 +302,9 @@ func TestMerkleBatcher_LifecycleAndProofRoundTrip(t *testing.T) {
 	db.wallets[batchID] = []uuid.UUID{walletID}
 	db.endpoints[walletID] = []uuid.UUID{endpointID}
 
-	txHash, err := anchorer.AnchorBatch(context.Background(), batchID, root)
+	receipt, err := anchorer.AnchorBatch(context.Background(), usecase.ClosedBatch{ID: batchID, Root: root, TxCount: count})
 	require.NoError(t, err)
-	assert.Equal(t, "stellar_tx_hash_abc", txHash)
+	assert.Equal(t, "stellar_tx_hash_abc", receipt.TxHash)
 	assert.Equal(t, root, mockClient.submittedRoot)
 
 	// Verify anchored state

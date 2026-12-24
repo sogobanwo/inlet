@@ -207,10 +207,22 @@ type MerkleBatchTx interface {
 	AssignCandidatesToBatch(ctx context.Context, batchID string, txIDs []string) error
 	GetBatchMembers(ctx context.Context, batchID string) ([]MerkleMember, error)
 	CloseBatch(ctx context.Context, batchID string, root string, proofs map[string][]byte) error
-	AnchorBatch(ctx context.Context, batchID string, anchorChainID string, anchorTxHash string) error
+	AnchorBatch(ctx context.Context, batchID string, anchorChainID string, receipt AnchorReceipt) error
 	EnqueueBatchSettledWebhooks(ctx context.Context, batchID string) error
 	Commit() error
 	Rollback() error
+}
+
+// ClosedBatch is a batch with a root that is not anchored yet.
+type ClosedBatch struct {
+	ID      string
+	Root    string
+	TxCount int
+}
+
+// ClosedBatchReader lists batches waiting to be anchored, oldest first.
+type ClosedBatchReader interface {
+	ClosedBatches(ctx context.Context) ([]ClosedBatch, error)
 }
 
 // MerkleBatchTxBeginner begins a MerkleBatchTx.
