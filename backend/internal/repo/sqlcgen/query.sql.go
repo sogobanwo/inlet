@@ -1304,6 +1304,27 @@ func (q *Queries) IncrementBatchTxCount(ctx context.Context, arg IncrementBatchT
 	return i, err
 }
 
+const initCursor = `-- name: InitCursor :execrows
+UPDATE chain_sync_status
+SET last_processed_height = $2, cursor_advanced_at = now()
+WHERE chain_id = $1 AND last_processed_height = 0
+`
+
+type InitCursorParams struct {
+	ChainID             uuid.UUID
+	LastProcessedHeight int64
+}
+
+// Only a chain that has never processed a block can be moved, so a restart
+// can never skip ledgers.
+func (q *Queries) InitCursor(ctx context.Context, arg InitCursorParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, initCursor, arg.ChainID, arg.LastProcessedHeight)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const insertAPIKey = `-- name: InsertAPIKey :one
 INSERT INTO api_keys (user_id, key_hash, environment, active)
 VALUES ($1, $2, $3, true)

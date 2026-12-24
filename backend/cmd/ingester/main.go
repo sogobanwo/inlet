@@ -55,6 +55,11 @@ func main() {
 		os.Exit(1)
 	}
 
+	if err := usecase.ApplyStartLedger(ctx, store, chainID, cfg.Stellar.StartLedger, adapter.LatestLedger, l); err != nil {
+		l.Error("apply start ledger", "setting", cfg.Stellar.StartLedger, "err", err)
+		os.Exit(1)
+	}
+
 	mapper := usecase.NewTransferMapper(store, store, chainID, confirmationsRequired, adapter.FinalityDepth(), stellarDecimals)
 	runner := usecase.NewIngestRunner(usecase.DefaultRunnerConfig(), adapter, store, ing, mapper, chainID, l)
 

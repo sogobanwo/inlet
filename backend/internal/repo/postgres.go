@@ -1658,6 +1658,17 @@ func (p *Postgres) ChainSyncState(ctx context.Context, chainID string) (string, 
 	return row.SyncStatus, row.LastProcessedHeight, nil
 }
 
+// InitCursor sets the starting height of a chain that has never processed a
+// block. It reports false, changing nothing, once the chain has a cursor.
+func (p *Postgres) InitCursor(ctx context.Context, chainID string, height int64) (bool, error) {
+	cid, err := uuid.Parse(chainID)
+	if err != nil {
+		return false, fmt.Errorf("invalid chain id %q: %w", chainID, err)
+	}
+	n, err := p.queries.InitCursor(ctx, sqlcgen.InitCursorParams{ChainID: cid, LastProcessedHeight: height})
+	return n > 0, err
+}
+
 func (p *Postgres) RecordSyncError(ctx context.Context, chainID, message string) error {
 	cid, err := uuid.Parse(chainID)
 	if err != nil {

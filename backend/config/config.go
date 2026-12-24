@@ -69,6 +69,9 @@ type RateLimitConfig struct {
 type StellarConfig struct {
 	HorizonURLs []string `env:"STELLAR_HORIZON_URLS" env-required:"true"`
 	Network     string   `env:"STELLAR_NETWORK"      env-default:"testnet"`
+	// StartLedger is where a brand-new database begins: a ledger number,
+	// "latest", or empty for the oldest ledger Horizon has.
+	StartLedger string `env:"STELLAR_START_LEDGER"`
 }
 
 // New loads configuration from the environment.

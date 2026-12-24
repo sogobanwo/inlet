@@ -406,6 +406,13 @@ SET last_processed_height = $2,
     last_error  = CASE WHEN sync_status = 'halted' THEN last_error ELSE NULL END
 WHERE chain_id = $1;
 
+-- name: InitCursor :execrows
+-- Only a chain that has never processed a block can be moved, so a restart
+-- can never skip ledgers.
+UPDATE chain_sync_status
+SET last_processed_height = $2, cursor_advanced_at = now()
+WHERE chain_id = $1 AND last_processed_height = 0;
+
 -- name: RecordChainSyncError :exec
 UPDATE chain_sync_status
 SET last_error  = CASE WHEN sync_status = 'halted' THEN last_error ELSE sqlc.arg(last_error)::text END,
