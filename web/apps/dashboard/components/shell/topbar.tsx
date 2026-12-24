@@ -27,7 +27,7 @@ export function Topbar() {
           type="button"
           aria-label="Menu"
           onClick={() => setMenuOpen(true)}
-          className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-hair bg-surface text-base text-ink nav:hidden"
+          className="flex h-9 w-9 flex-none cursor-pointer items-center justify-center rounded-lg border border-hair bg-surface text-base text-ink nav:hidden"
         >
           ≡
         </button>
@@ -36,7 +36,7 @@ export function Topbar() {
         </h1>
         <form
           onSubmit={submitSearch}
-          className="ml-2 flex h-9 max-w-[420px] flex-1 items-center gap-2 rounded-[9px] border border-line bg-bg px-3"
+          className="ml-2 flex h-9 min-w-0 max-w-[420px] flex-1 items-center gap-2 rounded-[9px] border border-line bg-bg px-3"
         >
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--muted)" strokeWidth="2" strokeLinecap="round">
             <circle cx="11" cy="11" r="8" />
@@ -47,7 +47,7 @@ export function Topbar() {
             onChange={(e) => setQuery(e.target.value)}
             aria-label="Find transfers by memo"
             placeholder="Find transfers by memo"
-            className="flex-1 border-none bg-transparent font-mono text-[0.8125rem] text-ink outline-none placeholder:text-muted/70"
+            className="min-w-0 flex-1 border-none bg-transparent font-mono text-[0.8125rem] text-ink outline-none placeholder:text-muted/70"
           />
         </form>
       </header>
