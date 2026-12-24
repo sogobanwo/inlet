@@ -2316,9 +2316,9 @@ const docTemplate = `{
             "in": "header"
         },
         "ApiKeyAuth": {
-            "description": "API key for the /v1 customer surface",
+            "description": "API key for the /v1 customer surface, sent as \"Bearer \u003ckey\u003e\"",
             "type": "apiKey",
-            "name": "X-API-Key",
+            "name": "Authorization",
             "in": "header"
         }
     }

@@ -12,10 +12,8 @@ async function main() {
     process.env.INLET_API_KEY ||
     "inlet_sandbox_182c6e25b62af5286ad948faad441ddd";
   const baseUrl = process.env.INLET_BASE_URL || "http://localhost:8080";
-  const webhookUrl =
-    process.env.WEBHOOK_URL ||
-    process.argv[2] ||
-    "https://boston-funnelform-balsamically.ngrok-free.dev/inlet-webhook";
+  // No default: a sample URL would send deposit data to whoever owns it.
+  const webhookUrl = process.env.WEBHOOK_URL || process.argv[2] || "";
 
   const cleanUrl = webhookUrl.trim();
 

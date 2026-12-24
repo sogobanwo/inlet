@@ -16,8 +16,8 @@ import (
 
 // @securityDefinitions.apikey ApiKeyAuth
 // @in header
-// @name X-API-Key
-// @description API key for the /v1 customer surface
+// @name Authorization
+// @description API key for the /v1 customer surface, sent as "Bearer <key>"
 
 // @securityDefinitions.apikey AdminSessionAuth
 // @in header
