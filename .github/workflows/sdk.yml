@@ -1,4 +1,4 @@
-name: SDK CI
+name: SDK
 
 on:
   push:
@@ -8,6 +8,10 @@ on:
     branches:
       - "**"
   workflow_dispatch:
+
+defaults:
+  run:
+    working-directory: sdk
 
 jobs:
   sdk-test:
@@ -24,6 +28,7 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+          cache-dependency-path: sdk/pnpm-lock.yaml
 
       - run: pnpm install
 
