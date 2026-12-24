@@ -4,7 +4,7 @@ WORKDIR /src
 COPY go.mod go.sum* ./
 RUN go mod download
 COPY . .
-RUN go install github.com/swaggo/swag/cmd/swag@latest
+RUN go install github.com/swaggo/swag/cmd/swag@v1.16.6
 RUN if [ "$SERVICE" = "api" ]; then \
       swag init -g cmd/api/main.go -o docs --parseDependency; \
     fi

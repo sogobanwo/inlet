@@ -1,0 +1,37 @@
+# Public demo on one server. Only the dashboard is reachable from outside.
+# See "Host the demo" in the README.
+services:
+  postgres:
+    ports: !override ["127.0.0.1:5432:5432"]
+
+  api:
+    ports: !override ["127.0.0.1:8080:8080"]
+    environment:
+      APP_ENV: production
+      HTTP_PORT: "8080"
+      # Every dashboard visitor reaches the API from the dashboard's address.
+      RATE_LIMIT_PER_MIN: "5000"
+
+  dashboard:
+    build:
+      context: ../web
+      dockerfile: apps/dashboard/Dockerfile
+    environment:
+      INLET_API_URL: http://api:8080
+      INLET_DEMO_API_KEY: ${INLET_DEMO_API_KEY:-}
+    depends_on: [api]
+    restart: unless-stopped
+    networks: [inlet-network]
+
+  # Gets and renews the HTTPS certificate for DEMO_DOMAIN by itself.
+  caddy:
+    image: caddy:2-alpine
+    command: caddy reverse-proxy --from ${DEMO_DOMAIN:?set DEMO_DOMAIN in .env} --to dashboard:3000
+    ports: ["80:80", "443:443"]
+    volumes: [caddy_data:/data]
+    depends_on: [dashboard]
+    restart: unless-stopped
+    networks: [inlet-network]
+
+volumes:
+  caddy_data:

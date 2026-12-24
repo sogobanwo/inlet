@@ -125,6 +125,25 @@ stellar contract deploy --wasm target/wasm32v1-none/release/proof_registry.wasm 
 cd ../backend && docker compose --profile anchor up -d anchorer
 ```
 
+## Host the demo
+
+One server with Docker, and a domain pointing at it. After the setup above, add
+these to `backend/.env`:
+
+```sh
+DEMO_DOMAIN=demo.example.com
+INLET_DEMO_API_KEY=            # a sandbox key; visitors get read-only access
+```
+
+```sh
+cd backend
+docker compose -f docker-compose.yml -f docker-compose.demo.yml --profile anchor \
+  up --build -d api ingester poller dispatcher anchorer dashboard caddy
+```
+
+Only the dashboard is public, over HTTPS. The API and database listen on the
+server itself.
+
 ## Test it
 
 ```sh

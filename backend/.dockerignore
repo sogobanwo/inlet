@@ -1,0 +1,4 @@
+# Secrets must never reach a build layer or cache.
+.env*
+!.env*.example
+.git
