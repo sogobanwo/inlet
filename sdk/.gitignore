@@ -1,0 +1,8 @@
+bin/*
+!bin/.gitkeep
+.env
+*.log
+coverage.out
+node_modules/
+/dist/
+*.Ds_Store

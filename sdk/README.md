@@ -1,0 +1,195 @@
+# @inlet/sdk
+
+Official TypeScript SDK for the Inlet deposit-monitoring platform.
+
+Zero runtime dependencies: the HTTP client uses standard global `fetch` (Node 18+ and browsers), webhook signature verification uses `node:crypto`, and Merkle verification uses WebCrypto `subtle` (universal across Node and browser runtimes).
+
+## Installation
+
+```bash
+npm install @inlet/sdk
+# or
+pnpm add @inlet/sdk
+```
+
+## Quickstart
+
+Run directly against the Inlet sandbox:
+
+```ts
+import { InletClient } from "@inlet/sdk";
+
+const inlet = new InletClient({
+  apiKey: process.env.INLET_API_KEY!,
+  baseUrl: process.env.INLET_BASE_URL ?? "http://localhost:8080",
+});
+
+// 1. Create a customer wallet
+const wallet = await inlet.wallets.create({ label: "user-42" });
+
+// 2. Allocate a deposit route for a supported chain (e.g. "stellar")
+const route = await inlet.depositRoutes.create(wallet.id, {
+  chain: "stellar",
+});
+
+// Display address and memo verbatim to the depositor:
+console.log(`Deposit Address: ${route.address}`);
+if (route.memo) {
+  console.log(`Deposit Memo (${route.memoType}): ${route.memo}`);
+}
+
+// 3. Query confirmed transfers
+const page = await inlet.transfers.list({
+  walletId: wallet.id,
+  status: "confirmed",
+});
+console.log(`Confirmed deposits: ${page.items.length}`);
+```
+
+---
+
+## Webhooks Walkthrough (Verify Before Trusting)
+
+Inlet delivers webhook notifications when transfer events occur (e.g. `tx.confirmed`). Every request carries a cryptographic HMAC-SHA256 signature header:
+
+```
+X-Inlet-Signature: t=<unix_timestamp>, v1=<hex_hmac_sha256>
+```
+
+### The Raw-Body Gotcha
+
+> **CRITICAL GOTCHA**: Signature verification requires the **raw, unparsed request body bytes**.
+>
+> If middleware like `express.json()` parses the request first, JavaScript alters whitespace and object key ordering. Calling `JSON.stringify(req.body)` will **not** reproduce the original byte sequence and will fail signature verification.
+>
+> Use `express.raw({ type: "application/json" })` on your webhook route.
+
+### Copy-Paste Express Receiver
+
+```ts
+import express from "express";
+import { constructEvent, WebhookVerificationError } from "@inlet/sdk";
+import type { WebhookEvent, WebhookTransferData } from "@inlet/sdk";
+
+const app = express();
+const webhookSecret = process.env.INLET_WEBHOOK_SECRET!;
+
+app.post(
+  "/inlet-webhook",
+  express.raw({ type: "application/json" }),
+  (req, res) => {
+    const signature = req.get("X-Inlet-Signature") ?? "";
+
+    try {
+      // Verifies HMAC signature, checks timestamp tolerance (default 300s), and parses JSON
+      const event = constructEvent<WebhookEvent<WebhookTransferData>>(
+        req.body,
+        signature,
+        webhookSecret,
+      );
+
+      if (event.eventType === "tx.confirmed") {
+        const transfer = event.data;
+        console.log(`Transfer ${transfer.transferId} confirmed on ${transfer.chain}`);
+        console.log(`Amount: ${transfer.amountRaw} base units`);
+      }
+
+      res.status(200).json({ received: true });
+    } catch (err) {
+      if (err instanceof WebhookVerificationError) {
+        console.warn(`Webhook signature rejected: ${err.message}`);
+        res.status(400).send(`Invalid signature: ${err.message}`);
+        return;
+      }
+      res.status(500).send("Internal Server Error");
+    }
+  },
+);
+
+app.listen(3000, () => {
+  console.log("Webhook receiver listening on port 3000");
+});
+```
+
+*(If you use global `express.json()`, capture the raw buffer with `express.json({ verify: (req, _res, buf) => { (req as any).rawBody = buf; } })`)*.
+
+---
+
+## Merkle Proofs Walkthrough (Trust, then Verify)
+
+Deposits bundled in settlement batches are committed to cryptographic Merkle trees. You can independently verify that a specific transfer is included in an anchored Merkle root.
+
+### Leaf Calculation
+
+A transfer's leaf digest is deterministic:
+```
+leaf = SHA-256("<chain>|<tx_hash>|<event_index>|<from>|<to>|<amount_raw>|<asset_id>")
+```
+*Block coordinates are omitted so proofs remain valid across block re-organizations.*
+
+### End-to-End Verification
+
+```ts
+import { InletClient, verifyTransferProof } from "@inlet/sdk";
+
+const inlet = new InletClient({ apiKey: process.env.INLET_API_KEY! });
+
+// 1. Fetch transfer details and Merkle proof from the API
+const transfer = await inlet.transfers.get(transferId);
+const proof = await inlet.transfers.proof(transferId);
+
+// 2. Verify leaf computation and fold sibling proof path up to root
+const isValid = await verifyTransferProof(
+  transfer,
+  proof.proofPath,
+  proof.merkleRoot,
+);
+
+if (!isValid) {
+  throw new Error("Merkle proof verification failed!");
+}
+
+console.log("Transfer cryptographically verified against root:", proof.merkleRoot);
+
+// 3. Anchor Check (Milestone 2)
+// Confirm proof.merkleRoot on-chain at proof.anchorTxHash on proof.anchorChain
+```
+
+---
+
+## Amounts (uint256-Safe BigInt Helpers)
+
+Base-unit amounts (`amount_raw`) are returned as decimal **strings** to prevent precision loss on values exceeding `Number.MAX_SAFE_INTEGER` (e.g. 18-decimal tokens).
+
+Never use `parseFloat` or standard JS `Number` for financial amounts. Use the built-in BigInt utilities:
+
+```ts
+import { formatBaseUnits, parseToBaseUnits } from "@inlet/sdk";
+
+// Convert base units to human-readable strings (trims trailing zeros):
+formatBaseUnits("25000000", 7); // "2.5" (XLM, 7 decimals)
+formatBaseUnits("1500000000000000000", 18); // "1.5" (ETH/ERC20, 18 decimals)
+
+// Parse human-readable input to base-unit decimal strings:
+parseToBaseUnits("2.5", 7); // "25000000"
+parseToBaseUnits("1.5", 18); // "1500000000000000000"
+
+// Excess decimal places are rejected rather than silently truncated:
+parseToBaseUnits("1.12345678", 7); // Throws Error
+```
+
+---
+
+## Versioning Policy
+
+This package follows [Semantic Versioning 2.0.0](https://semver.org/).
+
+- **Major** releases are required for any breaking change to the public API surface or types.
+- **Minor** releases introduce backwards-compatible features and endpoints.
+- **Patch** releases resolve bugs and maintenance items.
+
+### Compatibility Contracts
+
+Continuous integration on both the Go backend and this SDK enforces the byte-exact webhook signature fixture and the Merkle specification fixture permanently.
+
+See [VERSIONING.md](./VERSIONING.md) for full details.
