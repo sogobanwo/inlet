@@ -45,101 +45,60 @@ func seedUserForWallet(t *testing.T, db *sql.DB, walletID string) string {
 	return userID
 }
 
-func TestCreateDepositRoute_FirstOnAccount_GetsWholeAccount(t *testing.T) {
-	db := openTestDB(t)
-	fx := seedFixture(t, db, false, nil, nil)
-	userID := seedUserForWallet(t, db, fx.WalletID)
-	pg := repo.NewPostgres(db)
-
-	route, err := pg.CreateDepositRoute(context.Background(), fx.WalletID, userID, "sandbox", chainName(t, db, fx.ChainID))
-	if err != nil {
-		t.Fatalf("CreateDepositRoute: %v", err)
-	}
-	if route.MemoType != nil || route.Memo != nil {
-		t.Fatalf("expected whole-account route (nil memo), got type=%v memo=%v", route.MemoType, route.Memo)
-	}
-	if route.Address == "" {
-		t.Fatal("expected a non-empty account address")
-	}
-}
-
-func TestCreateDepositRoute_SecondOnAccount_GetsMemoRoute(t *testing.T) {
-	db := openTestDB(t)
-	fx := seedFixture(t, db, false, nil, nil)
-	userID := seedUserForWallet(t, db, fx.WalletID)
-	pg := repo.NewPostgres(db)
-	chain := chainName(t, db, fx.ChainID)
-
-	first, err := pg.CreateDepositRoute(context.Background(), fx.WalletID, userID, "sandbox", chain)
-	if err != nil {
-		t.Fatalf("first CreateDepositRoute: %v", err)
-	}
-	if first.MemoType != nil {
-		t.Fatal("expected the first route to be whole-account")
-	}
-
-	second, err := pg.CreateDepositRoute(context.Background(), fx.WalletID, userID, "sandbox", chain)
-	if err != nil {
-		t.Fatalf("second CreateDepositRoute: %v", err)
-	}
-	if second.MemoType == nil || *second.MemoType != "id" {
-		t.Fatalf("expected the second route to be memo-type, got %v", second.MemoType)
-	}
-	if second.Memo == nil || *second.Memo != "1001" {
-		t.Fatalf("expected first allocated memo to be 1001, got %v", second.Memo)
-	}
-}
-
-// TestCreateDepositRoute_DifferentCustomerAfterWholeAccountTaken proves the
-// "first CUSTOMER TO CLAIM THE ACCOUNT" semantics: a second, unrelated
-// wallet creating a route on the same already-claimed account gets a memo,
-// not an error and not a second whole-account slot (T12c).
-func TestCreateDepositRoute_DifferentCustomerAfterWholeAccountTaken(t *testing.T) {
+func TestCreateDepositRoute_MemoChain_EveryRouteGetsAMemo(t *testing.T) {
 	db := openTestDB(t)
 	fx := seedFixture(t, db, false, nil, nil)
 	userA := seedUserForWallet(t, db, fx.WalletID)
-	pg := repo.NewPostgres(db)
-	chain := chainName(t, db, fx.ChainID)
-
-	if _, err := pg.CreateDepositRoute(context.Background(), fx.WalletID, userA, "sandbox", chain); err != nil {
-		t.Fatalf("customer A's whole-account create: %v", err)
-	}
-
 	userB, walletB := seedSecondWalletUser(t, db)
-	routeB, err := pg.CreateDepositRoute(context.Background(), walletB, userB, "sandbox", chain)
-	if err != nil {
-		t.Fatalf("customer B's create: %v", err)
-	}
-	if routeB.MemoType == nil || *routeB.MemoType != "id" {
-		t.Fatalf("expected customer B to get a memo route, got %v", routeB.MemoType)
+	pg := repo.NewPostgres(db)
+	chain := chainName(t, db, fx.ChainID)
+
+	for i, c := range []struct{ user, wallet, memo string }{
+		{userA, fx.WalletID, "1001"}, // the first customer gets no special treatment
+		{userA, fx.WalletID, "1002"},
+		{userB, walletB, "1003"},
+	} {
+		route, err := pg.CreateDepositRoute(context.Background(), c.wallet, c.user, "sandbox", chain)
+		if err != nil {
+			t.Fatalf("route %d: %v", i, err)
+		}
+		if route.MemoType == nil || *route.MemoType != "id" || route.Memo == nil || *route.Memo != c.memo {
+			t.Fatalf("route %d: expected id memo %s, got type=%v memo=%v", i, c.memo, route.MemoType, route.Memo)
+		}
+		if route.Address == "" {
+			t.Fatalf("route %d: expected a non-empty account address", i)
+		}
 	}
 }
 
-// TestCreateDepositRoute_DeactivatedWholeAccountRoute_StillBlocksNewOne
-// proves the slot stays occupied even after deactivation (T15b: deactivate,
-// never delete)  HasWholeAccountRoute must not filter on active.
-func TestCreateDepositRoute_DeactivatedWholeAccountRoute_StillBlocksNewOne(t *testing.T) {
+// Without memos an account can only belong to one wallet. The slot stays
+// occupied after deactivation (T15b: deactivate, never delete).
+func TestCreateDepositRoute_NoMemoChain_WholeAccountOnce(t *testing.T) {
 	db := openTestDB(t)
 	fx := seedFixture(t, db, false, nil, nil)
+	if _, err := db.Exec(`UPDATE chains SET supports_memo = false WHERE id = $1`, fx.ChainID); err != nil {
+		t.Fatalf("disable memos: %v", err)
+	}
 	userA := seedUserForWallet(t, db, fx.WalletID)
+	userB, walletB := seedSecondWalletUser(t, db)
 	pg := repo.NewPostgres(db)
 	chain := chainName(t, db, fx.ChainID)
 
 	whole, err := pg.CreateDepositRoute(context.Background(), fx.WalletID, userA, "sandbox", chain)
 	if err != nil {
-		t.Fatalf("create whole-account route: %v", err)
+		t.Fatalf("whole-account create: %v", err)
+	}
+	if whole.MemoType != nil || whole.Memo != nil {
+		t.Fatalf("expected a whole-account route, got type=%v memo=%v", whole.MemoType, whole.Memo)
+	}
+	if _, err := pg.CreateDepositRoute(context.Background(), walletB, userB, "sandbox", chain); !errors.Is(err, repo.ErrMemoNotSupported) {
+		t.Fatalf("expected ErrMemoNotSupported, got %v", err)
 	}
 	if err := pg.DeactivateDepositRoute(context.Background(), whole.ID, userA); err != nil {
 		t.Fatalf("deactivate: %v", err)
 	}
-
-	userB, walletB := seedSecondWalletUser(t, db)
-	routeB, err := pg.CreateDepositRoute(context.Background(), walletB, userB, "sandbox", chain)
-	if err != nil {
-		t.Fatalf("create after deactivated whole-account: %v", err)
-	}
-	if routeB.MemoType == nil {
-		t.Fatal("expected a memo route — the whole-account slot must stay occupied even after deactivation")
+	if _, err := pg.CreateDepositRoute(context.Background(), walletB, userB, "sandbox", chain); !errors.Is(err, repo.ErrMemoNotSupported) {
+		t.Fatalf("expected the slot to stay occupied after deactivation, got %v", err)
 	}
 }
 
@@ -241,9 +200,8 @@ func TestDeactivateDepositRoute_Nonexistent_ReturnsNotFound(t *testing.T) {
 
 // TestCreateDepositRoute_ConcurrentCreations_NoDuplicateMemos is the actual
 // point of this issue: many goroutines racing to create routes on the SAME
-// account must never produce duplicate memos, and exactly one of them
-// (whoever wins the race) gets the whole-account slot  proven under a
-// real race with the Go race detector watching, not asserted by argument.
+// account must never produce duplicate memos, and none may claim the whole
+// shared account  proven under a real race with the Go race detector watching, not asserted by argument.
 func TestCreateDepositRoute_ConcurrentCreations_NoDuplicateMemos(t *testing.T) {
 	db := openTestDB(t)
 	fx := seedFixture(t, db, false, nil, nil)
@@ -280,32 +238,24 @@ func TestCreateDepositRoute_ConcurrentCreations_NoDuplicateMemos(t *testing.T) {
 	close(start)
 	wg.Wait()
 
-	wholeAccountCount := 0
 	seenMemos := map[string]int{}
 	for i := 0; i < workers; i++ {
 		if errs[i] != nil {
 			t.Fatalf("worker %d: unexpected error: %v", i, errs[i])
 		}
-		if memoTypes[i] == nil {
-			wholeAccountCount++
-			continue
-		}
-		if memos[i] == nil {
-			t.Fatalf("worker %d: memo-type route with nil memo", i)
+		if memoTypes[i] == nil || memos[i] == nil {
+			t.Fatalf("worker %d: got a route without a memo on a shared account", i)
 		}
 		seenMemos[*memos[i]]++
 	}
 
-	if wholeAccountCount != 1 {
-		t.Fatalf("expected exactly 1 whole-account route among %d concurrent creations, got %d", workers, wholeAccountCount)
-	}
 	for memo, count := range seenMemos {
 		if count > 1 {
 			t.Fatalf("duplicate memo %q allocated %d times", memo, count)
 		}
 	}
-	if len(seenMemos) != workers-1 {
-		t.Fatalf("expected %d distinct memos, got %d", workers-1, len(seenMemos))
+	if len(seenMemos) != workers {
+		t.Fatalf("expected %d distinct memos, got %d", workers, len(seenMemos))
 	}
 
 	var dbCount int

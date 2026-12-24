@@ -134,7 +134,16 @@ func (b *postgresBlockTx) InsertTransfer(ctx context.Context, t entity.Transfer)
 	if err != nil {
 		return false, err
 	}
-	_ = id
+
+	// Instant-finality chains (Stellar) insert transfers already confirmed, so
+	// the poller, which only sees pending rows, never announces them. Enqueue
+	// here, in the block's own transaction. A replayed block returns no row
+	// above, so each transfer is announced once.
+	if t.Status == "confirmed" {
+		if err := enqueueTransferWebhook(ctx, b.q, "tx.confirmed", id, routeID); err != nil {
+			return false, fmt.Errorf("enqueue webhook for transfer %s: %w", id, err)
+		}
+	}
 	return true, nil
 }
 
@@ -837,6 +846,11 @@ func (p *Postgres) CreateDepositRoute(ctx context.Context, walletID, userID, env
 		return entity.DepositRoute{}, err
 	}
 
+	chainInfo, err := p.queries.ChainByID(ctx, chain.ID)
+	if err != nil {
+		return entity.DepositRoute{}, err
+	}
+
 	account, err := p.queries.ActiveMonitoredAccountForChain(ctx, chain.ID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return entity.DepositRoute{}, ErrNoActiveAccount
@@ -851,7 +865,7 @@ func (p *Postgres) CreateDepositRoute(ctx context.Context, walletID, userID, env
 	}
 
 	for attempt := 0; attempt < maxDepositRouteAttempts; attempt++ {
-		res, err := p.tryCreateDepositRoute(ctx, account.ID, chain.ID, walletUUID)
+		res, err := p.tryCreateDepositRoute(ctx, account.ID, chain.ID, walletUUID, chainInfo.SupportsMemo)
 		if err == nil {
 			return entity.DepositRoute{
 				ID: res.ID, MonitoredAccountID: account.ID.String(), ChainID: chain.ID.String(),
@@ -875,7 +889,12 @@ type routeAttemptResult struct {
 	Memo     *string
 }
 
-func (p *Postgres) tryCreateDepositRoute(ctx context.Context, accountID, chainID, walletID uuid.UUID) (routeAttemptResult, error) {
+// tryCreateDepositRoute allocates a memo route on chains that support memos. The
+// monitored account is shared between customers there, so a whole-account route
+// would claim every other customer's missing- or wrong-memo deposit instead of
+// leaving it unrouted for reconciliation (FR-ING-2). Only chains without memos
+// use the whole-account slot.
+func (p *Postgres) tryCreateDepositRoute(ctx context.Context, accountID, chainID, walletID uuid.UUID, supportsMemo bool) (routeAttemptResult, error) {
 	tx, err := p.db.BeginTx(ctx, nil)
 	if err != nil {
 		return routeAttemptResult{}, err
@@ -890,13 +909,15 @@ func (p *Postgres) tryCreateDepositRoute(ctx context.Context, accountID, chainID
 		return routeAttemptResult{}, err
 	}
 
-	taken, err := q.HasWholeAccountRoute(ctx, accountID)
-	if err != nil {
-		return routeAttemptResult{}, err
-	}
-
 	var res routeAttemptResult
-	if !taken {
+	if !supportsMemo {
+		taken, err := q.HasWholeAccountRoute(ctx, accountID)
+		if err != nil {
+			return routeAttemptResult{}, err
+		}
+		if taken {
+			return routeAttemptResult{}, ErrMemoNotSupported
+		}
 		row, err := q.InsertWholeAccountRoute(ctx, sqlcgen.InsertWholeAccountRouteParams{
 			MonitoredAccountID: accountID, ChainID: chainID, WalletID: walletID,
 		})
@@ -1475,6 +1496,19 @@ func (b *postgresAdminMutationTx) ResolveReconciliationCaseByRouting(ctx context
 	}
 	if n == 0 {
 		return usecase.ErrTransferAlreadyRouted
+	}
+
+	// A transfer that confirmed while unrouted was never announced to anyone.
+	// Read its status after the UPDATE above took the row lock: if it is still
+	// pending, the poller will see the new route and enqueue it instead.
+	transfer, err := b.q.TransferByID(ctx, c.TransactionID)
+	if err != nil {
+		return err
+	}
+	if transfer.Status == "confirmed" {
+		if err := enqueueTransferWebhook(ctx, b.q, "tx.confirmed", c.TransactionID, uuid.NullUUID{UUID: routeID, Valid: true}); err != nil {
+			return fmt.Errorf("enqueue webhook for transfer %s: %w", c.TransactionID, err)
+		}
 	}
 
 	adminID, err := uuid.Parse(meta.AdminUserID)
