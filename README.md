@@ -28,7 +28,49 @@ which only pays fees and publishes fingerprints.
 | `sdk/` | TypeScript SDK |
 | `web/` | Marketing site, dashboard, staff console and docs |
 
-<!-- testnet -->
+## Live on Stellar testnet
+
+| | |
+| --- | --- |
+| Proof registry contract | [`CDLPQ4B7VADAXWRUK4WHNJUWQPSBDD73M7U2IBMHVSBGEWHV44NVPOR6`](https://stellar.expert/explorer/testnet/contract/CDLPQ4B7VADAXWRUK4WHNJUWQPSBDD73M7U2IBMHVSBGEWHV44NVPOR6) |
+| A deposit Inlet detected | [`0b34028e…`](https://stellar.expert/explorer/testnet/tx/0b34028eac808837de54903f16f82eee5ce775db6451a6dd485cf74e42845f39) |
+| The transaction publishing its batch | [`1836229a…`](https://stellar.expert/explorer/testnet/tx/1836229a69c86f813c7800577cf4eada48e17e6b223cad8c6841d2419dba9418) |
+
+Check that deposit yourself with Stellar CLI 30 or newer. This asks the contract
+directly; nothing goes through Inlet:
+
+```sh
+stellar keys generate visitor --network testnet --fund
+stellar contract invoke --network testnet --source visitor --send no \
+  --id CDLPQ4B7VADAXWRUK4WHNJUWQPSBDD73M7U2IBMHVSBGEWHV44NVPOR6 \
+  -- verify --root c67f7f4f4e3ef260d884a53e33b8640c6c1bf17095f32059a420d636cf4707b4 \
+  --transfer '{
+  "chain": "stellar",
+  "tx_hash": "0b34028eac808837de54903f16f82eee5ce775db6451a6dd485cf74e42845f39",
+  "event_index": 0,
+  "from_address": "GBE75VDG7LD7LK6TCNUTEBOO4DRT2EFSSDY3BUIGR3ENTZ335SHZHJFT",
+  "to_address": "GDJDVXFPSGO5UAHYOCTTYGE6WRVJEQXUNMMU2SZEIUXNMVEIWI6A4ERW",
+  "amount_raw": "25000000",
+  "asset_id": "74d5929d-efc8-4b9d-bd68-76f6a15bc3d5"
+}' \
+  --proof '[
+  {
+    "hash": "da77bbd9847e9f1fc5ea1a24627d34f00d28ea4621004459c411a4efef2ca570",
+    "left": false
+  },
+  {
+    "hash": "56ed3d7dda27bd280699a97e8faf70077b6d9b41ebe896fe36b2cbc3e2d127f4",
+    "left": false
+  },
+  {
+    "hash": "1defcf05af2a1e0e6e77fdd7bccaffe2659c82e3cdbb902ce1621696fd2df608",
+    "left": false
+  }
+]'
+```
+
+It returns when the batch was published. Change any value, such as the amount,
+and it returns `null`.
 
 ## Run it
 
