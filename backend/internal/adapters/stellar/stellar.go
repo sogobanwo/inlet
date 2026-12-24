@@ -1,5 +1,5 @@
-// Package stellar is the Phase-1 adapter stub (PRD §8). Wire Horizon
-// streaming into Blocks per IMPLEMENTATION.md §4.
+// Package stellar streams ledgers and their payments from Horizon
+// (IMPLEMENTATION.md §4).
 package stellar
 
 import (
@@ -62,6 +62,18 @@ func newStreamingHTTPClient() *http.Client {
 	}
 }
 
+// contextHTTP binds every request to ctx. horizonclient builds its streaming
+// request without the caller's context and only checks it between lines, so a
+// silent connection would otherwise never notice being cancelled.
+type contextHTTP struct {
+	horizonclient.HTTP
+	ctx context.Context
+}
+
+func (c contextHTTP) Do(req *http.Request) (*http.Response, error) {
+	return c.HTTP.Do(req.WithContext(c.ctx))
+}
+
 func New(urls []string) *Adapter {
 	clients := make([]*horizonclient.Client, len(urls))
 	for i, url := range urls {
@@ -95,8 +107,6 @@ func (a *Adapter) reconnectBounds() (time.Duration, time.Duration) {
 }
 
 // executeWithFailover rotates through configured Horizon providers sequentially if an action fails.
-//
-//nolint:unused
 func (a *Adapter) executeWithFailover(ctx context.Context, action func(client *horizonclient.Client) error) error {
 	var lastErr error
 
@@ -177,8 +187,8 @@ func (a *Adapter) StreamBlocks(ctx context.Context, startHeight int64) (<-chan a
 		baseDelay, maxDelay := a.reconnectBounds()
 		delay := baseDelay
 
-		for {
-			client := a.clients[0]
+		for attempt := 0; ; {
+			client := a.clients[attempt%len(a.clients)]
 
 			streamCtx, cancel := context.WithCancel(ctx)
 			streamReq := horizonclient.LedgerRequest{
@@ -194,13 +204,33 @@ func (a *Adapter) StreamBlocks(ctx context.Context, startHeight int64) (<-chan a
 				cancel()
 			})
 			progressed := false
+			// Once one ledger is not delivered, ignore everything the stream
+			// has buffered behind it: emitting a later ledger would move the
+			// cursor past deposits nobody has seen.
+			dropped := false
+			var fetchErr error
 
-			err := client.StreamLedgers(streamCtx, streamReq, func(ledger horizon.Ledger) {
+			stream := &horizonclient.Client{
+				HorizonURL: client.HorizonURL,
+				HTTP:       contextHTTP{HTTP: client.HTTP, ctx: streamCtx},
+			}
+			err := stream.StreamLedgers(streamCtx, streamReq, func(ledger horizon.Ledger) {
+				if dropped {
+					return
+				}
 				idle.Reset(idleTimeout)
 				block := adapters.Block{
 					Height: int64(ledger.Sequence),
 					Hash:   ledger.Hash,
 					Parent: ledger.PrevHash,
+				}
+				if ledger.SuccessfulTransactionCount > 0 {
+					block.Transfers, fetchErr = a.ledgerTransfers(client, ledger)
+					if fetchErr != nil {
+						dropped = true
+						cancel()
+						return
+					}
 				}
 				// Never block forever on a consumer that has stopped
 				// reading (halt cancels the stream context).
@@ -209,6 +239,7 @@ func (a *Adapter) StreamBlocks(ctx context.Context, startHeight int64) (<-chan a
 					cursor = ledger.PagingToken()
 					progressed = true
 				case <-streamCtx.Done():
+					dropped = true
 				}
 			})
 
@@ -219,6 +250,8 @@ func (a *Adapter) StreamBlocks(ctx context.Context, startHeight int64) (<-chan a
 			}
 
 			switch {
+			case fetchErr != nil:
+				fmt.Printf("[WARN] Stellar payments fetch failed: %v. Retrying the same ledger in %s...\n", fetchErr, delay)
 			case stalled.Load():
 				fmt.Printf("[WARN] Stellar stream stalled: no ledger for %s. Reconnecting in %s...\n", idleTimeout, delay)
 			case err != nil:
@@ -232,16 +265,33 @@ func (a *Adapter) StreamBlocks(ctx context.Context, startHeight int64) (<-chan a
 			}
 
 			// A stream that delivered ledgers was healthy: reset the backoff.
-			// One that failed without progress backs off, up to the cap.
+			// One that failed without progress backs off, up to the cap, and
+			// moves to the next provider (paging tokens are the same on all).
 			if progressed {
 				delay = baseDelay
-			} else if delay *= 2; delay > maxDelay {
-				delay = maxDelay
+			} else {
+				attempt++
+				if delay *= 2; delay > maxDelay {
+					delay = maxDelay
+				}
 			}
 		}
 	}()
 
 	return blockChan, nil
+}
+
+// LatestLedger returns the newest ledger any configured provider has ingested.
+func (a *Adapter) LatestLedger(ctx context.Context) (int64, error) {
+	var latest int64
+	err := a.executeWithFailover(ctx, func(client *horizonclient.Client) error {
+		root, err := client.Root()
+		if err == nil {
+			latest = int64(root.HorizonSequence)
+		}
+		return err
+	})
+	return latest, err
 }
 
 // FinalityDepth: Stellar ledgers are final on close.

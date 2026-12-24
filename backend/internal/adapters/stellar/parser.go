@@ -6,6 +6,7 @@ import (
 	"math/big"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/jes-labs/inlet/internal/adapters"
 	"github.com/stellar/go/protocols/horizon"
@@ -165,6 +166,14 @@ func (a *Adapter) canonicalTransactionMemo(tx horizon.Transaction) (*string, *st
 			return nil, nil, fmt.Errorf("invalid memo_bytes: %w", err)
 		}
 		rawMemo = string(decoded)
+	}
+
+	// Text memos are arbitrary bytes on-chain, but PostgreSQL text holds only
+	// valid UTF-8 without NUL. Keep such a memo as base64 under its own type:
+	// it can never match a route, and one crafted memo cannot stall ingestion.
+	if tx.MemoType == "text" && (!utf8.ValidString(rawMemo) || strings.ContainsRune(rawMemo, 0)) {
+		memoType, encoded := "text_base64", base64.StdEncoding.EncodeToString([]byte(rawMemo))
+		return &memoType, &encoded, nil
 	}
 
 	canonType, canonMemo, err := a.CanonicalizeMemo(tx.MemoType, rawMemo)
