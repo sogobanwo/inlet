@@ -1762,6 +1762,129 @@ func (q *Queries) ListCustomers(ctx context.Context, arg ListCustomersParams) ([
 	return items, nil
 }
 
+const listDepositRoutesForCustomer = `-- name: ListDepositRoutesForCustomer :many
+SELECT dr.id, dr.wallet_id, c.name AS chain, ma.address, dr.memo_type, dr.memo, dr.active, dr.created_at
+FROM deposit_routes dr
+JOIN wallets w ON w.id = dr.wallet_id
+JOIN monitored_accounts ma ON ma.id = dr.monitored_account_id
+JOIN chains c ON c.id = dr.chain_id
+WHERE w.user_id = $1 AND w.environment = $2
+ORDER BY dr.created_at DESC
+`
+
+type ListDepositRoutesForCustomerParams struct {
+	UserID      uuid.UUID
+	Environment string
+}
+
+type ListDepositRoutesForCustomerRow struct {
+	ID        uuid.UUID
+	WalletID  uuid.UUID
+	Chain     string
+	Address   string
+	MemoType  sql.NullString
+	Memo      sql.NullString
+	Active    bool
+	CreatedAt time.Time
+}
+
+func (q *Queries) ListDepositRoutesForCustomer(ctx context.Context, arg ListDepositRoutesForCustomerParams) ([]ListDepositRoutesForCustomerRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDepositRoutesForCustomer, arg.UserID, arg.Environment)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListDepositRoutesForCustomerRow
+	for rows.Next() {
+		var i ListDepositRoutesForCustomerRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.WalletID,
+			&i.Chain,
+			&i.Address,
+			&i.MemoType,
+			&i.Memo,
+			&i.Active,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listProofBatchesForCustomer = `-- name: ListProofBatchesForCustomer :many
+SELECT b.id, b.merkle_root, b.status, b.tx_count, b.anchor_tx_hash, b.anchor_contract,
+       b.closed_at, b.anchored_at, array_agg(t.id)::uuid[] AS transfer_ids
+FROM merkle_batches b
+JOIN transactions t ON t.merkle_batch_id = b.id
+JOIN deposit_routes dr ON dr.id = t.deposit_route_id
+JOIN wallets w ON w.id = dr.wallet_id
+WHERE w.user_id = $1 AND w.environment = $2 AND b.status <> 'open'
+GROUP BY b.id
+ORDER BY b.closed_at DESC
+LIMIT 50
+`
+
+type ListProofBatchesForCustomerParams struct {
+	UserID      uuid.UUID
+	Environment string
+}
+
+type ListProofBatchesForCustomerRow struct {
+	ID             uuid.UUID
+	MerkleRoot     sql.NullString
+	Status         string
+	TxCount        int32
+	AnchorTxHash   sql.NullString
+	AnchorContract sql.NullString
+	ClosedAt       sql.NullTime
+	AnchoredAt     sql.NullTime
+	TransferIds    []uuid.UUID
+}
+
+// Only batches holding at least one of the caller's transfers. tx_count covers
+// every customer in the batch, exactly as published on-chain.
+func (q *Queries) ListProofBatchesForCustomer(ctx context.Context, arg ListProofBatchesForCustomerParams) ([]ListProofBatchesForCustomerRow, error) {
+	rows, err := q.db.QueryContext(ctx, listProofBatchesForCustomer, arg.UserID, arg.Environment)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListProofBatchesForCustomerRow
+	for rows.Next() {
+		var i ListProofBatchesForCustomerRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.MerkleRoot,
+			&i.Status,
+			&i.TxCount,
+			&i.AnchorTxHash,
+			&i.AnchorContract,
+			&i.ClosedAt,
+			&i.AnchoredAt,
+			pq.Array(&i.TransferIds),
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listReconciliationQueue = `-- name: ListReconciliationQueue :many
 SELECT transaction_id, chain, address, tx_hash, event_index, memo_type, memo, symbol,
        amount_raw, created_at,
@@ -1915,6 +2038,154 @@ func (q *Queries) ListTransfersForCustomer(ctx context.Context, arg ListTransfer
 			&i.BlockHeight,
 			&i.BlockHash,
 			&i.Confirmations,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listWalletsForCustomer = `-- name: ListWalletsForCustomer :many
+SELECT id, label, created_at FROM wallets
+WHERE user_id = $1 AND environment = $2
+ORDER BY created_at
+`
+
+type ListWalletsForCustomerParams struct {
+	UserID      uuid.UUID
+	Environment string
+}
+
+type ListWalletsForCustomerRow struct {
+	ID        uuid.UUID
+	Label     sql.NullString
+	CreatedAt time.Time
+}
+
+func (q *Queries) ListWalletsForCustomer(ctx context.Context, arg ListWalletsForCustomerParams) ([]ListWalletsForCustomerRow, error) {
+	rows, err := q.db.QueryContext(ctx, listWalletsForCustomer, arg.UserID, arg.Environment)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListWalletsForCustomerRow
+	for rows.Next() {
+		var i ListWalletsForCustomerRow
+		if err := rows.Scan(&i.ID, &i.Label, &i.CreatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listWebhookEndpointsForCustomer = `-- name: ListWebhookEndpointsForCustomer :many
+SELECT id, url, active, created_at FROM webhook_endpoints
+WHERE user_id = $1 AND environment = $2
+ORDER BY created_at DESC
+`
+
+type ListWebhookEndpointsForCustomerParams struct {
+	UserID      uuid.UUID
+	Environment string
+}
+
+type ListWebhookEndpointsForCustomerRow struct {
+	ID        uuid.UUID
+	Url       string
+	Active    bool
+	CreatedAt time.Time
+}
+
+func (q *Queries) ListWebhookEndpointsForCustomer(ctx context.Context, arg ListWebhookEndpointsForCustomerParams) ([]ListWebhookEndpointsForCustomerRow, error) {
+	rows, err := q.db.QueryContext(ctx, listWebhookEndpointsForCustomer, arg.UserID, arg.Environment)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListWebhookEndpointsForCustomerRow
+	for rows.Next() {
+		var i ListWebhookEndpointsForCustomerRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Url,
+			&i.Active,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listWebhookEventsForCustomer = `-- name: ListWebhookEventsForCustomer :many
+SELECT e.id, e.event_type, ep.url, e.transaction_id, e.merkle_batch_id, e.delivery_status,
+       e.retry_count, e.next_retry_at, e.failure_reason, e.created_at
+FROM webhook_events e
+JOIN webhook_endpoints ep ON ep.id = e.webhook_endpoint_id
+WHERE ep.user_id = $1 AND ep.environment = $2
+ORDER BY e.created_at DESC
+LIMIT 50
+`
+
+type ListWebhookEventsForCustomerParams struct {
+	UserID      uuid.UUID
+	Environment string
+}
+
+type ListWebhookEventsForCustomerRow struct {
+	ID             uuid.UUID
+	EventType      string
+	Url            string
+	TransactionID  uuid.NullUUID
+	MerkleBatchID  uuid.NullUUID
+	DeliveryStatus string
+	RetryCount     int32
+	NextRetryAt    sql.NullTime
+	FailureReason  sql.NullString
+	CreatedAt      time.Time
+}
+
+func (q *Queries) ListWebhookEventsForCustomer(ctx context.Context, arg ListWebhookEventsForCustomerParams) ([]ListWebhookEventsForCustomerRow, error) {
+	rows, err := q.db.QueryContext(ctx, listWebhookEventsForCustomer, arg.UserID, arg.Environment)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListWebhookEventsForCustomerRow
+	for rows.Next() {
+		var i ListWebhookEventsForCustomerRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.EventType,
+			&i.Url,
+			&i.TransactionID,
+			&i.MerkleBatchID,
+			&i.DeliveryStatus,
+			&i.RetryCount,
+			&i.NextRetryAt,
+			&i.FailureReason,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err

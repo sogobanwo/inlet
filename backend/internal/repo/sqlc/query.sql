@@ -617,3 +617,45 @@ WHERE w.user_id = sqlc.arg(user_id)
 GROUP BY c.name, a.symbol, a.decimals
 ORDER BY c.name ASC, a.symbol ASC;
 
+
+-- name: ListWalletsForCustomer :many
+SELECT id, label, created_at FROM wallets
+WHERE user_id = $1 AND environment = $2
+ORDER BY created_at;
+
+-- name: ListDepositRoutesForCustomer :many
+SELECT dr.id, dr.wallet_id, c.name AS chain, ma.address, dr.memo_type, dr.memo, dr.active, dr.created_at
+FROM deposit_routes dr
+JOIN wallets w ON w.id = dr.wallet_id
+JOIN monitored_accounts ma ON ma.id = dr.monitored_account_id
+JOIN chains c ON c.id = dr.chain_id
+WHERE w.user_id = $1 AND w.environment = $2
+ORDER BY dr.created_at DESC;
+
+-- name: ListWebhookEndpointsForCustomer :many
+SELECT id, url, active, created_at FROM webhook_endpoints
+WHERE user_id = $1 AND environment = $2
+ORDER BY created_at DESC;
+
+-- name: ListWebhookEventsForCustomer :many
+SELECT e.id, e.event_type, ep.url, e.transaction_id, e.merkle_batch_id, e.delivery_status,
+       e.retry_count, e.next_retry_at, e.failure_reason, e.created_at
+FROM webhook_events e
+JOIN webhook_endpoints ep ON ep.id = e.webhook_endpoint_id
+WHERE ep.user_id = $1 AND ep.environment = $2
+ORDER BY e.created_at DESC
+LIMIT 50;
+
+-- name: ListProofBatchesForCustomer :many
+-- Only batches holding at least one of the caller's transfers. tx_count covers
+-- every customer in the batch, exactly as published on-chain.
+SELECT b.id, b.merkle_root, b.status, b.tx_count, b.anchor_tx_hash, b.anchor_contract,
+       b.closed_at, b.anchored_at, array_agg(t.id)::uuid[] AS transfer_ids
+FROM merkle_batches b
+JOIN transactions t ON t.merkle_batch_id = b.id
+JOIN deposit_routes dr ON dr.id = t.deposit_route_id
+JOIN wallets w ON w.id = dr.wallet_id
+WHERE w.user_id = $1 AND w.environment = $2 AND b.status <> 'open'
+GROUP BY b.id
+ORDER BY b.closed_at DESC
+LIMIT 50;

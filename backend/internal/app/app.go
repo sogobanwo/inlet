@@ -29,7 +29,7 @@ func Run(cfg *config.Config, l *slog.Logger) error {
 	defer func() { _ = db.Close() }()
 
 	store := repo.NewPostgres(db)
-	handlers := &ctrl.Handlers{Store: store}
+	handlers := &ctrl.Handlers{Store: store, Lists: store}
 
 	adminSvc := usecase.NewAdminService(store, store, l) // store satisfies both AdminCredentialStore and AdminSessionStore
 	adminHandlers := &ctrl.AdminHandlers{Auth: adminSvc, Tx: store, Reader: store}

@@ -29,6 +29,7 @@ type Store interface {
 // Handlers carries the dependencies of the public API surface.
 type Handlers struct {
 	Store Store
+	Lists ListStore
 }
 
 var healthOK = gin.H{"status": "ok"}

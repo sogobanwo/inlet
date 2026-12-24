@@ -99,4 +99,37 @@ func TestAnchorPending_RecordsAnchorAndNotifies(t *testing.T) {
 	require.Equal(t, root, event.Data["merkle_root"])
 	require.Equal(t, "CCONTRACT", event.Data["anchor_contract"])
 	require.NotEmpty(t, event.Data["anchored_at"])
+
+	// The list endpoints show it to its owner and to nobody else.
+	batches, err := pg.ListProofBatches(ctx, cf.UserID, "sandbox")
+	require.NoError(t, err)
+	require.Len(t, batches, 1)
+	require.Equal(t, []string{id}, batches[0].TransferIDs)
+	require.Equal(t, "anchored", batches[0].Status)
+	events, err := pg.ListWebhookEvents(ctx, cf.UserID, "sandbox")
+	require.NoError(t, err)
+	require.Len(t, events, 2) // tx.confirmed and batch.settled
+	wallets, err := pg.ListWallets(ctx, cf.UserID, "sandbox")
+	require.NoError(t, err)
+	require.Len(t, wallets, 1)
+	require.Equal(t, route.Memo, wallets[0].DepositRoutes[0].Memo)
+	endpoints, err := pg.ListWebhookEndpoints(ctx, cf.UserID, "sandbox")
+	require.NoError(t, err)
+	require.Len(t, endpoints, 1)
+
+	stranger, _ := seedSecondWalletUser(t, db)
+	for _, who := range []struct{ user, env string }{{stranger, "sandbox"}, {cf.UserID, "production"}} {
+		b, err := pg.ListProofBatches(ctx, who.user, who.env)
+		require.NoError(t, err)
+		require.Empty(t, b)
+		e, err := pg.ListWebhookEvents(ctx, who.user, who.env)
+		require.NoError(t, err)
+		require.Empty(t, e)
+		ep, err := pg.ListWebhookEndpoints(ctx, who.user, who.env)
+		require.NoError(t, err)
+		require.Empty(t, ep)
+	}
+	theirs, err := pg.ListWallets(ctx, cf.UserID, "production")
+	require.NoError(t, err)
+	require.Empty(t, theirs)
 }

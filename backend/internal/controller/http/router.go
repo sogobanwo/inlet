@@ -40,6 +40,7 @@ func NewRouter(l *slog.Logger, h *Handlers, admin *AdminHandlers, validateSessio
 	v1.Use(APIKeyAuthMiddleware(lookupAPIKey))
 	{
 		v1.POST("/wallets", h.createWallet)
+		v1.GET("/wallets", h.listWallets)
 		v1.GET("/wallets/:id", h.getWallet)
 		v1.GET("/transfers", h.listTransfers)
 		v1.GET("/transfers/:id", h.getTransfer)
@@ -47,6 +48,9 @@ func NewRouter(l *slog.Logger, h *Handlers, admin *AdminHandlers, validateSessio
 		v1.GET("/analytics/volume", h.getVolumeAnalytics)
 		v1.POST("/wallets/:id/deposit-routes", h.createDepositRoute)
 		v1.DELETE("/deposit-routes/:id", h.deactivateDepositRoute)
+		v1.GET("/proof-batches", h.listProofBatches)
+		v1.GET("/webhook-events", h.listWebhookEvents)
+		v1.GET("/webhook-endpoints", h.listWebhookEndpoints)
 		v1.POST("/webhook-endpoints", h.createWebhookEndpoint)
 		v1.DELETE("/webhook-endpoints/:id", h.deactivateWebhookEndpoint)
 	}
