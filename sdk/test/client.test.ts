@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo, Server } from "node:net";
 import { test } from "node:test";
 
-import { InletApiError, InletClient } from "../src/index.js";
+import { InletApiError, InletClient, verifyTransferProof } from "../src/index.js";
 
 function listen(srv: Server): Promise<string> {
   return new Promise((resolve) => {
@@ -212,3 +214,30 @@ test("transfers.list and transfers.get handle wrapped { data: ... } wire format 
   assert.equal(single.amountRaw, "5000000");
 });
 
+
+test("transfers decode the wire format the Go API emits, and prove", async (t) => {
+  // Shared with the backend's TestTransferWireFormat, so neither side can drift.
+  const wire = readFileSync(
+    new URL("../../../fixtures/wire/transfer.json", import.meta.url),
+    "utf8",
+  );
+  const srv = createServer((_req, res) => {
+    res.setHeader("Content-Type", "application/json");
+    res.end(wire);
+  });
+  t.after(() => srv.close());
+  const inlet = new InletClient({ apiKey: "k", baseUrl: await listen(srv) });
+
+  const got = await inlet.transfers.get("any");
+  assert.equal(got.txHash, "8c2f4e9a");
+  assert.equal(got.amountRaw, "25000000");
+  assert.equal(got.status, "confirmed");
+  assert.equal(got.fromAddress, "GFROM");
+  assert.equal(got.toAddress, "GTO");
+  assert.equal(got.createdAt, "2026-12-24T10:00:00Z");
+
+  const root = createHash("sha256")
+    .update(`stellar|8c2f4e9a|0|GFROM|GTO|25000000|${got.assetId}`)
+    .digest("hex");
+  assert.equal(await verifyTransferProof(got, [], root), true);
+});

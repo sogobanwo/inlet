@@ -304,6 +304,213 @@ const docTemplate = `{
                 }
             }
         },
+        "/admin/customers": {
+            "get": {
+                "security": [
+                    {
+                        "AdminSessionAuth": []
+                    }
+                ],
+                "description": "All four admin roles (view-only). Newest first; optional kyc_status filter; limit/offset paging.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin"
+                ],
+                "summary": "List customers",
+                "parameters": [
+                    {
+                        "enum": [
+                            "pending",
+                            "verified",
+                            "rejected"
+                        ],
+                        "type": "string",
+                        "description": "Filter by KYC status",
+                        "name": "kyc_status",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 200,
+                        "minimum": 1,
+                        "type": "integer",
+                        "default": 50,
+                        "description": "Page size",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "minimum": 0,
+                        "type": "integer",
+                        "default": 0,
+                        "description": "Rows to skip",
+                        "name": "offset",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/internal_controller_http.customerResponse"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/internal_controller_http.errorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/internal_controller_http.errorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/internal_controller_http.errorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/admin/customers/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "AdminSessionAuth": []
+                    }
+                ],
+                "description": "All four admin roles (view-only).",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin"
+                ],
+                "summary": "Get a customer",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Customer ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/internal_controller_http.customerDetailResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/internal_controller_http.errorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/internal_controller_http.errorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/internal_controller_http.errorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/admin/customers/{id}/kyc-status": {
+            "post": {
+                "security": [
+                    {
+                        "AdminSessionAuth": []
+                    }
+                ],
+                "description": "Ops/superadmin. Moves kyc_status within pending | verified | rejected. Audited with a before/after diff in the same transaction (FR-TEN-3). Setting the current status again returns 409 and writes nothing.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin"
+                ],
+                "summary": "Set a customer's KYC status",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Customer ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "New status and optional note",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_controller_http.setKYCStatusRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/internal_controller_http.errorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/internal_controller_http.errorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/internal_controller_http.errorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/internal_controller_http.errorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/internal_controller_http.errorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/internal_controller_http.errorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/admin/login": {
             "post": {
                 "description": "Authenticates an admin user and returns a session token. Public — no auth required.",
@@ -998,6 +1205,49 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/analytics/volume": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Returns trailing 24-hour confirmed deposit volume and transfer count grouped by chain and asset for the authenticated customer",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "analytics"
+                ],
+                "summary": "Get daily volume analytics",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/definitions/github_com_jes-labs_inlet_internal_entity.CustomerVolume"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/internal_controller_http.errorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/internal_controller_http.errorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/deposit-routes/{id}": {
             "delete": {
                 "security": [
@@ -1187,7 +1437,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Returns the merkle proof for a transfer (not yet implemented)",
+                "description": "Returns the merkle proof for a confirmed transfer",
                 "produces": [
                     "application/json"
                 ],
@@ -1205,8 +1455,32 @@ const docTemplate = `{
                     }
                 ],
                 "responses": {
-                    "501": {
-                        "description": "Not Implemented",
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_jes-labs_inlet_internal_entity.TransferProof"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/internal_controller_http.errorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/internal_controller_http.errorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/internal_controller_http.errorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/internal_controller_http.errorResponse"
                         }
@@ -1501,25 +1775,24 @@ const docTemplate = `{
         "github_com_jes-labs_inlet_internal_entity.CustomerTransfer": {
             "type": "object",
             "properties": {
-                "amountRaw": {
+                "amount_raw": {
                     "description": "base units as decimal string (uint256-safe)",
                     "type": "string"
                 },
-                "assetDecimals": {
+                "asset_decimals": {
                     "type": "integer"
                 },
-                "assetID": {
+                "asset_id": {
                     "type": "string"
                 },
-                "assetSymbol": {
+                "asset_symbol": {
                     "type": "string"
                 },
-                "blockHash": {
+                "block_hash": {
                     "type": "string"
                 },
-                "blockHeight": {
-                    "type": "integer",
-                    "format": "int64"
+                "block_height": {
+                    "type": "integer"
                 },
                 "chain": {
                     "type": "string"
@@ -1527,16 +1800,16 @@ const docTemplate = `{
                 "confirmations": {
                     "type": "integer"
                 },
-                "createdAt": {
+                "created_at": {
                     "type": "string"
                 },
-                "depositRouteID": {
+                "deposit_route_id": {
                     "type": "string"
                 },
-                "eventIndex": {
+                "event_index": {
                     "type": "integer"
                 },
-                "from": {
+                "from_address": {
                     "type": "string"
                 },
                 "id": {
@@ -1545,22 +1818,76 @@ const docTemplate = `{
                 "memo": {
                     "type": "string"
                 },
-                "memoType": {
+                "memo_type": {
                     "type": "string"
                 },
-                "monitoredAccountID": {
+                "monitored_account_id": {
                     "type": "string"
                 },
-                "outerTxHash": {
+                "outer_tx_hash": {
                     "type": "string"
                 },
                 "status": {
                     "type": "string"
                 },
-                "to": {
+                "to_address": {
                     "type": "string"
                 },
-                "txHash": {
+                "tx_hash": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_jes-labs_inlet_internal_entity.CustomerVolume": {
+            "type": "object",
+            "properties": {
+                "chain": {
+                    "type": "string"
+                },
+                "decimals": {
+                    "type": "integer"
+                },
+                "symbol": {
+                    "type": "string"
+                },
+                "transfers_24h": {
+                    "type": "integer"
+                },
+                "volume_raw_24h": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_jes-labs_inlet_internal_entity.ProofPathEntry": {
+            "type": "object",
+            "properties": {
+                "hash": {
+                    "type": "string"
+                },
+                "position": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_jes-labs_inlet_internal_entity.TransferProof": {
+            "type": "object",
+            "properties": {
+                "anchorChain": {
+                    "type": "string"
+                },
+                "anchorTxHash": {
+                    "type": "string"
+                },
+                "merkleRoot": {
+                    "type": "string"
+                },
+                "proofPath": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_jes-labs_inlet_internal_entity.ProofPathEntry"
+                    }
+                },
+                "transferId": {
                     "type": "string"
                 }
             }
@@ -1676,6 +2003,65 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "url": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_controller_http.customerDetailResponse": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "email": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "kyc_status": {
+                    "type": "string",
+                    "enum": [
+                        "pending",
+                        "verified",
+                        "rejected"
+                    ]
+                },
+                "org_name": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "wallet_count": {
+                    "type": "integer"
+                }
+            }
+        },
+        "internal_controller_http.customerResponse": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "email": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "kyc_status": {
+                    "type": "string",
+                    "enum": [
+                        "pending",
+                        "verified",
+                        "rejected"
+                    ]
+                },
+                "org_name": {
+                    "type": "string"
+                },
+                "updated_at": {
                     "type": "string"
                 }
             }
@@ -1812,6 +2198,24 @@ const docTemplate = `{
             "properties": {
                 "deposit_route_id": {
                     "type": "string"
+                }
+            }
+        },
+        "internal_controller_http.setKYCStatusRequest": {
+            "type": "object",
+            "properties": {
+                "note": {
+                    "type": "string",
+                    "example": "documents reviewed"
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "pending",
+                        "verified",
+                        "rejected"
+                    ],
+                    "example": "verified"
                 }
             }
         },

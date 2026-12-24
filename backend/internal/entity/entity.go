@@ -17,25 +17,29 @@ type ListTransfersFilter struct {
 }
 
 // CustomerTransfer carries transfer facts joined with human-readable chain and asset attributes.
+// The JSON names are the public wire format the SDK decodes; fixtures/wire/transfer.json
+// pins them in both test suites.
 type CustomerTransfer struct {
-	ID                 string
-	Chain              string
-	MonitoredAccountID string
-	DepositRouteID     *string
-	AssetID            string
-	AssetSymbol        string
-	AssetDecimals      int
-	TxHash             string
-	EventIndex         int
-	OuterTxHash        *string
-	From, To           string
-	MemoType, Memo     *string
-	AmountRaw          string // base units as decimal string (uint256-safe)
-	Status             string
-	BlockHeight        *int64
-	BlockHash          *string
-	Confirmations      int
-	CreatedAt          time.Time
+	ID                 string    `json:"id"`
+	Chain              string    `json:"chain"`
+	MonitoredAccountID string    `json:"monitored_account_id"`
+	DepositRouteID     *string   `json:"deposit_route_id"`
+	AssetID            string    `json:"asset_id"`
+	AssetSymbol        string    `json:"asset_symbol"`
+	AssetDecimals      int       `json:"asset_decimals"`
+	TxHash             string    `json:"tx_hash"`
+	EventIndex         int       `json:"event_index"`
+	OuterTxHash        *string   `json:"outer_tx_hash"`
+	From               string    `json:"from_address"`
+	To                 string    `json:"to_address"`
+	MemoType           *string   `json:"memo_type"`
+	Memo               *string   `json:"memo"`
+	AmountRaw          string    `json:"amount_raw"` // base units as decimal string (uint256-safe)
+	Status             string    `json:"status"`
+	BlockHeight        *int64    `json:"block_height"`
+	BlockHash          *string   `json:"block_hash"`
+	Confirmations      int       `json:"confirmations"`
+	CreatedAt          time.Time `json:"created_at"`
 }
 
 // CustomerVolume represents trailing volume analytics for a customer per chain/asset.
