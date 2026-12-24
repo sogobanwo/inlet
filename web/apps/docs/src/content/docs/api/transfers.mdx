@@ -1,0 +1,114 @@
+---
+title: Transfers
+description: List and retrieve detected transfers, and fetch a settled transfer's proof.
+---
+
+A transfer is a deposit Inlet has detected, with its attribution and settlement
+state. Transfers are created by detection, not by you, so this resource is read
+only.
+
+## The transfer object
+
+<TypeTable
+  type={{
+    id: { type: "string", description: "Unique transfer id." },
+    chain: { type: "string", description: "The chain, for example stellar." },
+    txHash: { type: "string", description: "On-chain transaction hash." },
+    eventIndex: { type: "number", description: "Index of the payment within the transaction." },
+    fromAddress: { type: "string", description: "Sender address." },
+    toAddress: { type: "string", description: "Funding address that received the deposit." },
+    memo: { type: "string | null", description: "The deposit memo. null means unrouted." },
+    memoType: { type: "string | null", description: "Memo format." },
+    amountRaw: { type: "string", description: "Amount in base units, as a decimal string." },
+    status: { type: "string", description: "pending, confirmed, failed, or orphaned." },
+    blockHeight: { type: "number | null", description: "Block that carried the transfer." },
+    confirmations: { type: "number", description: "Confirmations observed so far." },
+    createdAt: { type: "string", description: "ISO 8601 detection timestamp." },
+  }}
+/>
+
+```json
+{
+  "id": "txn_9f2a41",
+  "chain": "stellar",
+  "txHash": "8c2f4e9a1b6d3f0a...41c7",
+  "eventIndex": 0,
+  "fromAddress": "GDUSER4K21...",
+  "toAddress": "GA7QYNF7X9K2...",
+  "memo": "84210937",
+  "memoType": "text",
+  "amountRaw": "25000000000",
+  "status": "confirmed",
+  "blockHeight": 4192077,
+  "confirmations": 31,
+  "createdAt": "2026-07-21T09:14:02Z"
+}
+```
+
+<Callout>
+  `amountRaw` is a base-unit decimal string. Never parse it as a float. See
+  [Amounts](/docs/concepts/amounts).
+</Callout>
+
+## List transfers
+
+```http
+GET /v1/transfers
+```
+
+**Query parameters**
+
+<TypeTable
+  type={{
+    wallet_id: { type: "string", description: "Filter by wallet.", required: false },
+    status: { type: "string", description: "Filter by status.", required: false },
+    memo: { type: "string", description: "Filter by memo.", required: false },
+  }}
+/>
+
+<Tabs items={["SDK", "curl"]}>
+<Tab value="SDK">
+
+```ts
+const { items } = await inlet.transfers.list({
+  walletId: "wal_7Qy8Xk2M4p9Lxm4Rt",
+  status: "confirmed",
+});
+```
+
+</Tab>
+<Tab value="curl">
+
+```bash
+curl "https://api.inlet.dev/v1/transfers?wallet_id=wal_7Qy8Xk2M4p9Lxm4Rt&status=confirmed" \
+  -H "Authorization: Bearer $INLET_API_KEY"
+```
+
+</Tab>
+</Tabs>
+
+## Retrieve a transfer
+
+```http
+GET /v1/transfers/:id
+```
+
+```ts
+const transfer = await inlet.transfers.get("txn_9f2a41");
+```
+
+## Retrieve a transfer's proof
+
+Available once the transfer is `confirmed`. See
+[Settlement proofs](/docs/concepts/settlement-proofs) for how to verify it.
+
+```http
+GET /v1/transfers/:id/proof
+```
+
+```ts
+const proof = await inlet.transfers.proof("txn_9f2a41");
+
+proof.merkleRoot;  // the batch root
+proof.proofPath;   // sibling digests from leaf to root
+```

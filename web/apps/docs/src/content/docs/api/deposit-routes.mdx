@@ -1,0 +1,90 @@
+---
+title: Deposit routes
+description: Create, read, and deactivate deposit routes. Inlet assigns the memo; show it to your user verbatim.
+---
+
+A deposit route maps a platform-assigned memo to a wallet, so Inlet can attribute
+incoming deposits. See [Deposit routes](/docs/concepts/deposit-routes) for the
+concept.
+
+## The deposit route object
+
+<TypeTable
+  type={{
+    id: { type: "string", description: "Unique route id, prefixed rt_." },
+    walletId: { type: "string", description: "The wallet this route belongs to." },
+    address: { type: "string", description: "The funding address to deposit to." },
+    memo: { type: "string | null", description: "The assigned memo. Show it to your user verbatim." },
+    memoType: { type: "string | null", description: "Memo format, for example text, id, hash." },
+    active: { type: "boolean", description: "Whether the route accepts new attributions." },
+  }}
+/>
+
+```json
+{
+  "id": "rt_09fa1c",
+  "walletId": "wal_7Qy8Xk2M4p9Lxm4Rt",
+  "address": "GA7QYNF7X9K2M4P8...P7UJVSGZ",
+  "memo": "84210937",
+  "memoType": "text",
+  "active": true
+}
+```
+
+## Create a deposit route
+
+Inlet assigns the memo. You do not pass one.
+
+```http
+POST /v1/wallets/:walletId/deposit-routes
+```
+
+<Tabs items={["SDK", "curl"]}>
+<Tab value="SDK">
+
+```ts
+const route = await inlet.depositRoutes.create(wallet.id);
+```
+
+</Tab>
+<Tab value="curl">
+
+```bash
+curl https://api.inlet.dev/v1/wallets/wal_7Qy8Xk2M4p9Lxm4Rt/deposit-routes \
+  -H "Authorization: Bearer $INLET_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+</Tab>
+</Tabs>
+
+<Callout type="warn">
+  The response tells you what your user must send: `address` and `memo`. Show
+  both verbatim. A deposit missing the exact memo cannot be attributed.
+</Callout>
+
+## Retrieve a deposit route
+
+```http
+GET /v1/deposit-routes/:id
+```
+
+```ts
+const route = await inlet.depositRoutes.get("rt_09fa1c");
+```
+
+## Deactivate a deposit route
+
+Deactivating stops new attributions while preserving the record of transfers
+already attributed. Routes with history are never hard-deleted.
+
+```http
+DELETE /v1/deposit-routes/:id
+```
+
+```ts
+await inlet.depositRoutes.deactivate("rt_09fa1c");
+```
+
+Returns `204 No Content`.

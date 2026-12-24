@@ -1,0 +1,129 @@
+@import "tailwindcss";
+@import "@inlet/brand/tokens.css";
+@import "@inlet/brand/typography.css";
+
+/* Dashboard-specific tuning over the shared brand tokens. */
+:root {
+  --primary-soft: rgba(29, 63, 175, 0.08);
+  --hover: rgba(20, 22, 28, 0.04);
+  --glass: rgba(251, 249, 244, 0.8);
+}
+[data-theme="dark"] {
+  --primary-soft: rgba(63, 111, 209, 0.14);
+  --hover: rgba(244, 239, 230, 0.05);
+  --glass: rgba(26, 29, 37, 0.75);
+}
+
+/* Faces resolve through the next/font variables set on <html>. */
+@theme inline {
+  --font-sans: var(--font-schibsted), system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-spline), ui-monospace, SFMono-Regular, monospace;
+  --font-display: var(--font-instrument), Georgia, serif;
+  --font-logo: var(--font-jost), system-ui, sans-serif;
+}
+
+@theme {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-ink: var(--text);
+  --color-muted: var(--muted);
+  --color-hair: var(--hair);
+  --color-line: var(--border);
+  --color-primary: var(--primary);
+  --color-primary-ink: var(--primary-ink);
+  --color-primary-soft: var(--primary-soft);
+  --color-primary-line: var(--primary-line);
+  --color-accent: var(--accent);
+  --color-accent-text: var(--accent-text);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-line: var(--accent-line);
+  --color-ok: var(--ok);
+  --color-ok-soft: var(--ok-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-err: var(--err);
+  --color-err-soft: var(--err-soft);
+  --color-neutral: var(--neutral);
+  --color-neutral-soft: var(--neutral-soft);
+  --breakpoint-nav: 54rem; /* 864px: sidebar collapse point */
+}
+
+@layer base {
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+  }
+  ::selection {
+    background: var(--accent);
+    color: #14161c;
+  }
+  :focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+}
+
+/* Table header treatment from the design spec. */
+@utility th-label {
+  font-size: 0.6875rem;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+@utility field-label {
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+@keyframes inlet-feed-in {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes inlet-dot {
+  0% { top: 2%; opacity: 0; }
+  8% { opacity: 1; }
+  92% { opacity: 1; }
+  100% { top: 96%; opacity: 0; }
+}
+@keyframes inlet-glow {
+  0%, 100% { opacity: 0.5; }
+  50% { opacity: 1; }
+}
+@keyframes inlet-stage {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(199, 154, 104, 0); border-color: var(--hair); }
+  50% { box-shadow: 0 0 0 1px var(--accent); border-color: var(--accent); }
+}
+@keyframes inlet-shimmer {
+  0% { background-position: -400px 0; }
+  100% { background-position: 400px 0; }
+}
+@keyframes auth-spin {
+  to { transform: rotate(360deg); }
+}
+@keyframes ob-rise {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+
+@utility shimmer {
+  background: linear-gradient(90deg, var(--hair), var(--hover), var(--hair));
+  background-size: 400px 100%;
+  animation: inlet-shimmer 1.4s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001s !important;
+  }
+}

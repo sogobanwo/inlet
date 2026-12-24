@@ -1,0 +1,69 @@
+---
+title: Webhook endpoints
+description: Register and deactivate the URLs Inlet delivers signed events to.
+---
+
+A webhook endpoint is a URL Inlet delivers signed events to. See
+[Webhooks](/docs/concepts/webhooks) for the signature format and how to verify a
+delivery.
+
+## The webhook endpoint object
+
+<TypeTable
+  type={{
+    id: { type: "string", description: "Unique endpoint id, prefixed we_." },
+    url: { type: "string", description: "The URL Inlet POSTs events to." },
+    signingSecret: { type: "string", description: "Returned once at creation. Signs every delivery." },
+    active: { type: "boolean", description: "Whether the endpoint receives deliveries." },
+  }}
+/>
+
+## Create an endpoint
+
+The `signingSecret` is returned only in this response.
+
+```http
+POST /v1/webhook-endpoints
+```
+
+<Tabs items={["SDK", "curl"]}>
+<Tab value="SDK">
+
+```ts
+const endpoint = await inlet.webhookEndpoints.create({
+  url: "https://api.yourapp.com/webhooks/inlet",
+});
+
+endpoint.signingSecret; // store this now
+```
+
+</Tab>
+<Tab value="curl">
+
+```bash
+curl https://api.inlet.dev/v1/webhook-endpoints \
+  -H "Authorization: Bearer $INLET_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"url": "https://api.yourapp.com/webhooks/inlet"}'
+```
+
+</Tab>
+</Tabs>
+
+<Callout type="warn">
+  Store the `signingSecret` immediately. Inlet keeps only a hash of it and cannot
+  return it again. Without it you cannot verify deliveries, and you must roll the
+  endpoint.
+</Callout>
+
+## Deactivate an endpoint
+
+```http
+DELETE /v1/webhook-endpoints/:id
+```
+
+```ts
+await inlet.webhookEndpoints.deactivate("we_1a2b3c");
+```
+
+Returns `204 No Content`. Inlet stops delivering to the endpoint.

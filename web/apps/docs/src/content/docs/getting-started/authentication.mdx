@@ -1,0 +1,56 @@
+---
+title: Authentication
+description: How Inlet API keys work, how they are stored, and how to keep them safe.
+---
+
+Every request to the Inlet API authenticates with an API key, sent as a bearer
+token in the `Authorization` header.
+
+```http
+Authorization: Bearer inlet_sandbox_9f2a8c1d4e7b0a3f6c9d2e5b8a1f4c7d
+```
+
+The SDK does this for you when you construct a client:
+
+```ts
+import { InletClient } from "@inlet/sdk";
+
+const inlet = new InletClient({
+  apiKey: process.env.INLET_API_KEY!,
+});
+```
+
+## Key prefixes
+
+Keys carry their environment in the prefix, so you can tell at a glance which
+one you are holding.
+
+| Prefix            | Environment | Scope                          |
+| ----------------- | ----------- | ------------------------------ |
+| `inlet_sandbox_`  | Sandbox     | Test chains and test deposits  |
+| `inlet_live_`     | Live        | Mainnet detection and settlement |
+
+## How keys are stored
+
+Inlet stores only a SHA-256 hash of each key. The plaintext key is shown once,
+at creation, and never again. A breach of the Inlet datastore does not expose a
+usable credential, because a hash cannot be replayed as a key.
+
+<Callout type="warn">
+  Because only the hash is stored, a lost key cannot be recovered. If you lose
+  one, revoke it and create a new one. Rotation is cheap. Recovery does not
+  exist by design.
+</Callout>
+
+## Keeping keys safe
+
+- Store keys in server-side environment variables or a secrets manager. Never
+  ship a key in client-side code, a mobile bundle, or a public repository.
+- Use a separate key per deployment or service, so you can revoke one without
+  taking the others down.
+- Use sandbox keys in development and CI. Reserve live keys for production.
+
+## Revoking a key
+
+Revoke a key from the dashboard. Revocation takes effect immediately, and any
+request made with a revoked key returns `401`.

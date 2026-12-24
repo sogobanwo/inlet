@@ -1,0 +1,14 @@
+{
+  "title": "Docs",
+  "pages": [
+    "index",
+    "---Getting started---",
+    "getting-started",
+    "---Core concepts---",
+    "concepts",
+    "---API---",
+    "api",
+    "---SDK---",
+    "sdk"
+  ]
+}

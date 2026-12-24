@@ -1,0 +1,73 @@
+---
+title: Proofs
+description: The settlement proof object returned for a confirmed transfer.
+---
+
+A proof lets anyone verify that a settled transfer is included in a settlement
+batch, offline, without trusting Inlet. You fetch it from the transfer it belongs
+to.
+
+## The proof object
+
+<TypeTable
+  type={{
+    transferId: { type: "string", description: "The transfer this proof is for." },
+    merkleRoot: { type: "string", description: "Hex root of the settlement batch." },
+    proofPath: { type: "ProofPathEntry[]", description: "Sibling digests from leaf to root." },
+    anchorChain: { type: "string | null", description: "Chain the root was anchored to, if anchored." },
+    anchorTxHash: { type: "string | null", description: "Transaction that anchored the root, if anchored." },
+  }}
+/>
+
+Each entry in `proofPath` is a sibling on the way up the tree:
+
+<TypeTable
+  type={{
+    hash: { type: "string", description: "Hex-encoded 32-byte sibling digest." },
+    position: { type: '"left" | "right"', description: "Which side the sibling sits on when hashing up." },
+  }}
+/>
+
+```json
+{
+  "transferId": "txn_9f2a41",
+  "merkleRoot": "9f2a8c1d4e7b0a3f...7c1d",
+  "proofPath": [
+    { "hash": "1b6d3f0a7c4e9b2d...", "position": "right" },
+    { "hash": "5f8a1c6e0d3b6a9c...", "position": "left" }
+  ],
+  "anchorChain": "stellar",
+  "anchorTxHash": "GA7QYN...VSGZ"
+}
+```
+
+## Fetching a proof
+
+```http
+GET /v1/transfers/:id/proof
+```
+
+```ts
+const proof = await inlet.transfers.proof("txn_9f2a41");
+```
+
+## Verifying a proof
+
+Verify offline with the SDK. The verifier recomputes the leaf and folds the path
+to the root without calling Inlet.
+
+```ts
+import { verifyTransferProof } from "@inlet/sdk";
+
+const transfer = await inlet.transfers.get("txn_9f2a41");
+const proof = await inlet.transfers.proof("txn_9f2a41");
+
+const valid = await verifyTransferProof(
+  transfer,
+  proof.proofPath,
+  proof.merkleRoot,
+);
+```
+
+See [Settlement proofs](/docs/concepts/settlement-proofs) for the leaf format and
+the reasoning behind it.

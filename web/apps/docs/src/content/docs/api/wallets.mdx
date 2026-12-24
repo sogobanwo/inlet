@@ -1,0 +1,88 @@
+---
+title: Wallets
+description: Create and read wallets. A wallet groups deposit routes and transfers for one funding context.
+---
+
+A wallet groups the deposit routes and transfers for one funding context. You
+create a wallet, then create deposit routes under it.
+
+## The wallet object
+
+<TypeTable
+  type={{
+    id: { type: "string", description: "Unique wallet id, prefixed wal_." },
+    label: { type: "string | null", description: "Your label for the wallet." },
+    createdAt: { type: "string", description: "ISO 8601 creation timestamp." },
+  }}
+/>
+
+```json
+{
+  "id": "wal_7Qy8Xk2M4p9Lxm4Rt",
+  "label": "user-42",
+  "createdAt": "2026-07-21T09:14:02Z"
+}
+```
+
+## Create a wallet
+
+```http
+POST /v1/wallets
+```
+
+**Body**
+
+<TypeTable
+  type={{
+    label: { type: "string", description: "Optional label for the wallet.", required: false },
+  }}
+/>
+
+<Tabs items={["SDK", "curl"]}>
+<Tab value="SDK">
+
+```ts
+const wallet = await inlet.wallets.create({ label: "user-42" });
+```
+
+</Tab>
+<Tab value="curl">
+
+```bash
+curl https://api.inlet.dev/v1/wallets \
+  -H "Authorization: Bearer $INLET_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"label": "user-42"}'
+```
+
+</Tab>
+</Tabs>
+
+## Retrieve a wallet
+
+```http
+GET /v1/wallets/:id
+```
+
+<Tabs items={["SDK", "curl"]}>
+<Tab value="SDK">
+
+```ts
+const wallet = await inlet.wallets.get("wal_7Qy8Xk2M4p9Lxm4Rt");
+```
+
+</Tab>
+<Tab value="curl">
+
+```bash
+curl https://api.inlet.dev/v1/wallets/wal_7Qy8Xk2M4p9Lxm4Rt \
+  -H "Authorization: Bearer $INLET_API_KEY"
+```
+
+</Tab>
+</Tabs>
+
+<Callout>
+  Wallets with transfer history are never deleted, because past transfers must
+  stay provable. There is no delete endpoint.
+</Callout>
