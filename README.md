@@ -141,8 +141,8 @@ docker compose -f docker-compose.yml -f docker-compose.demo.yml --profile anchor
   up --build -d api ingester poller dispatcher anchorer dashboard caddy
 ```
 
-Only the dashboard is public, over HTTPS. The API and database listen on the
-server itself.
+Only the dashboard is public, over HTTPS. The API listens on the server itself,
+and the database only inside Docker.
 
 ## Test it
 
