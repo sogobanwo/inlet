@@ -1,0 +1,203 @@
+// Package entity holds domain types mirroring migrations/000001_baseline.up.sql.
+// The schema is authoritative; keep these in sync with it, not the reverse.
+package entity
+
+import "time"
+
+// internal/entity/transfer.go
+
+type ListTransfersFilter struct {
+	UserID      string
+	Environment string
+	WalletID    *string
+	Status      *string
+	Memo        *string
+	Limit       int32
+	Offset      int32
+}
+
+// CustomerTransfer carries transfer facts joined with human-readable chain and asset attributes.
+type CustomerTransfer struct {
+	ID                 string
+	Chain              string
+	MonitoredAccountID string
+	DepositRouteID     *string
+	AssetID            string
+	AssetSymbol        string
+	AssetDecimals      int
+	TxHash             string
+	EventIndex         int
+	OuterTxHash        *string
+	From, To           string
+	MemoType, Memo     *string
+	AmountRaw          string // base units as decimal string (uint256-safe)
+	Status             string
+	BlockHeight        *int64
+	BlockHash          *string
+	Confirmations      int
+	CreatedAt          time.Time
+}
+
+// CustomerVolume represents trailing volume analytics for a customer per chain/asset.
+type CustomerVolume struct {
+	Chain        string `json:"chain"`
+	Symbol       string `json:"symbol"`
+	Decimals     int    `json:"decimals"`
+	Transfers24h int64  `json:"transfers_24h"`
+	VolumeRaw24h string `json:"volume_raw_24h"`
+}
+
+// ProofPathEntry represents one step in the Merkle proof path.
+type ProofPathEntry struct {
+	Hash     string `json:"hash"`
+	Position string `json:"position"`
+}
+
+// TransferProof represents the response for GET /v1/transfers/:id/proof.
+type TransferProof struct {
+	TransferID   string           `json:"transferId"`
+	MerkleRoot   string           `json:"merkleRoot"`
+	ProofPath    []ProofPathEntry `json:"proofPath"`
+	AnchorChain  *string          `json:"anchorChain,omitempty"`
+	AnchorTxHash *string          `json:"anchorTxHash,omitempty"`
+}
+
+// Transfer is one value-movement event (FR-ING-1): an ERC-20 log, a Stellar
+// payment operation, a Solana instruction  never a whole transaction.
+type Transfer struct {
+	ID                 string
+	ChainID            string
+	MonitoredAccountID string  // physical fact: always set (FR-ING-2)
+	DepositRouteID     *string // nil = unrouted -> reconciliation queue
+	AssetID            string
+	TxHash             string
+	EventIndex         int
+	OuterTxHash        *string // fee-bump / envelope hash (FR-ING-7)
+	From, To           string
+	MemoType, Memo     *string // as delivered on-chain (FR-ING-6)
+	AmountRaw          string  // base units as decimal string (uint256-safe)
+	Status             string  // pending | confirmed | failed | orphaned
+	BlockHeight        *int64
+	BlockHash          *string
+	Confirmations      int
+	CreatedAt          time.Time
+}
+
+// DepositRoute is a wallet's claim on funds arriving at a monitored account.
+type DepositRoute struct {
+	ID                 string
+	MonitoredAccountID string
+	ChainID            string
+	WalletID           string
+	Address            string  // the monitored account's address, joined at read/create time not a deposit_routes column
+	MemoType, Memo     *string // both nil = whole-account route
+	Active             bool
+}
+
+// MonitoredAccount is one on-chain address the ingester scans.
+type MonitoredAccount struct {
+	ID      string
+	ChainID string
+	Address string
+	Active  bool
+}
+
+// Chain is a row of the chain registry.
+type Chain struct {
+	ID                    string
+	Name                  string
+	ChainType             string
+	RPCEndpoint           string
+	ConfirmationsRequired int
+	SupportsMemo          bool
+	Active                bool
+}
+
+// WebhookEvent is one delivery attempt record (payload snapshotted at enqueue).
+type WebhookEvent struct {
+	ID             string
+	EndpointID     string
+	TransactionID  *string
+	MerkleBatchID  *string
+	EventType      string
+	Payload        []byte
+	DeliveryStatus string
+	RetryCount     int
+	NextRetryAt    *time.Time
+}
+
+// Asset is a chain-scoped asset row (FR-AST-1). Same symbol can exist on
+// multiple chains, or multiple times on one chain with different issuers
+// (chain_id, symbol, contract_or_issuer) identifies it uniquely, with
+// NULLS NOT DISTINCT capping native assets (ContractOrIssuer nil) at one
+// per (chain_id, symbol) (T1).
+type Asset struct {
+	ID               string
+	ChainID          string
+	Symbol           string
+	ContractOrIssuer *string // nil = native asset (e.g. XLM)
+	Decimals         int
+	Active           bool // false = auto-provisioned, pending ops review (ING-7)
+}
+
+// Wallet is a customer's logical grouping of deposit routes (FR-ACC/FR-RTE).
+type Wallet struct {
+	ID          string
+	UserID      string
+	Environment string
+	Label       *string
+	CreatedAt   time.Time
+}
+
+type WebhookEndpoint struct {
+	ID          string
+	UserID      string
+	URL         string
+	Environment string
+	Active      bool
+}
+
+type ReconciliationCase struct {
+	ID     string
+	Status string
+}
+
+type ReconciliationQueueItem struct {
+	TransactionID   string
+	Chain           string
+	Address         string
+	TxHash          string
+	EventIndex      int
+	MemoType        *string
+	Memo            *string
+	Symbol          string
+	AmountRaw       string
+	CreatedAt       time.Time
+	AgeSeconds      int
+	CaseID          *string
+	CaseStatus      *string
+	AssignedAdminID *string
+}
+
+type ChainHealth struct {
+	ChainID                string
+	Name                   string
+	Active                 bool
+	SyncStatus             string
+	LastProcessedHeight    int64
+	LastProcessedBlockHash *string
+	LastError              *string
+	CursorAgeSeconds       int64
+	PendingTransfers       int64
+	UnroutedTransfers      int64
+}
+
+type WebhookEndpointHealth struct {
+	EndpointID                 string
+	OwnerEmail                 string
+	URL                        string
+	Active                     bool
+	Pending, Failed, Delivered int64
+	OldestPendingAt            *time.Time
+	OldestPendingAgeSeconds    *int64
+}

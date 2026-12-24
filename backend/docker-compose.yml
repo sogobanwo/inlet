@@ -1,0 +1,295 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE: api
+    ports:
+      - "${HTTP_PORT:-8080}:8080"
+    env_file: [.env]
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      # Overriding master credentials with the isolated API role
+      POSTGRES_USER: svc_api
+      POSTGRES_PASSWORD: api_secret_change_me
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    networks:
+      - inlet-network
+
+  ingester:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE: ingester
+    env_file: [.env]
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      # Overriding master credentials with the isolated ingester role
+      POSTGRES_USER: svc_ingester
+      POSTGRES_PASSWORD: ingester_secret_change_me
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    networks:
+      - inlet-network
+
+  evm-ingester-ethereum:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE: evm-ingester
+    env_file: [.env]
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: svc_ingester
+      POSTGRES_PASSWORD: ingester_secret_change_me
+      CHAIN_NAME: ethereum
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    networks:
+      - inlet-network
+
+  evm-ingester-polygon:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE: evm-ingester
+    env_file: [.env]
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: svc_ingester
+      POSTGRES_PASSWORD: ingester_secret_change_me
+      CHAIN_NAME: polygon
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    networks:
+      - inlet-network
+
+  dispatcher:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE: dispatcher
+    env_file: [.env]
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      # Overriding master credentials with the isolated webhook/dispatcher role
+      POSTGRES_USER: svc_webhook
+      POSTGRES_PASSWORD: webhook_secret_change_me
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    networks:
+      - inlet-network
+
+  migrate:
+    image: amacneil/dbmate:2
+    volumes:
+      - ./migrations:/db/migrations
+    environment:
+      # Keeps using the administrative user to manage migrations and own the schema tables
+      - DATABASE_URL=postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?sslmode=disable
+      - DBMATE_MIGRATIONS_DIR=/db/migrations
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - inlet-network
+    command: ["up"]
+
+  poller:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE: poller
+    env_file: [.env]
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: svc_poller
+      POSTGRES_PASSWORD: poller_secret_change_me
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    networks:
+      - inlet-network
+
+  # OPS-1 metrics exporter. Reads only the three admin monitoring views (role
+  # svc_metrics). No "ports:" on purpose: /metrics is unauthenticated, so it is
+  # reachable only from inside inlet-network (Prometheus scrapes it there).
+  exporter:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE: exporter
+    env_file: [.env]
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: svc_metrics
+      POSTGRES_PASSWORD: metrics_secret_change_me
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    networks:
+      - inlet-network
+
+  # OPS-1 monitoring stack. Opt-in: `docker compose --profile monitoring up -d`.
+  # Both UIs are published on localhost only; neither has authentication.
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    profiles: ["monitoring"]
+    volumes:
+      - ./ops/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./ops/alerts:/etc/prometheus/alerts:ro
+    ports:
+      - "127.0.0.1:9090:9090"
+    depends_on:
+      - exporter
+      - alertmanager
+    restart: unless-stopped
+    networks:
+      - inlet-network
+
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    profiles: ["monitoring"]
+    volumes:
+      - ./ops/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    ports:
+      - "127.0.0.1:9093:9093"
+    restart: unless-stopped
+    networks:
+      - inlet-network
+
+  postgres-test:
+    image: postgres:16-alpine
+    profiles: ["test"]
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      - "${POSTGRES_TEST_PORT:-5439}:5432"
+    tmpfs:
+      - /var/lib/postgresql/data # always fresh; nothing persists across runs
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    networks:
+      - inlet-network
+
+  # OPS-2 load-test database. Opt-in: `docker compose --profile loadtest up -d postgres-load`.
+  # Unlike postgres-test (tmpfs), this one lives on a real volume so size, I/O and
+  # bloat behave like production. Settings are explicit so the baseline is
+  # reproducible; record them next to any numbers you publish.
+  # NEVER use `docker compose down -v` with this profile: remove the volume by
+  # name instead (make loadtest-reset), so the dev database volume is untouched.
+  postgres-load:
+    image: postgres:16-alpine
+    profiles: ["loadtest"]
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      - "127.0.0.1:${POSTGRES_LOAD_PORT:-5440}:5432"
+    volumes:
+      - postgres_load_data:/var/lib/postgresql/data
+    shm_size: 1g
+    command:
+      - postgres
+      - -c
+      - shared_buffers=1GB
+      - -c
+      - effective_cache_size=3GB
+      - -c
+      - work_mem=32MB
+      - -c
+      - maintenance_work_mem=512MB
+      - -c
+      - max_wal_size=8GB
+      - -c
+      - checkpoint_timeout=15min
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - track_io_timing=on
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    networks:
+      - inlet-network
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+    networks:
+      - inlet-network
+
+volumes:
+  postgres_data:
+  postgres_load_data:
+
+networks:
+  inlet-network:
+    driver: bridge

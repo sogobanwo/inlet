@@ -1,0 +1,60 @@
+{
+  "transaction": {
+    "hash": "innerhash123",
+    "successful": true,
+    "source_account": "GASOURCE000000000000000000000000000000000000000000000000"
+  },
+  "operations": [
+    {
+      "type": "payment",
+      "type_i": 1,
+      "id": "1",
+      "paging_token": "1",
+      "source_account": "GASOURCE000000000000000000000000000000000000000000000000",
+      "from": "GASOURCE000000000000000000000000000000000000000000000000",
+      "to": "GBDEST0000000000000000000000000000000000000000000000000",
+      "amount": "10.0000000",
+      "asset_type": "native"
+    },
+    {
+      "type": "path_payment_strict_receive",
+      "type_i": 2,
+      "id": "2",
+      "paging_token": "2",
+      "source_account": "GASOURCE000000000000000000000000000000000000000000000000",
+      "from": "GASOURCE000000000000000000000000000000000000000000000000",
+      "to": "GBDEST0000000000000000000000000000000000000000000000000",
+      "amount": "5.0000000",
+      "asset_type": "credit_alphanum4",
+      "asset_code": "USDC",
+      "asset_issuer": "GCISSUER00000000000000000000000000000000000000000000000",
+      "source_amount": "5.5000000",
+      "source_max": "6.0000000",
+      "source_asset_type": "native",
+      "path": []
+    },
+    {
+      "type": "manage_data",
+      "type_i": 10,
+      "id": "3",
+      "paging_token": "3",
+      "source_account": "GASOURCE000000000000000000000000000000000000000000000000",
+      "name": "foo",
+      "value": "YmFy"
+    },
+    {
+      "type": "path_payment_strict_send",
+      "type_i": 13,
+      "id": "4",
+      "paging_token": "4",
+      "source_account": "GASOURCE000000000000000000000000000000000000000000000000",
+      "from": "GASOURCE000000000000000000000000000000000000000000000000",
+      "to": "GBDEST0000000000000000000000000000000000000000000000000",
+      "amount": "3.0000000",
+      "asset_type": "native",
+      "source_amount": "3.0000000",
+      "destination_min": "2.9000000",
+      "path": []
+    }
+  ]
+}

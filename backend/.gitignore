@@ -1,0 +1,10 @@
+bin/*
+!bin/.gitkeep
+.env
+*.log
+coverage.out
+*.Ds_Store
+docs/swagger.json
+docs/swagger.yaml
+loadtest/out/  
+scripts/out/
