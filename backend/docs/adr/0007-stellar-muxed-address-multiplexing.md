@@ -35,11 +35,11 @@ We must resolve Issue #40 (PRD P2-2):
     * If `op.To` is a muxed `M...` address, the adapter parses `M...` via SEP-0023 into `(G..., id)`.
     * It sets `Transfer.To = G...` and, if no transaction memo was provided, injects `MemoType = 'id'` and `Memo = strconv.FormatUint(id, 10)`.
 * **Advantages:**
-  * **Zero Schema Changes:** Uses existing `deposit_routes` routing tables (`monitored_account_id = G-account, memo_type = 'id', memo = '<id>'`).
+  * **Minimal Schema Changes:** `transactions.muxed_id` (migration 21) keeps the M-address ID so staff can see both sides of a conflict. Routing uses existing `deposit_routes` routing tables (`monitored_account_id = G-account, memo_type = 'id', memo = '<id>'`).
   * **Unified Ingestion & Settlement:** Route resolution, Merkle batching, leaf hashing, and confirmation poller logic function identically for both memo and muxed deposits.
   * **Safe Fallback:** If a transaction includes BOTH an M-address and a transaction memo:
-    * The M-address ID takes precedence for attribution, or if they match, routes seamlessly.
-    * If they conflict, the transfer is routed to the unrouted reconciliation queue for ops review.
+    * If the memo is an `id` memo with the same value, the deposit routes normally.
+    * Any other memo is a conflict: neither wins, and the transfer goes to the reconciliation queue for ops review.
 
 ---
 
@@ -66,5 +66,7 @@ During operation parsing:
 1. `op.To` is checked with `strkey.DecodeMuxedAccount(addr)`.
 2. If `addr` is an `M...` address:
    * `transfer.To` is set to the base `G...` address.
+   * `transfer.MuxedID` is set to the ID.
    * If `transfer.Memo` is unset, `transfer.MemoType = "id"` and `transfer.Memo = idStr`.
+   * Otherwise the memo is kept, and `Transfer.ConflictingCustomer` decides whether the two agree. Both the ingester and the deposit finder check it before resolving a route.
 3. Conformance unit tests verify decoding and parsing of muxed transactions into canonical routed transfers.

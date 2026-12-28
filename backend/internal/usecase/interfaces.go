@@ -198,6 +198,14 @@ type MerkleMember struct {
 	ToAddress   string
 	AmountRaw   string
 	AssetID     string
+	CustomerID  string // the wallet credited
+}
+
+// MerkleProof is what is stored so a member can be proven later.
+type MerkleProof struct {
+	Path       []byte // JSON
+	CustomerID string
+	Salt       string
 }
 
 // MerkleBatchTx provides atomic operations for Merkle batching:
@@ -206,7 +214,7 @@ type MerkleBatchTx interface {
 	GetOrCreateOpenBatch(ctx context.Context) (batchID string, txCount int, err error)
 	AssignCandidatesToBatch(ctx context.Context, batchID string, txIDs []string) error
 	GetBatchMembers(ctx context.Context, batchID string) ([]MerkleMember, error)
-	CloseBatch(ctx context.Context, batchID string, root string, proofs map[string][]byte) error
+	CloseBatch(ctx context.Context, batchID string, root string, proofs map[string]MerkleProof) error
 	AnchorBatch(ctx context.Context, batchID string, anchorChainID string, receipt AnchorReceipt) error
 	EnqueueBatchSettledWebhooks(ctx context.Context, batchID string) error
 	Commit() error

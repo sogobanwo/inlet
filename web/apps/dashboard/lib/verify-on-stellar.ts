@@ -11,6 +11,17 @@ import {
 import type { Transfer, TransferProof } from "./types";
 import { stellar } from "./stellar";
 
+/** What the contract hashes. */
+export type ProvenFields = Pick<
+  Transfer,
+  "amount_raw" | "asset_id" | "chain" | "event_index" | "from_address" | "to_address" | "tx_hash"
+>;
+
+export type ProvenBy = Pick<
+  TransferProof,
+  "anchorContract" | "merkleRoot" | "proofPath" | "customerId" | "salt"
+>;
+
 export interface Anchor {
   ledger: number;
   /** When the batch was published, in seconds since 1970. */
@@ -19,35 +30,33 @@ export interface Anchor {
 }
 
 /**
- * Asks the proof-registry contract whether a transfer is in a published batch.
+ * Asks the proof-registry contract whether a transfer, credited to the proof's
+ * customer, is in a published batch.
  * Returns when the batch was published, or null if the contract rejects it.
  *
  * Runs in the browser and calls a public Stellar RPC node directly, so the
  * answer does not depend on Inlet. It is a simulation: no key, no fee.
  */
-export async function verifyOnStellar(t: Transfer, proof: TransferProof): Promise<Anchor | null> {
+export async function verifyOnStellar(t: ProvenFields, proof: ProvenBy): Promise<Anchor | null> {
   if (!proof.anchorContract) throw new Error("This batch has not been published yet.");
 
   const root = xdr.ScVal.scvBytes(hexToBytes(proof.merkleRoot));
+  const text: Record<string, string> = {
+    amount_raw: t.amount_raw,
+    asset_id: t.asset_id,
+    chain: t.chain,
+    from_address: t.from_address,
+    to_address: t.to_address,
+    tx_hash: t.tx_hash,
+    // Older proofs live in the first registry, which has no such fields.
+    ...(proof.customerId && proof.salt && { customer_id: proof.customerId, salt: proof.salt }),
+  };
   const transfer = nativeToScVal(
-    {
-      amount_raw: t.amount_raw,
-      asset_id: t.asset_id,
-      chain: t.chain,
-      event_index: t.event_index,
-      from_address: t.from_address,
-      to_address: t.to_address,
-      tx_hash: t.tx_hash,
-    },
+    { ...text, event_index: t.event_index },
     {
       type: {
-        amount_raw: ["symbol", "string"],
-        asset_id: ["symbol", "string"],
-        chain: ["symbol", "string"],
+        ...Object.fromEntries(Object.keys(text).map((k) => [k, ["symbol", "string"]])),
         event_index: ["symbol", "u32"],
-        from_address: ["symbol", "string"],
-        to_address: ["symbol", "string"],
-        tx_hash: ["symbol", "string"],
       },
     },
   );

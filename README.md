@@ -1,49 +1,101 @@
-# Inlet Stellar
+# Inlet
 
-Stellar deposit detection, customer attribution, signed webhooks and verifiable
-settlement proofs.
+**Crypto deposits that customers can check for themselves, on Stellar.**
 
-An exchange or wallet shares one Stellar address between customers and tells them
-apart by memo. Inlet watches that address, credits each deposit to the right
-customer, holds deposits with a missing or wrong memo for review, and notifies
-the customer's server. It then publishes a fingerprint of every batch of
-deposits to a Soroban contract, so anyone can check a deposit without trusting
-Inlet.
+Inlet detects deposits for exchanges, wallets and payment companies, credits
+each one to the right customer, and publishes proof of both to a Soroban smart
+contract. Customers get a receipt link and check it against Stellar themselves,
+with no account.
 
-```text
-Horizon ─► ingester ─► PostgreSQL ─► dispatcher ─► customer webhook
-                          │   ▲
-                          │   └──── api ◄── SDK
-                          ▼
-                       anchorer ─► proof-registry contract ◄─ verify (anyone)
+[Watch the demo (1.5 min)](docs/media/demo.mp4) ·
+[Watch the pitch (1.7 min)](docs/media/pitch.mp4) ·
+[See the live contract](https://stellar.expert/explorer/testnet/contract/CCOPCYEWRC5HSS5E5LMBKV2WP26KCL7FFXLAQUCUISOARQCDDJ5KPEDA) ·
+[Verify a deposit yourself](#verify-a-deposit-yourself)
+
+| Ada's receipt is verified | The same deposit, claimed by someone else, is rejected |
+| --- | --- |
+| ![The contract confirms the deposit was recorded for this customer](docs/media/verified.png) | ![The contract rejects the same deposit for a different customer ID](docs/media/rejected.png) |
+
+## The problem
+
+On Stellar, many customers of one exchange often share a single address. Only a
+memo, a short tag on the payment, says who each deposit is for.
+
+- **Get the memo wrong and the money is stranded.** It arrives with no name on
+  it, and someone has to trace it by hand.
+- **Get it right and you still have to trust the company.** The record of your
+  deposit sits in a private database you can't check.
+
+## What Inlet does
+
+1. **Detects** every payment to the shared address.
+2. **Credits** it to the right customer by memo. Payments with a missing or
+   wrong memo are recorded and held for review, never dropped or guessed.
+3. **Notifies** the company's server with a signed webhook.
+4. **Proves** it. Each deposit, and the customer it was credited to, goes into a
+   batch. The batch's fingerprint (a Merkle root) is published to a Soroban
+   contract. The customer gets a receipt link to check.
+5. **Recovers** what was missed. Paste a transaction hash and Inlet finds the
+   payment on Stellar, even if it was sent before the address was watched.
+
+Inlet never holds customer funds or keys.
+
+## How it works
+
+```mermaid
+flowchart LR
+    H[Stellar Horizon] --> I[Ingester]
+    I --> DB[(PostgreSQL)]
+    DB --> D[Dispatcher] --> W[Company's server]
+    DB <--> API[API] <--> U[Dashboard and SDK]
+    DB --> A[Anchorer] -->|publishes batch root| C{{Soroban proof registry}}
+    U -.->|verifies directly, not through Inlet| C
 ```
 
-The service never holds customer keys. The anchorer has one key of its own,
-which only pays fees and publishes fingerprints.
-
-| Directory | Contents |
+| Part | Built with |
 | --- | --- |
-| `backend/` | Go services and PostgreSQL schema |
-| `contracts/` | Soroban proof registry |
-| `sdk/` | TypeScript SDK |
-| `web/` | Marketing site, dashboard, staff console and docs |
+| [`contracts/`](contracts) | Rust, Soroban SDK: the proof registry |
+| [`backend/`](backend) | Go, PostgreSQL: detection, crediting, webhooks, batching |
+| [`sdk/`](sdk) | TypeScript: API client, webhook and proof verification |
+| [`web/`](web) | Next.js: dashboard, docs, marketing site, staff console |
 
-## Live on Stellar testnet
+### Why Stellar
 
-| | |
-| --- | --- |
-| Proof registry contract | [`CDLPQ4B7VADAXWRUK4WHNJUWQPSBDD73M7U2IBMHVSBGEWHV44NVPOR6`](https://stellar.expert/explorer/testnet/contract/CDLPQ4B7VADAXWRUK4WHNJUWQPSBDD73M7U2IBMHVSBGEWHV44NVPOR6) |
-| A deposit Inlet detected | [`0b34028e…`](https://stellar.expert/explorer/testnet/tx/0b34028eac808837de54903f16f82eee5ce775db6451a6dd485cf74e42845f39) |
-| The transaction publishing its batch | [`1836229a…`](https://stellar.expert/explorer/testnet/tx/1836229a69c86f813c7800577cf4eada48e17e6b223cad8c6841d2419dba9418) |
+- **The contract does the checking.** `verify` takes a deposit and its proof,
+  recomputes the fingerprint on-chain and returns when it was published.
+  Checking is a free, read-only call.
+- **Ledgers are final when they close**, so a deposit can be credited at once,
+  with no risk of it being reversed by a reorganization.
+- **Memos are built in.** Shared addresses are normal on Stellar, which makes
+  crediting the right customer a real problem worth solving here.
 
-Check that deposit yourself with Stellar CLI 30 or newer. This asks the contract
-directly; nothing goes through Inlet:
+### Details that protect money
+
+- **Nothing is skipped.** Deposits and the ingester's position are saved
+  together, so a crash resumes exactly where it stopped, without duplicates.
+- **Old payments can't be claimed.** A payment sent before its memo was assigned
+  goes to review, so nobody can claim a stranger's deposit by getting its memo
+  later.
+- **Customers stay private.** Only the fingerprint is public. Each deposit is
+  hashed with its own random value, so nobody can work out who was credited.
+- **Forged receipts are refused.** The receipt page only trusts one known
+  contract, so a fake one that approves everything gets nowhere.
+- **Conflicts are never guessed.** A Stellar `M...` address has a customer ID
+  inside it. If the memo names someone else, the deposit goes to review.
+- **Proofs can't be forged from tree internals.** The contract takes the whole
+  deposit, never a bare hash.
+
+## Verify a deposit yourself
+
+This asks the contract on Stellar testnet directly. Nothing goes through Inlet,
+and you don't need an account, only the
+[Stellar CLI](https://developers.stellar.org/docs/tools/cli).
 
 ```sh
-stellar keys generate visitor --network testnet --fund
-stellar contract invoke --network testnet --source visitor --send no \
-  --id CDLPQ4B7VADAXWRUK4WHNJUWQPSBDD73M7U2IBMHVSBGEWHV44NVPOR6 \
-  -- verify --root c67f7f4f4e3ef260d884a53e33b8640c6c1bf17095f32059a420d636cf4707b4 \
+stellar contract invoke --network testnet --send no \
+  --source-account GBE75VDG7LD7LK6TCNUTEBOO4DRT2EFSSDY3BUIGR3ENTZ335SHZHJFT \
+  --id CCOPCYEWRC5HSS5E5LMBKV2WP26KCL7FFXLAQUCUISOARQCDDJ5KPEDA \
+  -- verify --root c6e3cade2454ce675011bccf16b8f47a6149854846fdf3f748942621d2780af2 \
   --transfer '{
   "chain": "stellar",
   "tx_hash": "0b34028eac808837de54903f16f82eee5ce775db6451a6dd485cf74e42845f39",
@@ -51,128 +103,129 @@ stellar contract invoke --network testnet --source visitor --send no \
   "from_address": "GBE75VDG7LD7LK6TCNUTEBOO4DRT2EFSSDY3BUIGR3ENTZ335SHZHJFT",
   "to_address": "GDJDVXFPSGO5UAHYOCTTYGE6WRVJEQXUNMMU2SZEIUXNMVEIWI6A4ERW",
   "amount_raw": "25000000",
-  "asset_id": "74d5929d-efc8-4b9d-bd68-76f6a15bc3d5"
+  "asset_id": "6e5d3ff7-283a-4edb-945a-06da55f7c140",
+  "customer_id": "2a2629b7-9f92-4675-b608-f660419bb6de",
+  "salt": "c5693a77641885ea04a77cdb9d90e217"
 }' \
   --proof '[
-  {
-    "hash": "da77bbd9847e9f1fc5ea1a24627d34f00d28ea4621004459c411a4efef2ca570",
-    "left": false
-  },
-  {
-    "hash": "56ed3d7dda27bd280699a97e8faf70077b6d9b41ebe896fe36b2cbc3e2d127f4",
-    "left": false
-  },
-  {
-    "hash": "1defcf05af2a1e0e6e77fdd7bccaffe2659c82e3cdbb902ce1621696fd2df608",
-    "left": false
-  }
+  {"hash": "0b67bf8a2612b2f68551ec3519db46505d2186cc11712ba86f0fdd1be82a3c6e", "left": true}
 ]'
 ```
 
-It returns when the batch was published. Change any value, such as the amount,
-and it returns `null`.
+It returns when the batch was published:
 
-## Run it
-
-Needs Docker and Node 20+ with pnpm. In `backend/`:
-
-```sh
-cp .env.example .env
-docker compose up --build -d api ingester dispatcher
-./scripts/seed-sdk-test-key.sh          # prints an API key
+```json
+{"ledger":6485260,"timestamp":1798449961,"tx_count":2}
 ```
 
-Tell Inlet which testnet address to watch. Any funded testnet account works; it
-only needs the public address:
+Now try to cheat. Change one digit of `customer_id` to claim the deposit for
+someone else, or change `amount_raw`. Either way it returns `null`.
+
+You can also look up [the deposit](https://stellar.expert/explorer/testnet/tx/0b34028eac808837de54903f16f82eee5ce775db6451a6dd485cf74e42845f39)
+and [the transaction that published its batch](https://stellar.expert/explorer/testnet/tx/9487b6ce9e2b08901bbb1029b89dd3125d059af029c33160e0689c3ca3723452).
+
+## Use it in an app
+
+The SDK is in [`sdk/`](sdk).
+
+```ts
+import { InletClient } from "@inlet/sdk";
+
+const inlet = new InletClient({ apiKey, baseUrl: "http://localhost:8080" });
+
+// Give a customer an address and a memo of their own
+const wallet = await inlet.wallets.create({ label: "Ada" });
+const route = await inlet.depositRoutes.create(wallet.id);
+console.log(route.address, route.memo, wallet.id); // show her all three
+
+// See what they sent, and get its proof once its batch is published
+const { items } = await inlet.transfers.list({ walletId: wallet.id });
+const proof = await inlet.transfers.proof(items[0].id);
+
+// Recover a payment that never showed up
+await inlet.deposits.find(txHash);
+```
+
+## Run it locally
+
+You need Docker, Node 20+ and pnpm.
+
+**1. Start the backend** and create an API key:
+
+```sh
+cd backend
+cp .env.example .env
+docker compose up --build -d api ingester dispatcher
+./scripts/seed-sdk-test-key.sh          # prints RAW_KEY, your API key
+```
+
+**2. Choose a testnet address to watch.** Any funded testnet account works. Only
+its public address is needed:
 
 ```sh
 docker compose exec postgres psql -U inlet -d inletdb -c \
   "INSERT INTO monitored_accounts (chain_id, address) SELECT id, 'G...' FROM chains WHERE name = 'stellar'"
 ```
 
-Create a wallet and a deposit route, then send testnet XLM to the address and
-memo it returns:
+**3. Start the dashboard**, then sign in at <http://localhost:3000> with your key:
 
 ```sh
-curl -X POST localhost:8080/v1/wallets -H "Authorization: Bearer $KEY"
-curl -X POST localhost:8080/v1/wallets/$WALLET_ID/deposit-routes \
-  -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' -d '{"chain":"stellar"}'
-curl localhost:8080/v1/transfers -H "Authorization: Bearer $KEY"
-```
-
-If a payment never appears, for example because it was sent before the address
-was watched, look it up by transaction hash. Inlet records it, and credits it if
-its memo's route existed when it was sent; otherwise staff review it:
-
-```sh
-curl -X POST localhost:8080/v1/deposits/find -H "Authorization: Bearer $KEY" \
-  -H 'Content-Type: application/json' -d '{"chain":"stellar","tx_hash":"..."}'
-```
-
-To see it in the dashboard, set `INLET_API_URL`, start it, and sign in with your
-API key:
-
-```sh
-cd web && pnpm install
+cd ../web && pnpm install
 cp apps/dashboard/.env.example apps/dashboard/.env.local
-pnpm --filter @inlet/dashboard dev   # http://localhost:3000
+pnpm --filter @inlet/dashboard dev
 ```
 
-Opening a deposit shows **Verify on Stellar**. That check runs in your browser
-and calls the public contract directly, not Inlet. Setting `INLET_DEMO_API_KEY`
-adds a read-only demo sign-in for visitors. All dashboard visitors reach the API
-from one address, so raise the API's `RATE_LIMIT_PER_MIN` (default 100) on a
-shared deployment: each open page makes roughly 20 requests a minute.
+**4. Make a deposit.** Create a wallet and a deposit route, then send testnet XLM
+to the address and memo shown. It appears on the Transfers page by itself.
 
-To publish proofs, deploy your own registry (Stellar CLI 30 or newer), fill in
-`backend/.env.anchorer` from `.env.anchorer.example`, and start the anchorer:
+To publish proofs to your own contract, or host the demo on a server, see
+[Publishing proofs and hosting](docs/HOSTING.md).
 
-```sh
-cd contracts && stellar contract build
-stellar contract deploy --wasm target/wasm32v1-none/release/proof_registry.wasm \
-  --source <key> --network testnet -- --anchorer <key's address>
-cd ../backend && docker compose --profile anchor up -d anchorer
-```
-
-## Host the demo
-
-One server with Docker, and a domain pointing at it. After the setup above, add
-these to `backend/.env`:
+## Tests
 
 ```sh
-DEMO_DOMAIN=demo.example.com
-INLET_DEMO_API_KEY=            # a sandbox key; visitors get read-only access
-```
-
-```sh
-cd backend
-docker compose -f docker-compose.yml -f docker-compose.demo.yml --profile anchor \
-  up --build -d api ingester poller dispatcher anchorer dashboard caddy
-```
-
-Only the dashboard is public, over HTTPS. The API listens on the server itself,
-and the database only inside Docker.
-
-## Test it
-
-```sh
-(cd backend && go test ./...)
 (cd contracts && cargo test)
+(cd backend && go test ./...)
+(cd backend && make test-integration)   # needs Docker and backend/.env
 (cd sdk && pnpm install && pnpm test)
 ```
 
-## Limits
+These cover altered deposits, deposits claimed for the wrong customer, unauthorized publishing, crash recovery, wrong
+memos and keeping customers' data separate.
 
-- Stellar payments and path payments are recorded. Contract (Soroban token)
-  transfers, account merges and account creations are not yet.
-- A proof names its asset by Inlet's internal ID, not the Stellar asset code.
+## Status and what's next
+
+Inlet runs on Stellar **testnet**. It has not been audited, and is not ready for
+real funds.
+
+Known limits:
+
+- Payments and path payments are detected. Soroban token transfers, account
+  merges and account creations are not yet.
+- A receipt proves what Inlet recorded: this deposit, for this customer ID. It
+  can't prove the company added the money to its own internal balance, and
+  customers need to know their ID before paying for it to mean much.
+- The videos were recorded before proofs included the customer.
+- A proof names its asset by Inlet's internal ID, not its Stellar asset code.
 - The staff console shows sample data. The dashboard shows real data.
 
-## Provenance
+Next:
 
-This repository combines three earlier repositories (`inlet`, `inlet-sdk`,
-`inlet-web`) with their full commit history. Everything up to the three import
-commits predates this repository; the git log shows what was built afterwards.
+1. Give customers `M...` addresses, so there is no separate memo to forget.
+2. Detect Soroban token transfers.
+3. Name assets in proofs by code and issuer.
+4. Get a security review, then launch on mainnet.
+
+## What was built when
+
+This repository combines three earlier ones (`inlet`, `inlet-sdk` and
+`inlet-web`) with their full history. Everything up to the three import commits
+on December 24, 2026 existed before.
+
+Built since then: the Soroban proof registry and the service that publishes to
+it, live payment detection from Stellar ledgers, the dashboard's real data and
+in-browser verification, the deposit finder, and customer receipts. The
+[commit history](https://github.com/sogobanwo/inlet/commits/main) shows each step.
 
 ## License
 

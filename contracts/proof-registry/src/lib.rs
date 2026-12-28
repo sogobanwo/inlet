@@ -2,13 +2,13 @@
 //!
 //! Inlet groups confirmed deposits into batches and publishes each batch's
 //! Merkle root here. Anyone holding a deposit and its proof can then check,
-//! without trusting Inlet's servers, that the deposit was in a published batch
-//! and when it was published.
+//! without trusting Inlet's servers, that the deposit was in a published batch,
+//! which customer it was credited to, and when it was published.
 //!
 //! The hashing matches backend/pkg/merkle and sdk/src/merkle.ts:
 //!
 //! ```text
-//! leaf = SHA-256("chain|tx_hash|event_index|from|to|amount_raw|asset_id")
+//! leaf = SHA-256("chain|tx_hash|event_index|from|to|amount_raw|asset_id|customer_id|salt")
 //! node = SHA-256(left || right)      raw 32-byte digests, odd node promotes
 //! ```
 #![no_std]
@@ -44,15 +44,19 @@ pub struct Anchor {
     pub tx_count: u32,
 }
 
-/// A deposit, with every field exactly as Inlet's API returns it.
+/// A deposit and the customer it was credited to, with every field exactly as
+/// Inlet's API returns it. `salt` is random per deposit, so nobody can work out
+/// the customer by guessing.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Transfer {
     pub amount_raw: String,
     pub asset_id: String,
     pub chain: String,
+    pub customer_id: String,
     pub event_index: u32,
     pub from_address: String,
+    pub salt: String,
     pub to_address: String,
     pub tx_hash: String,
 }
@@ -172,6 +176,8 @@ fn leaf(env: &Env, t: &Transfer) -> Option<BytesN<32>> {
     push_field(&mut preimage, &t.to_address)?;
     push_field(&mut preimage, &t.amount_raw)?;
     push_field(&mut preimage, &t.asset_id)?;
+    push_field(&mut preimage, &t.customer_id)?;
+    push_field(&mut preimage, &t.salt)?;
     Some(env.crypto().sha256(&preimage).to_bytes())
 }
 

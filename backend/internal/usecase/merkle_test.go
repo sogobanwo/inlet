@@ -22,7 +22,7 @@ type mockMerkleDB struct {
 	candidates    []sqlcgen.CandidatesForMerkleBatchRow
 	batches       map[string]*sqlcgen.MerkleBatch
 	txBatchMap    map[string]string // tx_id -> batch_id
-	proofs        map[string]json.RawMessage
+	proofs        map[string]usecase.MerkleProof
 	wallets       map[string][]uuid.UUID    // batch_id -> wallet_ids
 	endpoints     map[uuid.UUID][]uuid.UUID // wallet_id -> endpoint_ids
 	webhookEvents []sqlcgen.InsertBatchWebhookEventParams
@@ -33,7 +33,7 @@ func newMockMerkleDB() *mockMerkleDB {
 	return &mockMerkleDB{
 		batches:       make(map[string]*sqlcgen.MerkleBatch),
 		txBatchMap:    make(map[string]string),
-		proofs:        make(map[string]json.RawMessage),
+		proofs:        make(map[string]usecase.MerkleProof),
 		wallets:       make(map[string][]uuid.UUID),
 		endpoints:     make(map[uuid.UUID][]uuid.UUID),
 		webhookEvents: make([]sqlcgen.InsertBatchWebhookEventParams, 0),
@@ -108,13 +108,14 @@ func (tx *mockMerkleTx) GetBatchMembers(ctx context.Context, batchID string) ([]
 				ToAddress:   c.ToAddress,
 				AmountRaw:   c.AmountRaw,
 				AssetID:     c.AssetID.String(),
+				CustomerID:  "wallet-of-" + c.TxHash,
 			})
 		}
 	}
 	return members, nil
 }
 
-func (tx *mockMerkleTx) CloseBatch(ctx context.Context, batchID string, root string, proofs map[string][]byte) error {
+func (tx *mockMerkleTx) CloseBatch(ctx context.Context, batchID string, root string, proofs map[string]usecase.MerkleProof) error {
 	b, ok := tx.db.batches[batchID]
 	if !ok {
 		return fmt.Errorf("batch %s not found", batchID)
@@ -268,13 +269,14 @@ func TestMerkleBatcher_LifecycleAndProofRoundTrip(t *testing.T) {
 	// 3. Acceptance criteria (MRK-2): Every batch member gets exactly one proof;
 	// and verify proof against stored root for 100% of the batch.
 	assert.Len(t, db.proofs, 3)
+	salts := map[string]bool{}
 
 	for _, c := range []sqlcgen.CandidatesForMerkleBatchRow{c0, c1, c2} {
-		proofJSON, ok := db.proofs[c.ID.String()]
+		proof, ok := db.proofs[c.ID.String()]
 		require.True(t, ok, "member %s must have proof", c.ID.String())
 
 		var proofPath []merkle.ProofPathEntry
-		err := json.Unmarshal(proofJSON, &proofPath)
+		err := json.Unmarshal(proof.Path, &proofPath)
 		require.NoError(t, err)
 
 		fields := merkle.LeafFields{
@@ -285,7 +287,12 @@ func TestMerkleBatcher_LifecycleAndProofRoundTrip(t *testing.T) {
 			ToAddress:   c.ToAddress,
 			AmountRaw:   c.AmountRaw,
 			AssetID:     c.AssetID.String(),
+			CustomerID:  "wallet-of-" + c.TxHash,
+			Salt:        proof.Salt,
 		}
+		assert.Len(t, proof.Salt, 32)
+		assert.False(t, salts[proof.Salt], "every deposit has its own salt")
+		salts[proof.Salt] = true
 
 		verified, err := merkle.VerifyTransferProof(fields, proofPath, root)
 		require.NoError(t, err)

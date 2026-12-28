@@ -342,6 +342,7 @@ SELECT t.id, t.chain_id, c.name AS chain_name, t.tx_hash, t.event_index, t.from_
 FROM transactions t
 JOIN chains c ON c.id = t.chain_id
 WHERE t.merkle_batch_id IS NULL
+  AND t.deposit_route_id IS NOT NULL
   AND t.status = 'confirmed'
   AND t.confirmations >= c.confirmations_required
 ORDER BY t.created_at ASC
@@ -362,6 +363,8 @@ type CandidatesForMerkleBatchRow struct {
 	Confirmations int32
 }
 
+// Only credited deposits: a proof names the customer, so a deposit held for
+// review waits until staff credit it.
 func (q *Queries) CandidatesForMerkleBatch(ctx context.Context, limit int32) ([]CandidatesForMerkleBatchRow, error) {
 	rows, err := q.db.QueryContext(ctx, candidatesForMerkleBatch, limit)
 	if err != nil {
@@ -860,9 +863,10 @@ func (q *Queries) GetAdminUserForAudit(ctx context.Context, id uuid.UUID) (GetAd
 
 const getBatchMembersForTree = `-- name: GetBatchMembersForTree :many
 SELECT t.id, t.chain_id, c.name AS chain_name, t.tx_hash, t.event_index, t.from_address, t.to_address,
-       t.amount_raw, t.asset_id
+       t.amount_raw, t.asset_id, dr.wallet_id
 FROM transactions t
 JOIN chains c ON c.id = t.chain_id
+JOIN deposit_routes dr ON dr.id = t.deposit_route_id
 WHERE t.merkle_batch_id = $1
 ORDER BY t.created_at ASC, t.id ASC
 `
@@ -877,6 +881,7 @@ type GetBatchMembersForTreeRow struct {
 	ToAddress   string
 	AmountRaw   string
 	AssetID     uuid.UUID
+	WalletID    uuid.UUID
 }
 
 func (q *Queries) GetBatchMembersForTree(ctx context.Context, merkleBatchID uuid.NullUUID) ([]GetBatchMembersForTreeRow, error) {
@@ -898,6 +903,7 @@ func (q *Queries) GetBatchMembersForTree(ctx context.Context, merkleBatchID uuid
 			&i.ToAddress,
 			&i.AmountRaw,
 			&i.AssetID,
+			&i.WalletID,
 		); err != nil {
 			return nil, err
 		}
@@ -1185,7 +1191,7 @@ func (q *Queries) GetTransferForCustomer(ctx context.Context, arg GetTransferFor
 }
 
 const getTransferProof = `-- name: GetTransferProof :one
-SELECT p.id, p.merkle_batch_id, p.transaction_id, p.proof_path,
+SELECT p.id, p.merkle_batch_id, p.transaction_id, p.proof_path, p.customer_id, p.salt,
        b.merkle_root, b.status AS batch_status,
        c.name AS anchor_chain, b.anchor_tx_hash, b.anchor_contract
 FROM merkle_proofs p
@@ -1210,6 +1216,8 @@ type GetTransferProofRow struct {
 	MerkleBatchID  uuid.UUID
 	TransactionID  uuid.UUID
 	ProofPath      json.RawMessage
+	CustomerID     uuid.NullUUID
+	Salt           sql.NullString
 	MerkleRoot     sql.NullString
 	BatchStatus    string
 	AnchorChain    sql.NullString
@@ -1225,6 +1233,8 @@ func (q *Queries) GetTransferProof(ctx context.Context, arg GetTransferProofPara
 		&i.MerkleBatchID,
 		&i.TransactionID,
 		&i.ProofPath,
+		&i.CustomerID,
+		&i.Salt,
 		&i.MerkleRoot,
 		&i.BatchStatus,
 		&i.AnchorChain,
@@ -1496,18 +1506,26 @@ func (q *Queries) InsertMemoRoute(ctx context.Context, arg InsertMemoRouteParams
 }
 
 const insertMerkleProof = `-- name: InsertMerkleProof :exec
-INSERT INTO merkle_proofs (merkle_batch_id, transaction_id, proof_path)
-VALUES ($1, $2, $3)
+INSERT INTO merkle_proofs (merkle_batch_id, transaction_id, proof_path, customer_id, salt)
+VALUES ($1, $2, $3, $4, $5)
 `
 
 type InsertMerkleProofParams struct {
 	MerkleBatchID uuid.UUID
 	TransactionID uuid.UUID
 	ProofPath     json.RawMessage
+	CustomerID    uuid.NullUUID
+	Salt          sql.NullString
 }
 
 func (q *Queries) InsertMerkleProof(ctx context.Context, arg InsertMerkleProofParams) error {
-	_, err := q.db.ExecContext(ctx, insertMerkleProof, arg.MerkleBatchID, arg.TransactionID, arg.ProofPath)
+	_, err := q.db.ExecContext(ctx, insertMerkleProof,
+		arg.MerkleBatchID,
+		arg.TransactionID,
+		arg.ProofPath,
+		arg.CustomerID,
+		arg.Salt,
+	)
 	return err
 }
 
@@ -1515,8 +1533,8 @@ const insertTransfer = `-- name: InsertTransfer :one
 INSERT INTO transactions (
     chain_id, monitored_account_id, deposit_route_id, asset_id,
     tx_hash, event_index, outer_tx_hash, from_address, to_address,
-    memo_type, memo, amount_raw, status, block_height, block_hash, confirmations)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+    memo_type, memo, amount_raw, status, block_height, block_hash, confirmations, muxed_id)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
 ON CONFLICT (chain_id, tx_hash, event_index) DO UPDATE
 SET status = EXCLUDED.status,
     block_height = EXCLUDED.block_height,
@@ -1543,6 +1561,7 @@ type InsertTransferParams struct {
 	BlockHeight        sql.NullInt64
 	BlockHash          sql.NullString
 	Confirmations      int32
+	MuxedID            sql.NullString
 }
 
 func (q *Queries) InsertTransfer(ctx context.Context, arg InsertTransferParams) (uuid.UUID, error) {
@@ -1563,6 +1582,7 @@ func (q *Queries) InsertTransfer(ctx context.Context, arg InsertTransferParams) 
 		arg.BlockHeight,
 		arg.BlockHash,
 		arg.Confirmations,
+		arg.MuxedID,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)
@@ -1889,7 +1909,7 @@ const listReconciliationQueue = `-- name: ListReconciliationQueue :many
 SELECT transaction_id, chain, address, tx_hash, event_index, memo_type, memo, symbol,
        amount_raw, created_at,
        age::bigint AS age_seconds,
-       case_id, case_status, assigned_admin_id
+       case_id, case_status, assigned_admin_id, muxed_id
 FROM admin_v_reconciliation_queue
 `
 
@@ -1908,6 +1928,7 @@ type ListReconciliationQueueRow struct {
 	CaseID          uuid.NullUUID
 	CaseStatus      sql.NullString
 	AssignedAdminID uuid.NullUUID
+	MuxedID         sql.NullString
 }
 
 func (q *Queries) ListReconciliationQueue(ctx context.Context) ([]ListReconciliationQueueRow, error) {
@@ -1934,6 +1955,7 @@ func (q *Queries) ListReconciliationQueue(ctx context.Context) ([]ListReconcilia
 			&i.CaseID,
 			&i.CaseStatus,
 			&i.AssignedAdminID,
+			&i.MuxedID,
 		); err != nil {
 			return nil, err
 		}

@@ -27,6 +27,8 @@ Anything that does not resolve cleanly lands in a queue for a human, rather than
 being forced into a balance. Common reasons:
 
 - **Unknown memo.** The deposit's memo matches no active route.
+- **Two customers named.** The deposit was sent to a Stellar `M...` address, which
+  has a customer ID inside it, with a memo for someone else.
 - **Amount below minimum.** The deposit is under a route's expected minimum.
 - **Duplicate hash.** The same transfer hash appeared twice inside the block
   window.

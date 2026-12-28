@@ -59,11 +59,16 @@ type ProofPathEntry struct {
 
 // TransferProof represents the response for GET /v1/transfers/:id/proof.
 type TransferProof struct {
-	TransferID   string           `json:"transferId"`
-	MerkleRoot   string           `json:"merkleRoot"`
-	ProofPath    []ProofPathEntry `json:"proofPath"`
-	AnchorChain  *string          `json:"anchorChain,omitempty"`
-	AnchorTxHash *string          `json:"anchorTxHash,omitempty"`
+	TransferID string           `json:"transferId"`
+	MerkleRoot string           `json:"merkleRoot"`
+	ProofPath  []ProofPathEntry `json:"proofPath"`
+	// CustomerID is the wallet the deposit was credited to when the batch
+	// closed, and Salt the random value hashed with it. Both are absent on
+	// proofs issued before customers were included.
+	CustomerID   *string `json:"customerId,omitempty"`
+	Salt         *string `json:"salt,omitempty"`
+	AnchorChain  *string `json:"anchorChain,omitempty"`
+	AnchorTxHash *string `json:"anchorTxHash,omitempty"`
 	// AnchorContract is the Soroban proof registry holding the root.
 	AnchorContract *string `json:"anchorContract,omitempty"`
 }
@@ -81,12 +86,23 @@ type Transfer struct {
 	OuterTxHash        *string // fee-bump / envelope hash (FR-ING-7)
 	From, To           string
 	MemoType, Memo     *string // as delivered on-chain (FR-ING-6)
+	MuxedID            *string // customer ID inside a Stellar M-address
 	AmountRaw          string  // base units as decimal string (uint256-safe)
 	Status             string  // pending | confirmed | failed | orphaned
 	BlockHeight        *int64
 	BlockHash          *string
 	Confirmations      int
 	CreatedAt          time.Time
+}
+
+// ConflictingCustomer reports whether the payment names two customers: an
+// M-address for one and a memo for another. Either could be the mistake, so it
+// must be left for staff rather than credited (ADR 0007).
+func (t Transfer) ConflictingCustomer() bool {
+	if t.MuxedID == nil || t.Memo == nil {
+		return false
+	}
+	return t.MemoType == nil || *t.MemoType != "id" || *t.Memo != *t.MuxedID
 }
 
 // DepositRoute is a wallet's claim on funds arriving at a monitored account.
@@ -176,6 +192,7 @@ type ReconciliationQueueItem struct {
 	EventIndex      int
 	MemoType        *string
 	Memo            *string
+	MuxedID         *string // set and different from Memo: the two disagree
 	Symbol          string
 	AmountRaw       string
 	CreatedAt       time.Time

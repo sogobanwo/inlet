@@ -81,6 +81,7 @@ type AdminVReconciliationQueue struct {
 	CaseID          uuid.NullUUID
 	CaseStatus      sql.NullString
 	AssignedAdminID uuid.NullUUID
+	MuxedID         sql.NullString
 }
 
 type AdminVUnverifiedAsset struct {
@@ -186,6 +187,8 @@ type MerkleProof struct {
 	TransactionID uuid.UUID
 	ProofPath     json.RawMessage
 	CreatedAt     time.Time
+	CustomerID    uuid.NullUUID
+	Salt          sql.NullString
 }
 
 type MonitoredAccount struct {
@@ -227,6 +230,7 @@ type Transaction struct {
 	BlockHash          sql.NullString
 	Confirmations      int32
 	CreatedAt          time.Time
+	MuxedID            sql.NullString
 }
 
 type User struct {

@@ -11,7 +11,7 @@ use crate::{Anchor, Error, ProofRegistry, ProofRegistryClient, ProofStep, Transf
 // Python. Passing here proves the contract agrees with the backend and SDK.
 const L1: &str = "3c40f33a87146561e3ed59b1ab191c99e048d22e8e8d8998acd3ec06cb408f9c";
 const L2: &str = "d16053473bd4017240fa67486db84c3b9dff82fab4ab6d500504888c6772d68f";
-const ROOT: &str = "0060f125fb21b56e0cd7a395f934e8b4b29299a0aa66717b69f4dc9627e72237";
+const ROOT: &str = "e27941c88c096f64b19f53ced411a375eb13150549e7111cf8a7ba9f57c52ecd";
 
 fn hash(env: &Env, hex: &str) -> BytesN<32> {
     let mut out = [0u8; 32];
@@ -25,9 +25,11 @@ fn deposit(env: &Env) -> Transfer {
     let s = |v| String::from_str(env, v);
     Transfer {
         chain: s("stellar"),
+        customer_id: s("customer-ada"),
         tx_hash: s("innerhash01"),
         event_index: 0,
         from_address: s("GAAA"),
+        salt: s("00112233445566778899aabbccddeeff"),
         to_address: s("GBBB"),
         amount_raw: s("10000000"),
         asset_id: s("asset-xlm"),
@@ -101,6 +103,15 @@ fn rejects_anything_altered() {
             to_address: s("GCCC"),
             ..good.clone()
         },
+        // The same deposit, claimed by someone else.
+        Transfer {
+            customer_id: s("customer-bob"),
+            ..good.clone()
+        },
+        Transfer {
+            salt: s("ffeeddccbbaa99887766554433221100"),
+            ..good.clone()
+        },
         Transfer {
             event_index: 1,
             ..good.clone()
@@ -140,10 +151,10 @@ fn rejects_anything_altered() {
 fn multi_digit_event_index_matches_the_backend() {
     let (env, client, _) = setup();
     env.mock_all_auths();
-    // sha256("stellar|innerhash01|4294967295|GAAA|GBBB|10000000|asset-xlm")
+    // sha256("stellar|innerhash01|4294967295|GAAA|GBBB|10000000|asset-xlm|customer-ada|00112233445566778899aabbccddeeff")
     let leaf = env.crypto().sha256(&soroban_sdk::Bytes::from_slice(
         &env,
-        b"stellar|innerhash01|4294967295|GAAA|GBBB|10000000|asset-xlm",
+        b"stellar|innerhash01|4294967295|GAAA|GBBB|10000000|asset-xlm|customer-ada|00112233445566778899aabbccddeeff",
     ));
     client.anchor(&leaf.to_bytes(), &1);
     let t = Transfer {

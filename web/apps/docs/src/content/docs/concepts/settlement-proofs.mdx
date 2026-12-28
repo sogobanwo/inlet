@@ -10,8 +10,8 @@ your team can re-run.
 
 ## What a proof answers
 
-A settlement proof answers one question: is this exact transfer included in the
-batch that was settled? It answers it with three pieces of data an auditor can
+A settlement proof answers one question: is this exact transfer, credited to this
+customer, included in the batch that was settled? It answers it with three pieces of data an auditor can
 check on a laptop, without calling Inlet.
 
 ## The leaf
@@ -21,12 +21,22 @@ fields, in a fixed order.
 
 ```
 leaf = SHA-256(
-  "<chain>|<tx_hash>|<event_index>|<from>|<to>|<amount_raw>|<asset_id>"
+  "<chain>|<tx_hash>|<event_index>|<from>|<to>|<amount_raw>|<asset_id>|<customer_id>|<salt>"
 )
 ```
 
-Change any byte of any field and the digest no longer matches. The fields are
-exactly the ones that identify a transfer on-chain, joined with a pipe.
+Change any byte of any field and the digest no longer matches. The first
+seven fields identify the transfer. The last two say who was credited:
+
+- `customer_id` is the ID of the wallet the deposit was credited to.
+- `salt` is a random value, different for every deposit. Without it, someone could
+  work out who was credited by trying IDs until a digest matched.
+
+Only the root is published, so neither value appears on-chain. Proofs issued
+before customers were included end at `asset_id`, and still verify.
+
+A deposit held for review has no customer yet. It joins a batch once your team
+credits it.
 
 ## The path and the root
 
@@ -60,7 +70,7 @@ const transfer = await inlet.transfers.get(transferId);
 const proof = await inlet.transfers.proof(transferId);
 
 const valid = await verifyTransferProof(
-  transfer,          // supplies the leaf fields
+  { ...transfer, ...proof }, // the proof adds customerId and salt
   proof.proofPath,
   proof.merkleRoot,
 );
@@ -81,10 +91,26 @@ const leaf = await computeLeaf({
   toAddress: transfer.toAddress,
   amountRaw: transfer.amountRaw,
   assetId: transfer.assetId,
+  customerId: proof.customerId,
+  salt: proof.salt,
 });
 
 const valid = await verifyProof(leaf, proof.proofPath, proof.merkleRoot);
 ```
+
+## Letting your customer check
+
+In the dashboard, open a deposit and choose **Open the customer's receipt**. The
+link opens a public page that asks the Stellar contract directly, with no account
+needed.
+
+Show each customer their wallet ID next to their deposit address. The receipt
+proves who was credited by that ID, so it means most if they knew it before paying.
+
+<Callout>
+  A receipt proves what Inlet recorded. It does not prove that your own system
+  added the money to the customer's balance.
+</Callout>
 
 ## Why offline verification matters
 

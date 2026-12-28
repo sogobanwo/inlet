@@ -1,5 +1,5 @@
 # Public demo on one server. Only the dashboard is reachable from outside.
-# See "Host the demo" in the README.
+# See "Host the demo" in docs/HOSTING.md.
 services:
   postgres:
     ports: !reset []
@@ -16,6 +16,9 @@ services:
     build:
       context: ../web
       dockerfile: apps/dashboard/Dockerfile
+      args:
+        # Customer receipts are only accepted from this contract.
+        NEXT_PUBLIC_PROOF_REGISTRY: ${PROOF_REGISTRY:?set PROOF_REGISTRY in .env to your ANCHOR_CONTRACT_ID}
     environment:
       INLET_API_URL: http://api:8080
       INLET_DEMO_API_KEY: ${INLET_DEMO_API_KEY:-}

@@ -54,6 +54,9 @@ export interface TransferProof {
   transferId: string;
   merkleRoot: string;
   proofPath: { hash: string; position: "left" | "right" }[];
+  /** The wallet credited, and the salt hashed with it. Absent on older proofs. */
+  customerId?: string;
+  salt?: string;
   anchorChain?: string;
   anchorTxHash?: string;
   anchorContract?: string;

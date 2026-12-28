@@ -67,11 +67,15 @@ func (in *Ingest) ProcessBlockWithParent(ctx context.Context, chainID string, bl
 	defer func() { _ = btx.Rollback() }()
 
 	for _, t := range transfers {
-		routeID, err := btx.ResolveRoute(ctx, t.MonitoredAccountID, t.MemoType, t.Memo)
-		if err != nil {
-			return fmt.Errorf("resolve route for %s#%d: %w", t.TxHash, t.EventIndex, err)
+		if t.ConflictingCustomer() {
+			in.log.Warn("deposit names two customers, left for staff", "tx_hash", t.TxHash, "event_index", t.EventIndex)
+		} else {
+			routeID, err := btx.ResolveRoute(ctx, t.MonitoredAccountID, t.MemoType, t.Memo)
+			if err != nil {
+				return fmt.Errorf("resolve route for %s#%d: %w", t.TxHash, t.EventIndex, err)
+			}
+			t.DepositRouteID = routeID
 		}
-		t.DepositRouteID = routeID
 		if t.Status == "" {
 			t.Status = "pending"
 		}

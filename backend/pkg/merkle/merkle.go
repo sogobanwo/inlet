@@ -20,7 +20,12 @@ type ProofPathEntry struct {
 // leaf = SHA-256( chain.name || "|" || tx_hash || "|" || event_index || "|" ||
 //
 //	from_address || "|" || to_address || "|" ||
-//	amount_raw || "|" || asset.id ) UTF-8, no trailing sep.
+//	amount_raw || "|" || asset.id || "|" ||
+//	customer_id || "|" || salt ) UTF-8, no trailing sep.
+//
+// The customer is the wallet the deposit was credited to. The salt is random
+// per deposit: everything else can be read off the public chain, so without it
+// anyone holding a sibling hash could test guesses about who was credited.
 //
 // Block coordinates are deliberately excluded so post-anchor re-mines cannot invalidate proofs.
 type LeafFields struct {
@@ -31,6 +36,8 @@ type LeafFields struct {
 	ToAddress   string
 	AmountRaw   string
 	AssetID     string
+	CustomerID  string
+	Salt        string
 }
 
 // ComputeLeaf computes the 32-byte SHA-256 leaf digest as a lowercase hex string.
@@ -41,7 +48,9 @@ func ComputeLeaf(f LeafFields) string {
 		f.FromAddress + "|" +
 		f.ToAddress + "|" +
 		f.AmountRaw + "|" +
-		f.AssetID
+		f.AssetID + "|" +
+		f.CustomerID + "|" +
+		f.Salt
 
 	digest := sha256.Sum256([]byte(preimage))
 	return hex.EncodeToString(digest[:])

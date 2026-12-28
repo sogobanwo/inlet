@@ -28,6 +28,7 @@ type Transfer struct {
 	AmountRaw   *big.Int // base units; up to uint256
 	MemoType    *string  // nil when chain/tx has none
 	Memo        *string  // canonical bytes-as-string; paired with MemoType
+	MuxedID     *string  // customer ID inside a Stellar M-address; nil otherwise
 	BlockHeight int64
 	BlockHash   string // required on reorg-prone chains (FR-REO-1)
 }

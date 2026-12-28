@@ -10,13 +10,14 @@ See [Settlement proofs](/docs/concepts/settlement-proofs) for the concept.
 ## verifyTransferProof
 
 The convenience path. Give it the transfer, the proof path, and the root. It
-recomputes the leaf from the transfer's fields and folds the path.
+recomputes the leaf from their fields and folds the path. Spread the proof in too: it
+holds the customer and salt.
 
 ```ts
 import { verifyTransferProof } from "@inlet/sdk";
 
 const valid = await verifyTransferProof(
-  transfer,          // supplies the leaf fields
+  { ...transfer, ...proof }, // the proof adds customerId and salt
   proof.proofPath,
   proof.merkleRoot,
 );
@@ -48,6 +49,8 @@ const leaf = await computeLeaf({
   toAddress: transfer.toAddress,
   amountRaw: transfer.amountRaw,
   assetId: transfer.assetId,
+  customerId: proof.customerId,
+  salt: proof.salt,
 });
 ```
 
@@ -62,6 +65,8 @@ const leaf = await computeLeaf({
     toAddress: { type: "string", description: "Receiver address." },
     amountRaw: { type: "string", description: "Amount in base units, exactly as returned." },
     assetId: { type: "string", description: "Asset identifier." },
+    customerId: { type: "string", description: "Wallet credited, from the proof. Give it together with salt." },
+    salt: { type: "string", description: "Random value from the proof." },
   }}
 />
 

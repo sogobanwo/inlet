@@ -115,12 +115,16 @@ func (a *Adapter) ParseOperations(tx horizon.Transaction, ops []operations.Opera
 
 		opMemoType := memoType
 		opMemo := memo
-		// If sent to an M-address and no transaction memo was set, map M-id onto memo_type 'id'
-		if muxedID != nil && opMemo == nil {
-			idType := "id"
-			idVal := strconv.FormatUint(*muxedID, 10)
-			opMemoType = &idType
-			opMemo = &idVal
+		var muxed *string
+		if muxedID != nil {
+			id := strconv.FormatUint(*muxedID, 10)
+			muxed = &id
+			// With no memo, the M-address names the customer: treat its ID as
+			// one. With a memo, keep both; if they disagree, staff decide.
+			if opMemo == nil {
+				idType := "id"
+				opMemoType, opMemo = &idType, &id
+			}
 		}
 
 		fromG, _, err := DemuxAddress(from)
@@ -138,6 +142,7 @@ func (a *Adapter) ParseOperations(tx horizon.Transaction, ops []operations.Opera
 			AmountRaw:   amountRaw,
 			MemoType:    opMemoType,
 			Memo:        opMemo,
+			MuxedID:     muxed,
 			BlockHeight: blockHeight,
 			BlockHash:   blockHash,
 		})

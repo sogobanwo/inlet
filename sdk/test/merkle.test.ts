@@ -7,11 +7,11 @@ import type { ProofPathEntry } from "../src/index.js";
 // INDEPENDENT FIXTURE: computed by a separate Python implementation of
 // IMPLEMENTATION.md §7 (3 leaves; odd node promotes; interior nodes hash raw
 // 32-byte digests). Locks this implementation to the spec, not to itself.
-const L0 = "f5a6d26ec98c0c00df09aaef6843e34230009d7122d5b673d2598062009c0a30";
+const L0 = "4c0ce30bbc501800887c3128cda0bbde5c548347cd02af7a10598a8b187c77d8";
 const L1 = "3c40f33a87146561e3ed59b1ab191c99e048d22e8e8d8998acd3ec06cb408f9c";
 const L2 = "d16053473bd4017240fa67486db84c3b9dff82fab4ab6d500504888c6772d68f";
-const H01 = "11843697b5b87d49046377a0d30e0ecf017b61a0056b63e1672f658244b87f9d";
-const ROOT = "0060f125fb21b56e0cd7a395f934e8b4b29299a0aa66717b69f4dc9627e72237";
+const H01 = "580f58f045802bf40338785dcf527837c5e20328167405a2238d23959826db3c";
+const ROOT = "e27941c88c096f64b19f53ced411a375eb13150549e7111cf8a7ba9f57c52ecd";
 
 const T0 = {
   chain: "stellar",
@@ -21,6 +21,8 @@ const T0 = {
   toAddress: "GBBB",
   amountRaw: "10000000",
   assetId: "asset-xlm",
+  customerId: "customer-ada",
+  salt: "00112233445566778899aabbccddeeff",
 };
 
 const proofL0: ProofPathEntry[] = [
@@ -59,6 +61,16 @@ test("tampering is detected", async () => {
 
   const wrongAmount = { ...T0, amountRaw: "10000001" };
   assert.equal(await verifyTransferProof(wrongAmount, proofL0, ROOT), false);
+});
+
+test("a deposit cannot be claimed for another customer", async () => {
+  assert.equal(await verifyTransferProof({ ...T0, customerId: "customer-bob" }, proofL0, ROOT), false);
+  await assert.rejects(computeLeaf({ ...T0, salt: undefined }), /together/);
+});
+
+test("proofs issued before customers were included still verify", async () => {
+  const { customerId: _c, salt: _s, ...old } = T0;
+  assert.equal(await computeLeaf(old), "f5a6d26ec98c0c00df09aaef6843e34230009d7122d5b673d2598062009c0a30");
 });
 
 test("single-leaf batch: empty path means leaf === root", async () => {

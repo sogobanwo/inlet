@@ -669,13 +669,16 @@ type AdminHandlers struct {
 }
 
 type reconciliationQueueItemResponse struct {
-	TransactionID   string  `json:"transaction_id"`
-	Chain           string  `json:"chain"`
-	Address         string  `json:"address"`
-	TxHash          string  `json:"tx_hash"`
-	EventIndex      int     `json:"event_index"`
-	MemoType        *string `json:"memo_type,omitempty"`
-	Memo            *string `json:"memo,omitempty"`
+	TransactionID string  `json:"transaction_id"`
+	Chain         string  `json:"chain"`
+	Address       string  `json:"address"`
+	TxHash        string  `json:"tx_hash"`
+	EventIndex    int     `json:"event_index"`
+	MemoType      *string `json:"memo_type,omitempty"`
+	Memo          *string `json:"memo,omitempty"`
+	// MuxedID is the customer ID inside a Stellar M-address. If it differs from
+	// the memo, the payment names two customers.
+	MuxedID         *string `json:"muxed_id,omitempty"`
 	Symbol          string  `json:"symbol"`
 	AmountRaw       string  `json:"amount_raw"`
 	CreatedAt       string  `json:"created_at"`
@@ -708,7 +711,7 @@ func (h *AdminHandlers) listReconciliationQueue(c *gin.Context) {
 	for i, it := range items {
 		resp[i] = reconciliationQueueItemResponse{
 			TransactionID: it.TransactionID, Chain: it.Chain, Address: it.Address, TxHash: it.TxHash,
-			EventIndex: it.EventIndex, MemoType: it.MemoType, Memo: it.Memo, Symbol: it.Symbol,
+			EventIndex: it.EventIndex, MemoType: it.MemoType, Memo: it.Memo, MuxedID: it.MuxedID, Symbol: it.Symbol,
 			AmountRaw: it.AmountRaw, CreatedAt: it.CreatedAt.Format(time.RFC3339), AgeSeconds: it.AgeSeconds,
 			CaseID: it.CaseID, CaseStatus: it.CaseStatus, AssignedAdminID: it.AssignedAdminID,
 		}

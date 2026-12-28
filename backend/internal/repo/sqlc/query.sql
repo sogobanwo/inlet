@@ -13,8 +13,8 @@ LIMIT 1;
 INSERT INTO transactions (
     chain_id, monitored_account_id, deposit_route_id, asset_id,
     tx_hash, event_index, outer_tx_hash, from_address, to_address,
-    memo_type, memo, amount_raw, status, block_height, block_hash, confirmations)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+    memo_type, memo, amount_raw, status, block_height, block_hash, confirmations, muxed_id)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
 ON CONFLICT (chain_id, tx_hash, event_index) DO UPDATE
 SET status = EXCLUDED.status,
     block_height = EXCLUDED.block_height,
@@ -380,7 +380,7 @@ WHERE id = $1;
 SELECT transaction_id, chain, address, tx_hash, event_index, memo_type, memo, symbol,
        amount_raw, created_at,
        age::bigint AS age_seconds,
-       case_id, case_status, assigned_admin_id
+       case_id, case_status, assigned_admin_id, muxed_id
 FROM admin_v_reconciliation_queue;
 
 -- name: GetChainSyncForUpdate :one
@@ -502,11 +502,14 @@ WHERE chain_id = $1
   AND block_height <= $2;
 
 -- name: CandidatesForMerkleBatch :many
+-- Only credited deposits: a proof names the customer, so a deposit held for
+-- review waits until staff credit it.
 SELECT t.id, t.chain_id, c.name AS chain_name, t.tx_hash, t.event_index, t.from_address, t.to_address,
        t.amount_raw, t.asset_id, t.status, t.confirmations
 FROM transactions t
 JOIN chains c ON c.id = t.chain_id
 WHERE t.merkle_batch_id IS NULL
+  AND t.deposit_route_id IS NOT NULL
   AND t.status = 'confirmed'
   AND t.confirmations >= c.confirmations_required
 ORDER BY t.created_at ASC
@@ -537,9 +540,10 @@ RETURNING id, merkle_root, tx_count, status, anchor_chain_id, anchor_tx_hash, op
 
 -- name: GetBatchMembersForTree :many
 SELECT t.id, t.chain_id, c.name AS chain_name, t.tx_hash, t.event_index, t.from_address, t.to_address,
-       t.amount_raw, t.asset_id
+       t.amount_raw, t.asset_id, dr.wallet_id
 FROM transactions t
 JOIN chains c ON c.id = t.chain_id
+JOIN deposit_routes dr ON dr.id = t.deposit_route_id
 WHERE t.merkle_batch_id = $1
 ORDER BY t.created_at ASC, t.id ASC;
 
@@ -552,11 +556,11 @@ WHERE id = $1 AND status = 'open'
 RETURNING id, merkle_root, tx_count, status, anchor_chain_id, anchor_tx_hash, opened_at, closed_at, anchored_at, anchor_contract;
 
 -- name: InsertMerkleProof :exec
-INSERT INTO merkle_proofs (merkle_batch_id, transaction_id, proof_path)
-VALUES ($1, $2, $3);
+INSERT INTO merkle_proofs (merkle_batch_id, transaction_id, proof_path, customer_id, salt)
+VALUES ($1, $2, $3, $4, $5);
 
 -- name: GetTransferProof :one
-SELECT p.id, p.merkle_batch_id, p.transaction_id, p.proof_path,
+SELECT p.id, p.merkle_batch_id, p.transaction_id, p.proof_path, p.customer_id, p.salt,
        b.merkle_root, b.status AS batch_status,
        c.name AS anchor_chain, b.anchor_tx_hash, b.anchor_contract
 FROM merkle_proofs p

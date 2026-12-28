@@ -127,8 +127,10 @@ Deposits bundled in settlement batches are committed to cryptographic Merkle tre
 
 A transfer's leaf digest is deterministic:
 ```
-leaf = SHA-256("<chain>|<tx_hash>|<event_index>|<from>|<to>|<amount_raw>|<asset_id>")
+leaf = SHA-256("<chain>|<tx_hash>|<event_index>|<from>|<to>|<amount_raw>|<asset_id>|<customer_id>|<salt>")
 ```
+`customer_id` is the wallet the deposit was credited to, so a proof cannot be claimed for anyone else. `salt` is random per deposit, which keeps the customer from being guessed. Both come with the proof.
+
 *Block coordinates are omitted so proofs remain valid across block re-organizations.*
 
 ### End-to-End Verification
@@ -144,7 +146,7 @@ const proof = await inlet.transfers.proof(transferId);
 
 // 2. Verify leaf computation and fold sibling proof path up to root
 const isValid = await verifyTransferProof(
-  transfer,
+  { ...transfer, ...proof }, // the proof adds customerId and salt
   proof.proofPath,
   proof.merkleRoot,
 );
@@ -155,8 +157,8 @@ if (!isValid) {
 
 console.log("Transfer cryptographically verified against root:", proof.merkleRoot);
 
-// 3. Anchor Check (Milestone 2)
-// Confirm proof.merkleRoot on-chain at proof.anchorTxHash on proof.anchorChain
+// 3. Confirm the root was published: call `verify` on the contract at
+//    proof.anchorContract. The project README has a ready-made command.
 ```
 
 ---

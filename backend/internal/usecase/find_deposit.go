@@ -119,9 +119,13 @@ func (f *DepositFinder) find(ctx context.Context, userID, environment, txHash st
 // was sent. Nobody can have been given a memo before its route existed, so a
 // newer route matching an old payment is a coincidence. Memos are sequential,
 // so crediting it would also let a customer create routes until one matched
-// somebody else's old payment. Such payments stay unrouted for staff.
+// somebody else's old payment. Such payments stay unrouted for staff, as do
+// payments that name two customers.
 func (f *DepositFinder) record(ctx context.Context, transfers []entity.Transfer, sentAt time.Time) error {
 	for i, t := range transfers {
+		if t.ConflictingCustomer() {
+			continue
+		}
 		routeID, err := f.store.RouteAt(ctx, t.MonitoredAccountID, t.MemoType, t.Memo, sentAt)
 		if err != nil {
 			return fmt.Errorf("resolve route for %s#%d: %w", t.TxHash, t.EventIndex, err)

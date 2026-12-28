@@ -1,7 +1,8 @@
 /**
  * Client-side Merkle proof verification (IMPLEMENTATION.md §7, FR-MRK-2/3).
  *
- * leaf  = SHA-256("<chain>|<tx_hash>|<event_index>|<from>|<to>|<amount_raw>|<asset_id>")
+ * leaf  = SHA-256("<chain>|<tx_hash>|<event_index>|<from>|<to>|<amount_raw>|<asset_id>|<customer_id>|<salt>")
+ *         (proofs issued before customers were included end at <asset_id>)
  * node  = SHA-256(rawBytes(left) || rawBytes(right))   — raw digests, not hex text
  * Odd nodes promote (no duplication). Block coordinates are deliberately NOT
  * part of the leaf, so post-anchor re-mines cannot invalidate proofs.
@@ -21,6 +22,10 @@ export interface LeafFields {
   /** Base-unit decimal string, exactly as stored/returned by the API. */
   amountRaw: string;
   assetId: string;
+  /** The wallet the deposit was credited to. From the proof, with `salt`. */
+  customerId?: string;
+  /** Random per deposit, so the customer cannot be guessed. From the proof. */
+  salt?: string;
 }
 
 function hexToBytes(hex: string): Uint8Array {
@@ -45,8 +50,10 @@ async function sha256Hex(data: Uint8Array): Promise<string> {
 export async function computeLeaf(f: LeafFields): Promise<string> {
   const from = f.fromAddress ?? f.from ?? "";
   const to = f.toAddress ?? f.to ?? "";
-  const preimage = [f.chain, f.txHash, String(f.eventIndex), from, to, f.amountRaw, f.assetId].join("|");
-  return sha256Hex(new TextEncoder().encode(preimage));
+  if (!f.customerId !== !f.salt) throw new Error("merkle: customerId and salt must be given together");
+  const parts = [f.chain, f.txHash, String(f.eventIndex), from, to, f.amountRaw, f.assetId];
+  if (f.customerId && f.salt) parts.push(f.customerId, f.salt);
+  return sha256Hex(new TextEncoder().encode(parts.join("|")));
 }
 
 /**

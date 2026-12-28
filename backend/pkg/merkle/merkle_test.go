@@ -15,11 +15,11 @@ import (
 // IMPLEMENTATION.md §7 (3 leaves; odd node promotes; interior nodes hash raw
 // 32-byte digests). Locks this implementation to the spec, not to itself.
 const (
-	L0   = "f5a6d26ec98c0c00df09aaef6843e34230009d7122d5b673d2598062009c0a30"
+	L0   = "4c0ce30bbc501800887c3128cda0bbde5c548347cd02af7a10598a8b187c77d8"
 	L1   = "3c40f33a87146561e3ed59b1ab191c99e048d22e8e8d8998acd3ec06cb408f9c"
 	L2   = "d16053473bd4017240fa67486db84c3b9dff82fab4ab6d500504888c6772d68f"
-	H01  = "11843697b5b87d49046377a0d30e0ecf017b61a0056b63e1672f658244b87f9d"
-	ROOT = "0060f125fb21b56e0cd7a395f934e8b4b29299a0aa66717b69f4dc9627e72237"
+	H01  = "580f58f045802bf40338785dcf527837c5e20328167405a2238d23959826db3c"
+	ROOT = "e27941c88c096f64b19f53ced411a375eb13150549e7111cf8a7ba9f57c52ecd"
 )
 
 var T0 = merkle.LeafFields{
@@ -30,6 +30,8 @@ var T0 = merkle.LeafFields{
 	ToAddress:   "GBBB",
 	AmountRaw:   "10000000",
 	AssetID:     "asset-xlm",
+	CustomerID:  "customer-ada",
+	Salt:        "00112233445566778899aabbccddeeff",
 }
 
 func TestComputeLeaf_MatchesIndependentFixture(t *testing.T) {
@@ -123,6 +125,13 @@ func TestVerifyProof_TamperingDetected(t *testing.T) {
 	ok, err = merkle.VerifyTransferProof(tamperedT0, proofL0, ROOT)
 	require.NoError(t, err)
 	assert.False(t, ok)
+
+	// 4. Same deposit, claimed for another customer
+	otherCustomer := T0
+	otherCustomer.CustomerID = "customer-bob"
+	ok, err = merkle.VerifyTransferProof(otherCustomer, proofL0, ROOT)
+	require.NoError(t, err)
+	assert.False(t, ok)
 }
 
 func TestProperty_OddAndEvenTreeSizes(t *testing.T) {
@@ -156,6 +165,8 @@ func TestProperty_OrphanThenReMine_DoesNotChangeLeaf(t *testing.T) {
 		ToAddress:   "0x2222222222222222222222222222222222222222",
 		AmountRaw:   "5000000000000000000",
 		AssetID:     "asset-eth-usdc",
+		CustomerID:  "customer-ada",
+		Salt:        "00",
 	}
 
 	leafBeforeReMine := merkle.ComputeLeaf(origTransfer)

@@ -67,6 +67,10 @@ export interface TransferProof {
   transferId: string;
   merkleRoot: string;
   proofPath: ProofPathEntry[];
+  /** The wallet the deposit was credited to. Absent on proofs issued before this was recorded. */
+  customerId?: string;
+  /** Random value hashed with the customer. Share it only with people who may see this deposit. */
+  salt?: string;
   anchorChain?: string | null;
   anchorTxHash?: string | null;
   /** Soroban proof registry holding the root; call its `verify` to check independently. */

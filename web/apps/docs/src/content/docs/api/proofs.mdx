@@ -14,8 +14,11 @@ to.
     transferId: { type: "string", description: "The transfer this proof is for." },
     merkleRoot: { type: "string", description: "Hex root of the settlement batch." },
     proofPath: { type: "ProofPathEntry[]", description: "Sibling digests from leaf to root." },
+    customerId: { type: "string", description: "Wallet the deposit was credited to. Absent on proofs issued before customers were included." },
+    salt: { type: "string", description: "Random value hashed with the customer. Share it only with people who may see this deposit." },
     anchorChain: { type: "string | null", description: "Chain the root was anchored to, if anchored." },
     anchorTxHash: { type: "string | null", description: "Transaction that anchored the root, if anchored." },
+    anchorContract: { type: "string | null", description: "Soroban contract holding the root, if anchored." },
   }}
 />
 
@@ -36,6 +39,8 @@ Each entry in `proofPath` is a sibling on the way up the tree:
     { "hash": "1b6d3f0a7c4e9b2d...", "position": "right" },
     { "hash": "5f8a1c6e0d3b6a9c...", "position": "left" }
   ],
+  "customerId": "2a2629b7-9f92-4675-b608-f660419bb6de",
+  "salt": "c5693a77641885ea04a77cdb9d90e217",
   "anchorChain": "stellar",
   "anchorTxHash": "GA7QYN...VSGZ"
 }
@@ -63,7 +68,7 @@ const transfer = await inlet.transfers.get("txn_9f2a41");
 const proof = await inlet.transfers.proof("txn_9f2a41");
 
 const valid = await verifyTransferProof(
-  transfer,
+  { ...transfer, ...proof },
   proof.proofPath,
   proof.merkleRoot,
 );

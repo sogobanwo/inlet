@@ -50,7 +50,7 @@ func TestExplain_HotQueriesStayOnTheirIndexes(t *testing.T) {
 	insertArgs := []any{
 		ch.id, r.accountID, r.id, ch.assetID,
 		fmt.Sprintf("explain-%d", time.Now().UnixNano()), 0, nil, fromAddr, toAddr,
-		"id", r.memo, "1000000", "confirmed", tip, "explain-hash", 1,
+		"id", r.memo, "1000000", "confirmed", tip, "explain-hash", 1, nil,
 	}
 
 	checks := []planCheck{

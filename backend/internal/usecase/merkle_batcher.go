@@ -2,6 +2,8 @@ package usecase
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -103,8 +105,18 @@ func (b *MerkleBatcher) CloseOpenBatch(ctx context.Context) (string, string, int
 		return "", "", 0, nil
 	}
 
+	if len(members) != txCount {
+		return "", "", 0, fmt.Errorf("batch %s has %d members but %d are credited to a customer", batchID, txCount, len(members))
+	}
+
 	leafHexes := make([]string, len(members))
+	salts := make([]string, len(members))
 	for i, m := range members {
+		salt := make([]byte, 16)
+		if _, err := rand.Read(salt); err != nil {
+			return "", "", 0, fmt.Errorf("generate salt: %w", err)
+		}
+		salts[i] = hex.EncodeToString(salt)
 		leafHexes[i] = merkle.ComputeLeaf(merkle.LeafFields{
 			Chain:       m.ChainName,
 			TxHash:      m.TxHash,
@@ -113,6 +125,8 @@ func (b *MerkleBatcher) CloseOpenBatch(ctx context.Context) (string, string, int
 			ToAddress:   m.ToAddress,
 			AmountRaw:   m.AmountRaw,
 			AssetID:     m.AssetID,
+			CustomerID:  m.CustomerID,
+			Salt:        salts[i],
 		})
 	}
 
@@ -121,16 +135,16 @@ func (b *MerkleBatcher) CloseOpenBatch(ctx context.Context) (string, string, int
 		return "", "", 0, fmt.Errorf("build tree: %w", err)
 	}
 
-	proofJSONs := make(map[string][]byte, len(members))
+	stored := make(map[string]MerkleProof, len(members))
 	for i, m := range members {
 		pj, err := json.Marshal(proofs[i])
 		if err != nil {
 			return "", "", 0, fmt.Errorf("marshal proof for %s: %w", m.ID, err)
 		}
-		proofJSONs[m.ID] = pj
+		stored[m.ID] = MerkleProof{Path: pj, CustomerID: m.CustomerID, Salt: salts[i]}
 	}
 
-	if err := tx.CloseBatch(ctx, batchID, root, proofJSONs); err != nil {
+	if err := tx.CloseBatch(ctx, batchID, root, stored); err != nil {
 		return "", "", 0, fmt.Errorf("close batch: %w", err)
 	}
 

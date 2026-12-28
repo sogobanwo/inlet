@@ -2245,6 +2245,10 @@ const docTemplate = `{
                 "anchorTxHash": {
                     "type": "string"
                 },
+                "customerId": {
+                    "description": "CustomerID is the wallet the deposit was credited to when the batch\nclosed, and Salt the random value hashed with it. Both are absent on\nproofs issued before customers were included.",
+                    "type": "string"
+                },
                 "merkleRoot": {
                     "type": "string"
                 },
@@ -2253,6 +2257,9 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/github_com_jes-labs_inlet_internal_entity.ProofPathEntry"
                     }
+                },
+                "salt": {
+                    "type": "string"
                 },
                 "transferId": {
                     "type": "string"
@@ -2573,6 +2580,10 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "memo_type": {
+                    "type": "string"
+                },
+                "muxed_id": {
+                    "description": "MuxedID is the customer ID inside a Stellar M-address. If it differs from\nthe memo, the payment names two customers.",
                     "type": "string"
                 },
                 "symbol": {

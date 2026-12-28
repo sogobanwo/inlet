@@ -71,13 +71,14 @@ func TestAnchorPending_RecordsAnchorAndNotifies(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "anchor-tx", *proof.AnchorTxHash)
 	require.Equal(t, "CCONTRACT", *proof.AnchorContract)
+	require.Equal(t, cf.WalletID, *proof.CustomerID)
 	path := make([]merkle.ProofPathEntry, len(proof.ProofPath))
 	for i, p := range proof.ProofPath {
 		path[i] = merkle.ProofPathEntry{Hash: p.Hash, Position: p.Position}
 	}
 	ok, err := merkle.VerifyTransferProof(merkle.LeafFields{
 		Chain: chainName(t, db, cf.ChainID), TxHash: hash, FromAddress: "GFROM", ToAddress: "GTO",
-		AmountRaw: "10000000", AssetID: cf.AssetID,
+		AmountRaw: "10000000", AssetID: cf.AssetID, CustomerID: cf.WalletID, Salt: *proof.Salt,
 	}, path, proof.MerkleRoot)
 	require.NoError(t, err)
 	require.True(t, ok)

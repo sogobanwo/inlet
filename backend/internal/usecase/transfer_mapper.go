@@ -51,7 +51,7 @@ func (m *TransferMapper) MapBlock(ctx context.Context, block adapters.Block) ([]
 		tr := entity.Transfer{
 			ChainID: m.chainID, MonitoredAccountID: *acctID, AssetID: assetID,
 			TxHash: t.TxHash, EventIndex: t.EventIndex, OuterTxHash: t.OuterTxHash,
-			From: t.From, To: t.To, MemoType: t.MemoType, Memo: t.Memo,
+			From: t.From, To: t.To, MemoType: t.MemoType, Memo: t.Memo, MuxedID: t.MuxedID,
 			AmountRaw: t.AmountRaw.String(), BlockHeight: &blockHeight, BlockHash: &blockHash,
 		}
 		// Finality-depth <= 1 adapters only emit final data: insert confirmed.

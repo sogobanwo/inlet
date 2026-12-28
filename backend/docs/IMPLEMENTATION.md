@@ -176,15 +176,18 @@ Never accept user-supplied memos in v1; never re-issue a memo whose route has hi
 
 ## 7. Merkle Batching & Anchoring (P1; FR-MRK-1..3)
 
-**Membership:** only transfers at finality (`confirmed`, `confirmations ≥ confirmations_required`) join the open batch; the batcher stamps `merkle_batch_id` and increments `tx_count`.
+**Membership:** only transfers at finality (`confirmed`, `confirmations ≥ confirmations_required`) that are credited to a customer (`deposit_route_id` set) join the open batch; the batcher stamps `merkle_batch_id` and increments `tx_count`.
 
 **Leaf (deterministic, reorg-safe):**
 
 ```
 leaf = SHA-256( chain.name || "|" || tx_hash || "|" || event_index || "|" ||
                 from_address || "|" || to_address || "|" ||
-                amount_raw || "|" || asset.id )        # UTF-8, no trailing sep
+                amount_raw || "|" || asset.id || "|" ||
+                wallet.id || "|" || salt )             # UTF-8, no trailing sep
 ```
+
+`wallet.id` is the customer credited. `salt` is 16 random bytes (hex) per transfer: every other field is public or guessable, so without it a sibling hash would let anyone test guesses about who was credited. Both are copied to `merkle_proofs` at close. Proofs from before migration 20 have neither and end at `asset.id`.
 
 Block coordinates are deliberately excluded: a post-anchor re-mine changes `block_height`/`block_hash` but not the leaf, so issued proofs survive (FR-MRK-3). Interior nodes: `SHA-256(left || right)`; odd node promotes.
 

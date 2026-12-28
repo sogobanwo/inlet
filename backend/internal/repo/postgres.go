@@ -127,6 +127,7 @@ func (b *postgresBlockTx) InsertTransfer(ctx context.Context, t entity.Transfer)
 		BlockHeight:        toNullI64(t.BlockHeight),
 		BlockHash:          toNull(t.BlockHash),
 		Confirmations:      int32(t.Confirmations),
+		MuxedID:            toNull(t.MuxedID),
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil // ON CONFLICT DO NOTHING idempotent replay (FR-ING-1)
@@ -232,14 +233,14 @@ func (p *Postgres) InsertTransfer(ctx context.Context, t entity.Transfer) (bool,
 		INSERT INTO transactions (
 			chain_id, monitored_account_id, deposit_route_id, asset_id,
 			tx_hash, event_index, outer_tx_hash, from_address, to_address,
-			memo_type, memo, amount_raw, status, block_height, block_hash)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+			memo_type, memo, amount_raw, status, block_height, block_hash, muxed_id)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
 		ON CONFLICT (chain_id, tx_hash, event_index) DO NOTHING
 		RETURNING id`,
 		t.ChainID, t.MonitoredAccountID, toNull(t.DepositRouteID), t.AssetID,
 		t.TxHash, t.EventIndex, toNull(t.OuterTxHash), t.From, t.To,
 		toNull(t.MemoType), toNull(t.Memo), t.AmountRaw, t.Status,
-		toNullI64(t.BlockHeight), toNull(t.BlockHash),
+		toNullI64(t.BlockHeight), toNull(t.BlockHash), toNull(t.MuxedID),
 	).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil // conflict: already ingested
@@ -1562,7 +1563,7 @@ func (p *Postgres) ListReconciliationQueue(ctx context.Context) ([]entity.Reconc
 		items[i] = entity.ReconciliationQueueItem{
 			TransactionID: r.TransactionID.String(), Chain: r.Chain, Address: r.Address,
 			TxHash: r.TxHash, EventIndex: int(r.EventIndex),
-			MemoType: fromNull(r.MemoType), Memo: fromNull(r.Memo),
+			MemoType: fromNull(r.MemoType), Memo: fromNull(r.Memo), MuxedID: fromNull(r.MuxedID),
 			Symbol: r.Symbol, AmountRaw: r.AmountRaw, CreatedAt: r.CreatedAt, AgeSeconds: int(r.AgeSeconds),
 		}
 		if r.CaseID.Valid {
@@ -1903,12 +1904,13 @@ func (b *postgresMerkleBatchTx) GetBatchMembers(ctx context.Context, batchID str
 			ToAddress:   r.ToAddress,
 			AmountRaw:   r.AmountRaw,
 			AssetID:     r.AssetID.String(),
+			CustomerID:  r.WalletID.String(),
 		}
 	}
 	return members, nil
 }
 
-func (b *postgresMerkleBatchTx) CloseBatch(ctx context.Context, batchID string, root string, proofs map[string][]byte) error {
+func (b *postgresMerkleBatchTx) CloseBatch(ctx context.Context, batchID string, root string, proofs map[string]usecase.MerkleProof) error {
 	bUUID, err := uuid.Parse(batchID)
 	if err != nil {
 		return fmt.Errorf("invalid batch id %q: %w", batchID, err)
@@ -1921,15 +1923,21 @@ func (b *postgresMerkleBatchTx) CloseBatch(ctx context.Context, batchID string, 
 		return fmt.Errorf("close batch: %w", err)
 	}
 
-	for txIDStr, proofJSON := range proofs {
+	for txIDStr, proof := range proofs {
 		txUUID, err := uuid.Parse(txIDStr)
 		if err != nil {
 			return fmt.Errorf("invalid tx id %q in proofs: %w", txIDStr, err)
 		}
+		customer, err := uuid.Parse(proof.CustomerID)
+		if err != nil {
+			return fmt.Errorf("invalid customer id %q in proofs: %w", proof.CustomerID, err)
+		}
 		if err := b.q.InsertMerkleProof(ctx, sqlcgen.InsertMerkleProofParams{
 			MerkleBatchID: bUUID,
 			TransactionID: txUUID,
-			ProofPath:     proofJSON,
+			ProofPath:     proof.Path,
+			CustomerID:    uuid.NullUUID{UUID: customer, Valid: true},
+			Salt:          sql.NullString{String: proof.Salt, Valid: true},
 		}); err != nil {
 			return fmt.Errorf("insert merkle proof for %s: %w", txIDStr, err)
 		}
@@ -2091,6 +2099,10 @@ func (p *Postgres) GetTransferProof(ctx context.Context, transferID, userID, env
 		TransferID: row.TransactionID.String(),
 		MerkleRoot: row.MerkleRoot.String,
 		ProofPath:  proofPath,
+	}
+	if row.CustomerID.Valid && row.Salt.Valid {
+		customer := row.CustomerID.UUID.String()
+		result.CustomerID, result.Salt = &customer, &row.Salt.String
 	}
 	if row.AnchorChain.Valid {
 		result.AnchorChain = &row.AnchorChain.String
