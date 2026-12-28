@@ -45,6 +45,7 @@ func NewRouter(l *slog.Logger, h *Handlers, admin *AdminHandlers, validateSessio
 		v1.GET("/transfers", h.listTransfers)
 		v1.GET("/transfers/:id", h.getTransfer)
 		v1.GET("/transfers/:id/proof", h.getProof)
+		v1.POST("/deposits/find", h.findDeposit)
 		v1.GET("/analytics/volume", h.getVolumeAnalytics)
 		v1.POST("/wallets/:id/deposit-routes", h.createDepositRoute)
 		v1.DELETE("/deposit-routes/:id", h.deactivateDepositRoute)

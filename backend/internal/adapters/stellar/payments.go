@@ -34,29 +34,41 @@ func (a *Adapter) ledgerTransfers(client *horizonclient.Client, ledger horizon.L
 			return nil, fmt.Errorf("ledger %d payments: %w", ledger.Sequence, err)
 		}
 		records := page.Embedded.Records
-		for _, op := range records {
-			tx := op.GetBase().Transaction
-			if tx == nil {
-				return nil, fmt.Errorf("ledger %d: operation %s has no joined transaction", ledger.Sequence, op.GetID())
-			}
-			index, err := operationIndex(op)
-			if err != nil {
-				return nil, err
-			}
-			parsed, err := a.ParseOperations(*tx, []operations.Operation{op}, int64(ledger.Sequence), ledger.Hash)
-			if err != nil {
-				return nil, fmt.Errorf("ledger %d: %w", ledger.Sequence, err)
-			}
-			for i := range parsed {
-				parsed[i].EventIndex = index
-			}
-			transfers = append(transfers, parsed...)
+		parsed, err := a.parsePayments(records, ledger)
+		if err != nil {
+			return nil, err
 		}
+		transfers = append(transfers, parsed...)
 		if len(records) < paymentsPageLimit {
 			return transfers, nil
 		}
 		request.Cursor = records[len(records)-1].PagingToken()
 	}
+}
+
+// parsePayments converts payments of one ledger, each joined with its
+// transaction, into transfers.
+func (a *Adapter) parsePayments(records []operations.Operation, ledger horizon.Ledger) ([]adapters.Transfer, error) {
+	var transfers []adapters.Transfer
+	for _, op := range records {
+		tx := op.GetBase().Transaction
+		if tx == nil {
+			return nil, fmt.Errorf("ledger %d: operation %s has no joined transaction", ledger.Sequence, op.GetID())
+		}
+		index, err := operationIndex(op)
+		if err != nil {
+			return nil, err
+		}
+		parsed, err := a.ParseOperations(*tx, []operations.Operation{op}, int64(ledger.Sequence), ledger.Hash)
+		if err != nil {
+			return nil, fmt.Errorf("ledger %d: %w", ledger.Sequence, err)
+		}
+		for i := range parsed {
+			parsed[i].EventIndex = index
+		}
+		transfers = append(transfers, parsed...)
+	}
+	return transfers, nil
 }
 
 // operationIndex returns the operation's zero-based position in its

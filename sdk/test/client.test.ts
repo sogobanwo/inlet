@@ -241,3 +241,23 @@ test("transfers decode the wire format the Go API emits, and prove", async (t) =
     .digest("hex");
   assert.equal(await verifyTransferProof(got, [], root), true);
 });
+
+test("deposits.find sends the hash and decodes the result", async (t) => {
+  let seen = "";
+  const srv = createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    seen = `${req.method} ${req.url} ${body}`;
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify({ status: "credited", data: [{ id: "t-1", tx_hash: "ab", amount_raw: "25000000" }] }));
+  });
+  t.after(() => srv.close());
+  const inlet = new InletClient({ apiKey: "k", baseUrl: await listen(srv) });
+
+  const found = await inlet.deposits.find("ab");
+
+  assert.equal(seen, 'POST /v1/deposits/find {"chain":"stellar","tx_hash":"ab"}');
+  assert.equal(found.status, "credited");
+  assert.equal(found.transfers[0]?.txHash, "ab");
+  assert.equal(found.transfers[0]?.amountRaw, "25000000");
+});

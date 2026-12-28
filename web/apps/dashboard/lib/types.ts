@@ -43,6 +43,12 @@ export interface Transfer {
   created_at: string;
 }
 
+/** POST /v1/deposits/find. `data` is empty when unrouted. */
+export interface FoundDeposit {
+  status: "credited" | "unrouted";
+  data: Transfer[];
+}
+
 /** GET /v1/transfers/:id/proof is the API's one camelCase response. */
 export interface TransferProof {
   transferId: string;

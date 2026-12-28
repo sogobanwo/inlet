@@ -4,8 +4,13 @@ package adapters
 
 import (
 	"context"
+	"errors"
 	"math/big"
 )
+
+// ErrTransactionNotFound means the chain has no successful transaction with
+// the requested hash.
+var ErrTransactionNotFound = errors.New("transaction not found")
 
 type AssetRef struct {
 	Symbol           string

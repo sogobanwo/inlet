@@ -15,6 +15,7 @@ import (
 	_ "github.com/lib/pq"
 
 	"github.com/jes-labs/inlet/config"
+	"github.com/jes-labs/inlet/internal/adapters/stellar"
 	ctrl "github.com/jes-labs/inlet/internal/controller/http"
 	"github.com/jes-labs/inlet/internal/repo"
 	"github.com/jes-labs/inlet/internal/usecase"
@@ -29,7 +30,8 @@ func Run(cfg *config.Config, l *slog.Logger) error {
 	defer func() { _ = db.Close() }()
 
 	store := repo.NewPostgres(db)
-	handlers := &ctrl.Handlers{Store: store, Lists: store}
+	finder := usecase.NewDepositFinder(stellar.New(cfg.Stellar.HorizonURLs), store, store, l)
+	handlers := &ctrl.Handlers{Store: store, Lists: store, Finder: finder}
 
 	adminSvc := usecase.NewAdminService(store, store, l) // store satisfies both AdminCredentialStore and AdminSessionStore
 	adminHandlers := &ctrl.AdminHandlers{Auth: adminSvc, Tx: store, Reader: store}

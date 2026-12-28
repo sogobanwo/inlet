@@ -89,6 +89,16 @@ export interface ListTransfersParams {
   offset?: number;
 }
 
+export interface FoundDeposit {
+  /**
+   * "credited": the deposit is yours, see `transfers`.
+   * "unrouted": it was recorded, but staff must work out whose it is.
+   */
+  status: "credited" | "unrouted";
+  /** Empty when unrouted. */
+  transfers: Transfer[];
+}
+
 export interface WebhookTransferData {
   transferId: string;
   chain: string;

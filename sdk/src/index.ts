@@ -17,6 +17,7 @@ export { formatBaseUnits, parseToBaseUnits } from "./amounts.js";
 export type {
   CreateDepositRouteParams,
   DepositRoute,
+  FoundDeposit,
   ListTransfersParams,
   MemoType,
   ProofPathEntry,

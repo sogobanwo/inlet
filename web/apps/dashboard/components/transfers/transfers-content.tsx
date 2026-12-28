@@ -6,6 +6,7 @@ import { QueryState } from "@/components/ui/query-state";
 import { PAGE_SIZE, useTransfers } from "@/lib/api";
 import type { TransferStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { FindDeposit } from "./find-deposit";
 import { TransferTable } from "./transfer-table";
 
 const statuses: { label: string; value?: TransferStatus }[] = [
@@ -31,7 +32,11 @@ export function TransfersContent({ initialMemo }: { initialMemo: string }) {
 
   return (
     <>
-      <PageHeader title="Transfers" sub="Deposits credited to your routes. New ones appear by themselves." />
+      <PageHeader
+        title="Transfers"
+        sub="Deposits credited to your routes. New ones appear by themselves."
+        action={<FindDeposit />}
+      />
 
       <div className="flex flex-wrap items-center gap-2">
         {statuses.map((s) => (

@@ -4,8 +4,8 @@ description: List and retrieve detected transfers, and fetch a settled transfer'
 ---
 
 A transfer is a deposit Inlet has detected, with its attribution and settlement
-state. Transfers are created by detection, not by you, so this resource is read
-only.
+state. Transfers are created by detection, not by you. If a payment was missed,
+you can ask Inlet to [find it](#find-a-missed-deposit).
 
 ## The transfer object
 
@@ -112,3 +112,51 @@ const proof = await inlet.transfers.proof("txn_9f2a41");
 proof.merkleRoot;  // the batch root
 proof.proofPath;   // sibling digests from leaf to root
 ```
+
+## Find a missed deposit
+
+If a customer paid but no transfer appeared, look the payment up by its
+transaction hash. This recovers payments the live stream never saw, such as
+those sent before Inlet started watching the address.
+
+```http
+POST /v1/deposits/find
+```
+
+<Tabs items={["SDK", "curl"]}>
+<Tab value="SDK">
+
+```ts
+const found = await inlet.deposits.find(txHash);
+
+found.status;     // "credited" or "unrouted"
+found.transfers;  // your transfers in that transaction
+```
+
+</Tab>
+<Tab value="curl">
+
+```bash
+curl -X POST https://api.inlet.dev/v1/deposits/find \
+  -H "Authorization: Bearer $INLET_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"chain":"stellar","tx_hash":"0b34028e..."}'
+```
+
+</Tab>
+</Tabs>
+
+| Result | Meaning |
+| --- | --- |
+| `credited` | The deposit is yours. If it was newly recorded, a `tx.confirmed` webhook follows. |
+| `unrouted` | The payment is recorded, but staff must work out whose it is. |
+| `404` | The transaction doesn't exist, failed, or holds no deposit of yours. |
+| `502` | The lookup couldn't be completed. Try again. |
+
+Repeating a lookup is safe: a deposit is recorded and announced once.
+
+<Callout>
+  A payment sent before its matching deposit route was created is always
+  `unrouted`. The payer can't have been given that memo yet, so the match is a
+  coincidence, and crediting it could pay the wrong customer.
+</Callout>

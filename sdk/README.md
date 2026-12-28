@@ -44,6 +44,10 @@ const page = await inlet.transfers.list({
   status: "confirmed",
 });
 console.log(`Confirmed deposits: ${page.items.length}`);
+
+// 4. A customer says they paid, but nothing arrived? Look it up by hash:
+const found = await inlet.deposits.find(txHash);
+// "credited": found.transfers holds it. "unrouted": waiting for staff review.
 ```
 
 ---

@@ -2,6 +2,7 @@ import { InletApiError } from "./errors.js";
 import type {
   CreateDepositRouteParams,
   DepositRoute,
+  FoundDeposit,
   ListTransfersParams,
   Transfer,
   TransferProof,
@@ -162,6 +163,22 @@ export class InletClient {
     },
     proof: (id: string): Promise<TransferProof> =>
       this.request("GET", `/v1/transfers/${encodeURIComponent(id)}/proof`),
+  };
+
+  readonly deposits = {
+    /**
+     * Looks a transaction up on-chain and records any deposit Inlet missed.
+     * Safe to repeat. Throws a 404 InletApiError if it holds no deposit of yours.
+     */
+    find: async (txHash: string): Promise<FoundDeposit> => {
+      const res = await this.request<{
+        status: FoundDeposit["status"];
+        data: Transfer[];
+      }>("POST", "/v1/deposits/find", {
+        body: { chain: "stellar", tx_hash: txHash },
+      });
+      return { status: res.status, transfers: res.data };
+    },
   };
 
   readonly webhookEndpoints = {

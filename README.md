@@ -100,6 +100,15 @@ curl -X POST localhost:8080/v1/wallets/$WALLET_ID/deposit-routes \
 curl localhost:8080/v1/transfers -H "Authorization: Bearer $KEY"
 ```
 
+If a payment never appears, for example because it was sent before the address
+was watched, look it up by transaction hash. Inlet records it, and credits it if
+its memo's route existed when it was sent; otherwise staff review it:
+
+```sh
+curl -X POST localhost:8080/v1/deposits/find -H "Authorization: Bearer $KEY" \
+  -H 'Content-Type: application/json' -d '{"chain":"stellar","tx_hash":"..."}'
+```
+
 To see it in the dashboard, set `INLET_API_URL`, start it, and sign in with your
 API key:
 

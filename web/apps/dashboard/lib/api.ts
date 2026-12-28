@@ -3,6 +3,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
   DepositRoute,
+  FoundDeposit,
   ProofBatch,
   Transfer,
   TransferProof,
@@ -119,6 +120,10 @@ function useWrite<In, Out>(refresh: string, fn: (input: In) => Promise<Out>) {
 const post = <T>(path: string, body: unknown) =>
   call<T>(path, { method: "POST", body: JSON.stringify(body) });
 
+export const useFindDeposit = () =>
+  useWrite("transfers", (hash: string) =>
+    post<FoundDeposit>("deposits/find", { chain: "stellar", tx_hash: hash }),
+  );
 export const useCreateWallet = () =>
   useWrite("wallets", (label: string) => post<Wallet>("wallets", { label }));
 export const useCreateRoute = () =>

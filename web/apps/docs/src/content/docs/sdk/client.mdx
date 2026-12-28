@@ -55,7 +55,7 @@ await inlet.depositRoutes.deactivate(route.id);
 
 ## transfers
 
-Transfers are read only. They are created by detection.
+Transfers are created by detection.
 
 ```ts
 // list, with optional filters
@@ -70,6 +70,15 @@ const transfer = await inlet.transfers.get("txn_9f2a41");
 // fetch the settlement proof
 const proof = await inlet.transfers.proof("txn_9f2a41");
 ```
+
+## deposits
+
+```ts
+// recover a payment that never appeared, by transaction hash
+const { status, transfers } = await inlet.deposits.find(txHash);
+```
+
+See [Find a missed deposit](/docs/api/transfers#find-a-missed-deposit).
 
 ## webhookEndpoints
 
