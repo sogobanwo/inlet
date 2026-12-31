@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
-import { Container, Eyebrow } from "@/components/ui/primitives";
+import { ButtonLink, Container, Eyebrow } from "@/components/ui/primitives";
 import { Reveal } from "@/components/ui/reveal";
-import { EarlyAccessForm } from "@/components/company/early-access-form";
+import { cta, repoUrl } from "@/content/site";
 
 export const metadata: Metadata = {
   title: "Company",
@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 const values = [
   {
     title: "Precise",
-    body: "We reconcile ledgers for a living. Every state is explicit; nothing settles on a guess.",
+    body: "Every state is explicit; nothing settles on a guess.",
   },
   {
     title: "Verifiable",
@@ -30,7 +30,7 @@ export default function CompanyPage() {
       <Container className="pb-10 pt-20">
         <Eyebrow className="mb-3.5">Company</Eyebrow>
         <h1 className="mb-[18px] max-w-[15em] font-display text-[clamp(2.5rem,5.5vw,4rem)] leading-[1.04] tracking-[-0.02em] text-ink">
-          Verified wallet infrastructure, built by people who reconcile ledgers
+          Deposits you can verify, built for people who reconcile ledgers
         </h1>
         <p className="max-w-[40em] text-[1.0625rem] leading-relaxed text-muted">
           Money moving on-chain should be as reconcilable as money moving anywhere else, and more
@@ -52,20 +52,22 @@ export default function CompanyPage() {
         </Reveal>
       </Container>
 
-      <section id="early-access" className="scroll-mt-24 border-t border-hair bg-surface">
-        <Container className="grid items-start gap-12 py-16 nav:grid-cols-2">
+      <section id="contact" className="scroll-mt-24 border-t border-hair bg-surface">
+        <Container className="py-16">
           <Reveal>
             <h2 className="mb-3.5 font-display text-[clamp(1.75rem,3.5vw,2.5rem)] tracking-[-0.015em] text-ink">
-              Request early access
+              Get in touch
             </h2>
-            <p className="mb-3 text-base leading-[1.65] text-muted">
-              We are onboarding design partners across exchanges, fintechs, PSPs, and remittance
-              apps. Tell us what you are building and we will get you into a sandbox.
+            <p className="mb-6 max-w-[38em] text-base leading-[1.65] text-muted">
+              Inlet is open source and runs on Stellar testnet today. Try the demo, read the code,
+              or open an issue on GitHub with a question or an idea.
             </p>
-            <div className="font-mono text-[0.8125rem] text-muted">hello@inlet.dev</div>
-          </Reveal>
-          <Reveal delay={0.1}>
-            <EarlyAccessForm />
+            <div className="flex flex-wrap gap-3">
+              <ButtonLink href={`${repoUrl}/issues`}>Open an issue on GitHub ↗</ButtonLink>
+              <ButtonLink href={cta.primary.href} variant="secondary">
+                {cta.primary.label}
+              </ButtonLink>
+            </div>
           </Reveal>
         </Container>
       </section>

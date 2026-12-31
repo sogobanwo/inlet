@@ -80,7 +80,7 @@ const { items } = await inlet.transfers.list({
 <Tab value="curl">
 
 ```bash
-curl "https://api.inlet.dev/v1/transfers?wallet_id=wal_7Qy8Xk2M4p9Lxm4Rt&status=confirmed" \
+curl "https://inlet.thecodedcoder.xyz/v1/transfers?wallet_id=wal_7Qy8Xk2M4p9Lxm4Rt&status=confirmed" \
   -H "Authorization: Bearer $INLET_API_KEY"
 ```
 
@@ -137,7 +137,7 @@ found.transfers;  // your transfers in that transaction
 <Tab value="curl">
 
 ```bash
-curl -X POST https://api.inlet.dev/v1/deposits/find \
+curl -X POST https://inlet.thecodedcoder.xyz/v1/deposits/find \
   -H "Authorization: Bearer $INLET_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"chain":"stellar","tx_hash":"0b34028e..."}'

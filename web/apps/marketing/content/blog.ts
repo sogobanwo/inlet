@@ -94,13 +94,13 @@ export const posts: Post[] = [
       { type: "h2", text: "The leaf" },
       {
         type: "p",
-        text: "Each settled transfer becomes a leaf: a SHA-256 digest over its identifying fields, in a fixed order. Chain, transaction hash, event index, sender, receiver, base-unit amount, and asset. Change any byte and the digest no longer matches.",
+        text: "Each settled transfer becomes a leaf: a SHA-256 digest over its identifying fields, in a fixed order. Chain, transaction hash, event index, sender, receiver, base-unit amount, asset, the customer it was credited to, and a random salt that keeps that customer private. Change any byte and the digest no longer matches.",
       },
       {
         type: "code",
         lines: [
           { t: '// leaf = SHA-256("<chain>|<tx_hash>|<event_index>|', muted: true },
-          { t: '//                <from>|<to>|<amount_raw>|<asset_id>")', muted: true },
+          { t: '//                <from>|<to>|<amount_raw>|<asset_id>|<customer_id>|<salt>")', muted: true },
           { t: "const leaf = await computeLeaf(transferFields);" },
         ],
       },
@@ -150,11 +150,11 @@ export const posts: Post[] = [
     ],
   },
   {
-    slug: "v0-9-signed-webhooks",
+    slug: "signed-webhooks",
     tag: "Changelog",
     date: "May 2026",
     readTime: "2 min read",
-    title: "v0.9: signed webhooks, now replay-protected",
+    title: "Signed webhooks, now replay-protected",
     excerpt:
       "Timestamped HMAC-SHA256 signatures, at-least-once delivery, and a one-call verifier in the SDK.",
     body: [

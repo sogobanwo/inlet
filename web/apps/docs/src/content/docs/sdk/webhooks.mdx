@@ -9,11 +9,12 @@ concept.
 
 ## constructEvent
 
-Verifies the signature and returns the parsed JSON event. Throws
+Verifies the signature and returns the parsed event with camelCase keys
+(`event_type` becomes `eventType`). Throws
 `WebhookVerificationError` on any failure.
 
 ```ts
-import { constructEvent } from "@inlet/sdk";
+import { constructEvent } from "inlet-stellar";
 
 const event = constructEvent(
   rawBody, // string or Uint8Array of the raw request body
@@ -39,7 +40,7 @@ Verifies without parsing. Returns the timestamp on success, throws on failure.
 Use this when you want to parse the body yourself.
 
 ```ts
-import { verifySignature } from "@inlet/sdk";
+import { verifySignature } from "inlet-stellar";
 
 const { timestamp } = verifySignature(rawBody, header, secret, {
   toleranceSeconds: 300,
@@ -63,7 +64,7 @@ These produce a signature. You do not need them to receive webhooks. They are
 useful for testing your handler, or for signing in a compatible service.
 
 ```ts
-import { signatureHeader, signPayload } from "@inlet/sdk";
+import { signatureHeader, signPayload } from "inlet-stellar";
 
 const header = signatureHeader(secret, timestamp, body);
 // "t=1743021600, v1=8c2f4e9a..."

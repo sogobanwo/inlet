@@ -16,10 +16,10 @@ export default function NotFound() {
           Read the docs
         </Link>
         <Link
-          href="https://inlet.dev"
+          href="https://inlet.thecodedcoder.xyz"
           className="inline-flex h-10 items-center rounded-md border border-fd-border px-5 text-sm font-medium transition-colors hover:bg-fd-muted"
         >
-          Back to inlet.dev
+          Back to Inlet
         </Link>
       </div>
     </main>

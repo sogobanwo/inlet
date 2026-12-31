@@ -7,9 +7,9 @@ import { siteDescription } from "@/content/site";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://inlet.dev"),
+  metadataBase: new URL("https://inlet.thecodedcoder.xyz"),
   title: {
-    default: "Inlet · Wallet infrastructure",
+    default: "Inlet · Crypto deposits customers can check",
     template: "%s · Inlet",
   },
   description: siteDescription,

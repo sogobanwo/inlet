@@ -20,26 +20,31 @@ type ListTransfersFilter struct {
 // The JSON names are the public wire format the SDK decodes; fixtures/wire/transfer.json
 // pins them in both test suites.
 type CustomerTransfer struct {
-	ID                 string    `json:"id"`
-	Chain              string    `json:"chain"`
-	MonitoredAccountID string    `json:"monitored_account_id"`
-	DepositRouteID     *string   `json:"deposit_route_id"`
-	AssetID            string    `json:"asset_id"`
-	AssetSymbol        string    `json:"asset_symbol"`
-	AssetDecimals      int       `json:"asset_decimals"`
-	TxHash             string    `json:"tx_hash"`
-	EventIndex         int       `json:"event_index"`
-	OuterTxHash        *string   `json:"outer_tx_hash"`
-	From               string    `json:"from_address"`
-	To                 string    `json:"to_address"`
-	MemoType           *string   `json:"memo_type"`
-	Memo               *string   `json:"memo"`
-	AmountRaw          string    `json:"amount_raw"` // base units as decimal string (uint256-safe)
-	Status             string    `json:"status"`
-	BlockHeight        *int64    `json:"block_height"`
-	BlockHash          *string   `json:"block_hash"`
-	Confirmations      int       `json:"confirmations"`
-	CreatedAt          time.Time `json:"created_at"`
+	ID                 string  `json:"id"`
+	Chain              string  `json:"chain"`
+	MonitoredAccountID string  `json:"monitored_account_id"`
+	DepositRouteID     *string `json:"deposit_route_id"`
+	AssetID            string  `json:"asset_id"`
+	AssetSymbol        string  `json:"asset_symbol"`
+	AssetDecimals      int     `json:"asset_decimals"`
+	// AssetIssuer tells apart tokens that share a symbol. nil = the chain's own coin.
+	AssetIssuer *string `json:"asset_issuer"`
+	// AssetVerified is false until staff approve the token. Anyone can issue a
+	// token called USDC, so never credit an unverified one.
+	AssetVerified bool      `json:"asset_verified"`
+	TxHash        string    `json:"tx_hash"`
+	EventIndex    int       `json:"event_index"`
+	OuterTxHash   *string   `json:"outer_tx_hash"`
+	From          string    `json:"from_address"`
+	To            string    `json:"to_address"`
+	MemoType      *string   `json:"memo_type"`
+	Memo          *string   `json:"memo"`
+	AmountRaw     string    `json:"amount_raw"` // base units as decimal string (uint256-safe)
+	Status        string    `json:"status"`
+	BlockHeight   *int64    `json:"block_height"`
+	BlockHash     *string   `json:"block_hash"`
+	Confirmations int       `json:"confirmations"`
+	CreatedAt     time.Time `json:"created_at"`
 }
 
 // CustomerVolume represents trailing volume analytics for a customer per chain/asset.
@@ -194,6 +199,10 @@ type ReconciliationQueueItem struct {
 	Memo            *string
 	MuxedID         *string // set and different from Memo: the two disagree
 	Symbol          string
+	AssetDecimals   int
+	AssetIssuer     *string
+	AssetVerified   bool
+	From            string
 	AmountRaw       string
 	CreatedAt       time.Time
 	AgeSeconds      int

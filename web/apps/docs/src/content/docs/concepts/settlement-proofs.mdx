@@ -64,7 +64,7 @@ Verification never calls the Inlet API. The verifier recomputes the math from th
 proof alone.
 
 ```ts
-import { verifyTransferProof } from "@inlet/sdk";
+import { verifyTransferProof } from "inlet-stellar";
 
 const transfer = await inlet.transfers.get(transferId);
 const proof = await inlet.transfers.proof(transferId);
@@ -81,7 +81,7 @@ console.log(valid); // true
 If you already have the leaf digest, verify the path directly:
 
 ```ts
-import { computeLeaf, verifyProof } from "@inlet/sdk";
+import { computeLeaf, verifyProof } from "inlet-stellar";
 
 const leaf = await computeLeaf({
   chain: transfer.chain,

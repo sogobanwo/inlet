@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { SigninScreen } from "@/components/auth/signin-screen";
+import { SigninForm } from "@/components/auth/signin-form";
 
 export const metadata: Metadata = { title: "Sign in" };
 
 export default function SigninPage() {
-  return <SigninScreen />;
+  return <SigninForm />;
 }

@@ -12,8 +12,8 @@ export const metadata: Metadata = {
 };
 
 const quickstart = [
-  { n: "1", title: "Install the SDK", code: "npm i @inlet/sdk" },
-  { n: "2", title: "Initialize the client", code: "const inlet = new InletClient({ apiKey });" },
+  { n: "1", title: "Get the SDK (in sdk/)", code: "git clone https://github.com/sogobanwo/inlet" },
+  { n: "2", title: "Initialize the client", code: "const inlet = new InletClient({ apiKey, baseUrl });" },
   { n: "3", title: "Create a wallet and route", code: "await inlet.depositRoutes.create(wallet.id)" },
 ];
 
@@ -138,8 +138,8 @@ export default function DevelopersPage() {
                 <div className="h-2.5" />
                 <div>
                   {"{ "}
-                  <span className="text-code-muted">&quot;event&quot;</span>:{" "}
-                  <span className="text-[#9ec1ff]">&quot;transfer.confirmed&quot;</span>,
+                  <span className="text-code-muted">&quot;event_type&quot;</span>:{" "}
+                  <span className="text-[#9ec1ff]">&quot;tx.confirmed&quot;</span>,
                 </div>
                 <div>
                   {"  "}

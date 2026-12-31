@@ -62,7 +62,7 @@ Verify offline with the SDK. The verifier recomputes the leaf and folds the path
 to the root without calling Inlet.
 
 ```ts
-import { verifyTransferProof } from "@inlet/sdk";
+import { verifyTransferProof } from "inlet-stellar";
 
 const transfer = await inlet.transfers.get("txn_9f2a41");
 const proof = await inlet.transfers.proof("txn_9f2a41");

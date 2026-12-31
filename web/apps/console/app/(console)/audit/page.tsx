@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { AuditContent } from "@/components/audit/audit-content";
+import { AuditScreen } from "@/components/screens/audit";
 
 export const metadata: Metadata = { title: "Audit log" };
 
-export default function AuditPage() {
-  return <AuditContent />;
+export default function Page() {
+  return <AuditScreen />;
 }

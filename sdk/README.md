@@ -1,28 +1,28 @@
-# @inlet/sdk
+# inlet-stellar
 
-Official TypeScript SDK for the Inlet deposit-monitoring platform.
+TypeScript SDK for [Inlet](https://inlet.thecodedcoder.xyz), which detects deposits on Stellar, credits each one to the right customer and publishes proof of it.
 
-Zero runtime dependencies: the HTTP client uses standard global `fetch` (Node 18+ and browsers), webhook signature verification uses `node:crypto`, and Merkle verification uses WebCrypto `subtle` (universal across Node and browser runtimes).
+The hosted API runs on Stellar's **test network**, with test XLM, USDC and EURC.
+
+- No dependencies. Works in Node 18.17 or newer.
+- API client, webhook signature checks, proof checks and exact amounts.
+- ES modules only: use `import`, not `require`.
 
 ## Installation
 
 ```bash
-npm install @inlet/sdk
-# or
-pnpm add @inlet/sdk
+npm install inlet-stellar
 ```
 
 ## Quickstart
 
-Run directly against the Inlet sandbox:
+You need an API key from Inlet. Keep it on your server: anyone who has it can act as you.
 
 ```ts
-import { InletClient } from "@inlet/sdk";
+import { InletClient } from "inlet-stellar";
 
-const inlet = new InletClient({
-  apiKey: process.env.INLET_API_KEY!,
-  baseUrl: process.env.INLET_BASE_URL ?? "http://localhost:8080",
-});
+const inlet = new InletClient({ apiKey: process.env.INLET_API_KEY! });
+// Running Inlet yourself? Pass baseUrl, or set INLET_BASE_URL.
 
 // 1. Create a customer wallet
 const wallet = await inlet.wallets.create({ label: "user-42" });
@@ -72,8 +72,8 @@ X-Inlet-Signature: t=<unix_timestamp>, v1=<hex_hmac_sha256>
 
 ```ts
 import express from "express";
-import { constructEvent, WebhookVerificationError } from "@inlet/sdk";
-import type { WebhookEvent, WebhookTransferData } from "@inlet/sdk";
+import { constructEvent, WebhookVerificationError } from "inlet-stellar";
+import type { WebhookEvent, WebhookTransferData } from "inlet-stellar";
 
 const app = express();
 const webhookSecret = process.env.INLET_WEBHOOK_SECRET!;
@@ -95,7 +95,7 @@ app.post(
       if (event.eventType === "tx.confirmed") {
         const transfer = event.data;
         console.log(`Transfer ${transfer.transferId} confirmed on ${transfer.chain}`);
-        console.log(`Amount: ${transfer.amountRaw} base units`);
+        console.log(`Amount: ${transfer.amountRaw} base units of ${transfer.asset?.symbol}`);
       }
 
       res.status(200).json({ received: true });
@@ -119,6 +119,23 @@ app.listen(3000, () => {
 
 ---
 
+## Check Which Token Arrived
+
+Anyone can issue a token on Stellar and name it `USDC`. The **issuer** is what makes it real, so check it as well as the symbol before you credit anyone:
+
+```ts
+const TEST_USDC = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5"; // Circle, test network
+
+const { asset } = event.data;
+if (asset?.symbol === "USDC" && asset.issuer === TEST_USDC) {
+  // Real test USDC. XLM has issuer null.
+}
+```
+
+Inlet doesn't send `tx.confirmed` for tokens it hasn't verified. They still appear in `transfers.list()`, with `assetVerified: false`. Don't credit those.
+
+---
+
 ## Merkle Proofs Walkthrough (Trust, then Verify)
 
 Deposits bundled in settlement batches are committed to cryptographic Merkle trees. You can independently verify that a specific transfer is included in an anchored Merkle root.
@@ -136,7 +153,7 @@ leaf = SHA-256("<chain>|<tx_hash>|<event_index>|<from>|<to>|<amount_raw>|<asset_
 ### End-to-End Verification
 
 ```ts
-import { InletClient, verifyTransferProof } from "@inlet/sdk";
+import { InletClient, verifyTransferProof } from "inlet-stellar";
 
 const inlet = new InletClient({ apiKey: process.env.INLET_API_KEY! });
 
@@ -170,7 +187,7 @@ Base-unit amounts (`amount_raw`) are returned as decimal **strings** to prevent 
 Never use `parseFloat` or standard JS `Number` for financial amounts. Use the built-in BigInt utilities:
 
 ```ts
-import { formatBaseUnits, parseToBaseUnits } from "@inlet/sdk";
+import { formatBaseUnits, parseToBaseUnits } from "inlet-stellar";
 
 // Convert base units to human-readable strings (trims trailing zeros):
 formatBaseUnits("25000000", 7); // "2.5" (XLM, 7 decimals)
@@ -198,4 +215,4 @@ This package follows [Semantic Versioning 2.0.0](https://semver.org/).
 
 Continuous integration on both the Go backend and this SDK enforces the byte-exact webhook signature fixture and the Merkle specification fixture permanently.
 
-See [VERSIONING.md](./VERSIONING.md) for full details.
+See [VERSIONING.md](https://github.com/sogobanwo/inlet/blob/main/sdk/VERSIONING.md) for full details.

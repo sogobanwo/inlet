@@ -24,7 +24,7 @@ export class ApiError extends Error {
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`/api/inlet/${path}`, init);
-  if (res.status === 401) window.location.assign("/auth");
+  if (res.status === 401) window.location.assign("/signin");
   if (!res.ok) {
     const body = (await res.json().catch(() => null)) as { error?: string } | null;
     throw new ApiError(res.status, body?.error ?? "Something went wrong. Try again.");

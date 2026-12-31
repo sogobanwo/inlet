@@ -14,7 +14,7 @@ export function Topbar() {
   const submitSearch = (e: React.FormEvent) => {
     e.preventDefault();
     const q = query.trim();
-    if (q) router.push(`/transfers?memo=${encodeURIComponent(q)}`);
+    if (q) router.push(`/dashboard/transfers?memo=${encodeURIComponent(q)}`);
   };
 
   return (

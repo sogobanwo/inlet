@@ -7,14 +7,14 @@ import { codeSamples } from "@/content/code-samples";
 import { cta } from "@/content/site";
 import {
   codeSection,
+  demoDeposit,
   finalCta,
   howItWorks,
-  marqueeItems,
   opsTeaser,
   pillars,
   proofStrip,
+  receiptSection,
   stats,
-  testimonial,
 } from "@/content/home";
 
 export function ProofStrip() {
@@ -25,45 +25,11 @@ export function ProofStrip() {
           <span className="text-[1.1rem] text-accent">◆</span>
           {proofStrip.text}
         </div>
-        <div className="font-mono text-[0.8125rem] tabular-nums text-muted">
-          root <span className="text-primary">{proofStrip.root}</span> · verified{" "}
-          <span className="text-ok">✓</span>
-        </div>
+        <a href={proofStrip.href} className="font-mono text-[0.8125rem] tabular-nums text-muted hover:underline">
+          root <span className="text-primary">{proofStrip.root}</span> · see it on Stellar ↗
+        </a>
       </Container>
     </section>
-  );
-}
-
-export function TrustMarquee() {
-  const items = [...marqueeItems, ...marqueeItems];
-  return (
-    <Container className="pb-2 pt-[34px] text-center">
-      <div className="eyebrow mb-5 tracking-[0.14em] text-muted">
-        Building with teams across the on-chain economy
-      </div>
-      <div
-        className="overflow-hidden"
-        style={{
-          maskImage: "linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent)",
-          WebkitMaskImage:
-            "linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent)",
-        }}
-      >
-        <div
-          className="inline-flex gap-14 whitespace-nowrap"
-          style={{ animation: "inlet-marquee 26s linear infinite" }}
-        >
-          {items.map((item, i) => (
-            <span
-              key={`${item}-${i}`}
-              className="text-lg font-semibold tracking-[-0.01em] text-muted opacity-75"
-            >
-              {item}
-            </span>
-          ))}
-        </div>
-      </div>
-    </Container>
   );
 }
 
@@ -194,7 +160,7 @@ export function OpsTeaser() {
         <Reveal delay={0.1}>
           <div className="overflow-hidden rounded-[14px] border border-hair bg-surface">
             <div className="flex items-center justify-between border-b border-hair px-[18px] py-3.5">
-              <span className="text-sm font-semibold text-ink">Reconciliation queue</span>
+              <span className="text-sm font-semibold text-ink">Review queue (example)</span>
               <span className="font-mono text-xs text-muted">{opsTeaser.queue.length} open</span>
             </div>
             {opsTeaser.queue.map((row) => (
@@ -219,22 +185,23 @@ export function OpsTeaser() {
   );
 }
 
-export function Testimonial() {
+export function TryReceipt() {
   return (
     <Container className="pb-20 pt-2">
       <Reveal>
-        <figure className="m-0 rounded-2xl border border-hair bg-surface p-11 text-center">
-          <blockquote className="m-0 mb-6 font-display text-[clamp(1.5rem,3vw,2.25rem)] leading-[1.28] tracking-[-0.01em] text-ink">
-            “{testimonial.quote}”
-          </blockquote>
-          <figcaption className="inline-flex items-center gap-3 text-[0.9375rem] text-muted">
-            <span className="h-9 w-9 rounded-full bg-[var(--primary-soft)]" />
-            <span>
-              <b className="font-semibold text-ink">{testimonial.attribution}</b> ·{" "}
-              {testimonial.detail}
-            </span>
-          </figcaption>
-        </figure>
+        <div className="rounded-2xl border border-hair bg-surface px-6 py-11 text-center sm:px-11">
+          <Eyebrow className="mb-3">{receiptSection.eyebrow}</Eyebrow>
+          <h2 className="display-lg mb-4 text-ink">{receiptSection.title}</h2>
+          <p className="mx-auto mb-7 max-w-[38em] text-base leading-relaxed text-muted">
+            {receiptSection.body}
+          </p>
+          <div className="flex flex-wrap justify-center gap-3">
+            <ButtonLink href={demoDeposit.receipt}>{receiptSection.receiptLabel}</ButtonLink>
+            <ButtonLink href={receiptSection.txHref} variant="secondary">
+              {receiptSection.txLabel} ↗
+            </ButtonLink>
+          </div>
+        </div>
       </Reveal>
     </Container>
   );

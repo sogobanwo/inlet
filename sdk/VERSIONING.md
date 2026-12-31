@@ -1,6 +1,6 @@
 # Versioning Policy
 
-`@inlet/sdk` adheres to [Semantic Versioning 2.0.0](https://semver.org/).
+`inlet-stellar` adheres to [Semantic Versioning 2.0.0](https://semver.org/).
 
 ## Version Semantics
 

@@ -23,7 +23,7 @@ export function AuthCard({ demo }: { demo: boolean }) {
       () => null,
     );
     if (res?.ok) {
-      router.push("/overview");
+      router.push("/dashboard");
       return;
     }
     const answer = (await res?.json().catch(() => null)) as { error?: string } | null;

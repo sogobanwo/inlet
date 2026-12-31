@@ -61,7 +61,7 @@ func TestRoleGating_EveryAdminMutationRoute(t *testing.T) {
 
 	covered := map[string]bool{}
 	for _, r := range engine.Routes() {
-		if !strings.HasPrefix(r.Path, "/admin/") || r.Method == http.MethodGet || r.Path == "/admin/login" {
+		if !strings.HasPrefix(r.Path, "/admin/") || r.Method == http.MethodGet || r.Path == "/admin/login" || r.Path == "/admin/logout" {
 			continue
 		}
 		covered[r.Method+" "+r.Path] = true

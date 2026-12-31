@@ -24,10 +24,10 @@ export default async function Page(props: {
       toc={page.data.toc}
       full={page.data.full}
       editOnGithub={{
-        owner: "jes-labs",
-        repo: "inlet-web",
+        owner: "sogobanwo",
+        repo: "inlet",
         sha: "main",
-        path: `apps/docs/src/content/docs/${page.path}`,
+        path: `web/apps/docs/src/content/docs/${page.path}`,
       }}
     >
       <DocsTitle>{page.data.title}</DocsTitle>

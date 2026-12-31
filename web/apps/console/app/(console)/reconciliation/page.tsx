@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { ReconciliationContent } from "@/components/reconciliation/reconciliation-content";
+import { UnmatchedScreen } from "@/components/screens/unmatched";
 
-export const metadata: Metadata = { title: "Reconciliation" };
+export const metadata: Metadata = { title: "Unmatched deposits" };
 
-export default function ReconciliationPage() {
-  return <ReconciliationContent />;
+export default function Page() {
+  return <UnmatchedScreen />;
 }

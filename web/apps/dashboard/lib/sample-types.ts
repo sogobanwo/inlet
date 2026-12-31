@@ -1,4 +1,4 @@
-// Mirrors @inlet/sdk types; kept local so the app builds without the SDK dist.
+// Mirrors inlet-stellar types; kept local so the app builds without the SDK dist.
 
 export type TransferStatus = "pending" | "confirmed" | "failed" | "orphaned";
 export type MemoType = "text" | "id" | "hash" | "return" | "dest_tag";

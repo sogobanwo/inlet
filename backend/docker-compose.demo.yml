@@ -1,4 +1,5 @@
-# Public demo on one server. Only the dashboard is reachable from outside.
+# Public demo on one server. Only the web pages and the customer API (/v1) are
+# reachable from outside.
 # See "Host the demo" in docs/HOSTING.md.
 services:
   postgres:
@@ -9,7 +10,7 @@ services:
     environment:
       APP_ENV: production
       HTTP_PORT: "8080"
-      # Every dashboard visitor reaches the API from the dashboard's address.
+      # Many visitors reach the API from the dashboard's address.
       RATE_LIMIT_PER_MIN: "5000"
 
   dashboard:
@@ -19,9 +20,48 @@ services:
       args:
         # Customer receipts are only accepted from this contract.
         NEXT_PUBLIC_PROOF_REGISTRY: ${PROOF_REGISTRY:?set PROOF_REGISTRY in .env to your ANCHOR_CONTRACT_ID}
+        MARKETING_URL: http://marketing:3000
+        STORE_URL: http://store:3000
+        CONSOLE_URL: http://console:3000
+        PUBLIC_API_URL: http://api:8080
     environment:
       INLET_API_URL: http://api:8080
       INLET_DEMO_API_KEY: ${INLET_DEMO_API_KEY:-}
+    depends_on: [api, marketing, store, console]
+    restart: unless-stopped
+    networks: [inlet-network]
+
+  # The landing page. The dashboard passes it every path it doesn't serve itself.
+  marketing:
+    build:
+      context: ../web
+      dockerfile: apps/marketing/Dockerfile
+    restart: unless-stopped
+    networks: [inlet-network]
+
+  # The demo shop at /shop. Its orders belong to the demo account, so visitors can
+  # also find them in the dashboard.
+  store:
+    build:
+      context: ..
+      dockerfile: web/apps/store/Dockerfile
+    environment:
+      INLET_API_URL: http://api:8080
+      INLET_API_KEY: ${INLET_DEMO_API_KEY:?set INLET_DEMO_API_KEY in .env}
+      # Webhooks go here. Inlet only sends them to public https addresses.
+      SHOP_PUBLIC_URL: ${SHOP_PUBLIC_URL:-https://${DEMO_DOMAIN}}
+    volumes: [store_data:/data]
+    depends_on: [api]
+    restart: unless-stopped
+    networks: [inlet-network]
+
+  # The staff console at /staff.
+  console:
+    build:
+      context: ../web
+      dockerfile: apps/console/Dockerfile
+    environment:
+      INLET_API_URL: http://api:8080
     depends_on: [api]
     restart: unless-stopped
     networks: [inlet-network]
@@ -37,4 +77,5 @@ services:
     networks: [inlet-network]
 
 volumes:
+  store_data:
   caddy_data:

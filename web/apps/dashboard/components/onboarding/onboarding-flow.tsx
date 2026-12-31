@@ -43,7 +43,7 @@ export function OnboardingFlow() {
 
   const next = () => {
     if (step < 3) setStep((s) => (s + 1) as 2 | 3);
-    else router.push("/overview");
+    else router.push("/dashboard");
   };
 
   return (
@@ -61,7 +61,7 @@ export function OnboardingFlow() {
         <InletWordmark size={28} />
         <div className="flex items-center gap-3.5 text-[0.8125rem] text-muted">
           <span>Step {step} of 3</span>
-          <Link href="/overview" className="transition-colors hover:text-ink">
+          <Link href="/dashboard" className="transition-colors hover:text-ink">
             Skip for now →
           </Link>
         </div>

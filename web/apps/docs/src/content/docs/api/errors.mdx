@@ -36,7 +36,7 @@ when contacting support.
 body.
 
 ```ts
-import { InletApiError } from "@inlet/sdk";
+import { InletApiError } from "inlet-stellar";
 
 try {
   await inlet.wallets.get("wal_does_not_exist");
@@ -58,7 +58,7 @@ raised by `constructEvent` and `verifySignature`. Treat any such error as a
 rejected delivery and respond with `401`.
 
 ```ts
-import { constructEvent, WebhookVerificationError } from "@inlet/sdk";
+import { constructEvent, WebhookVerificationError } from "inlet-stellar";
 
 try {
   const event = constructEvent(rawBody, header, secret);

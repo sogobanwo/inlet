@@ -17,6 +17,7 @@ type Store interface {
 	CreateWallet(ctx context.Context, userID, environment string, label *string) (entity.Wallet, error)
 	GetWalletForUser(ctx context.Context, walletID, userID, environment string) (*entity.Wallet, error)
 	CreateDepositRoute(ctx context.Context, walletID, userID, environment, chainName string) (entity.DepositRoute, error)
+	GetDepositRoute(ctx context.Context, routeID, userID, environment string) (entity.DepositRoute, error)
 	DeactivateDepositRoute(ctx context.Context, routeID, userID string) error
 	ListTransfersForCustomer(ctx context.Context, filter entity.ListTransfersFilter) ([]entity.CustomerTransfer, error)
 	GetTransferForCustomer(ctx context.Context, transferID, userID, environment string) (*entity.CustomerTransfer, error)

@@ -408,6 +408,12 @@ func enqueueTransferWebhook(ctx context.Context, q *sqlcgen.Queries, eventType s
 	if err != nil {
 		return fmt.Errorf("resolve transfer %s: %w", transferID, err)
 	}
+	// Anyone can issue a token called USDC. Until staff approve the asset, telling
+	// a customer it was "confirmed" would let them credit a worthless one.
+	// SetAssetApproval sends what was held back.
+	if !row.AssetVerified {
+		return nil
+	}
 
 	payload, err := buildTransferWebhookPayload(eventType, row, walletID)
 	if err != nil {
@@ -442,6 +448,8 @@ type webhookEnvelope struct {
 type webhookAsset struct {
 	Symbol   string `json:"symbol"`
 	Decimals int32  `json:"decimals"`
+	// Issuer is null for the chain's own coin. Symbols are not unique; this is.
+	Issuer *string `json:"issuer"`
 }
 
 type webhookTxData struct {
@@ -476,7 +484,7 @@ func buildTransferWebhookPayload(eventType string, row sqlcgen.TransferByIDRow, 
 			TxHash:         row.TxHash,
 			EventIndex:     row.EventIndex,
 			OuterTxHash:    fromNull(row.OuterTxHash),
-			Asset:          webhookAsset{Symbol: row.AssetSymbol, Decimals: row.AssetDecimals},
+			Asset:          webhookAsset{Symbol: row.AssetSymbol, Decimals: row.AssetDecimals, Issuer: fromNull(row.AssetIssuer)},
 			AmountRaw:      row.AmountRaw,
 			From:           row.FromAddress,
 			To:             row.ToAddress,
@@ -948,6 +956,36 @@ func (p *Postgres) tryCreateDepositRoute(ctx context.Context, accountID, chainID
 	return res, nil
 }
 
+// GetDepositRoute returns ErrRouteNotFound for another customer's route too.
+func (p *Postgres) GetDepositRoute(ctx context.Context, routeID, userID, environment string) (entity.DepositRoute, error) {
+	rid, err := uuid.Parse(routeID)
+	if err != nil {
+		return entity.DepositRoute{}, ErrRouteNotFound
+	}
+	uid, err := uuid.Parse(userID)
+	if err != nil {
+		return entity.DepositRoute{}, fmt.Errorf("invalid user id %q: %w", userID, err)
+	}
+	row, err := p.queries.DepositRouteForUser(ctx, sqlcgen.DepositRouteForUserParams{ID: rid, UserID: uid, Environment: environment})
+	if errors.Is(err, sql.ErrNoRows) {
+		return entity.DepositRoute{}, ErrRouteNotFound
+	}
+	if err != nil {
+		return entity.DepositRoute{}, err
+	}
+	route := entity.DepositRoute{
+		ID: row.ID.String(), MonitoredAccountID: row.MonitoredAccountID.String(), ChainID: row.ChainID.String(),
+		WalletID: row.WalletID.String(), Address: row.Address, Active: row.Active,
+	}
+	if row.MemoType.Valid {
+		route.MemoType = &row.MemoType.String
+	}
+	if row.Memo.Valid {
+		route.Memo = &row.Memo.String
+	}
+	return route, nil
+}
+
 func (p *Postgres) DeactivateDepositRoute(ctx context.Context, routeID, userID string) error {
 	rid, err := uuid.Parse(routeID)
 	if err != nil {
@@ -1033,6 +1071,8 @@ func mapListRowToCustomerTransfer(row sqlcgen.ListTransfersForCustomerRow) entit
 		AssetID:            row.AssetID.String(),
 		AssetSymbol:        row.AssetSymbol,
 		AssetDecimals:      int(row.AssetDecimals),
+		AssetIssuer:        fromNull(row.AssetIssuer),
+		AssetVerified:      row.AssetVerified,
 		TxHash:             row.TxHash,
 		EventIndex:         int(row.EventIndex),
 		From:               row.FromAddress,
@@ -1074,6 +1114,8 @@ func mapGetRowToCustomerTransfer(row sqlcgen.GetTransferForCustomerRow) entity.C
 		AssetID:            row.AssetID.String(),
 		AssetSymbol:        row.AssetSymbol,
 		AssetDecimals:      int(row.AssetDecimals),
+		AssetIssuer:        fromNull(row.AssetIssuer),
+		AssetVerified:      row.AssetVerified,
 		TxHash:             row.TxHash,
 		EventIndex:         int(row.EventIndex),
 		From:               row.FromAddress,
@@ -1564,7 +1606,9 @@ func (p *Postgres) ListReconciliationQueue(ctx context.Context) ([]entity.Reconc
 			TransactionID: r.TransactionID.String(), Chain: r.Chain, Address: r.Address,
 			TxHash: r.TxHash, EventIndex: int(r.EventIndex),
 			MemoType: fromNull(r.MemoType), Memo: fromNull(r.Memo), MuxedID: fromNull(r.MuxedID),
-			Symbol: r.Symbol, AmountRaw: r.AmountRaw, CreatedAt: r.CreatedAt, AgeSeconds: int(r.AgeSeconds),
+			Symbol: r.Symbol, AssetDecimals: int(r.AssetDecimals), AssetIssuer: fromNull(r.AssetIssuer),
+			AssetVerified: r.AssetVerified, From: r.FromAddress,
+			AmountRaw: r.AmountRaw, CreatedAt: r.CreatedAt, AgeSeconds: int(r.AgeSeconds),
 		}
 		if r.CaseID.Valid {
 			s := r.CaseID.UUID.String()

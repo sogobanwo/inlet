@@ -48,6 +48,7 @@ func NewRouter(l *slog.Logger, h *Handlers, admin *AdminHandlers, validateSessio
 		v1.POST("/deposits/find", h.findDeposit)
 		v1.GET("/analytics/volume", h.getVolumeAnalytics)
 		v1.POST("/wallets/:id/deposit-routes", h.createDepositRoute)
+		v1.GET("/deposit-routes/:id", h.getDepositRoute)
 		v1.DELETE("/deposit-routes/:id", h.deactivateDepositRoute)
 		v1.GET("/proof-batches", h.listProofBatches)
 		v1.GET("/webhook-events", h.listWebhookEvents)
@@ -76,6 +77,18 @@ func NewRouter(l *slog.Logger, h *Handlers, admin *AdminHandlers, validateSessio
 			adminAuth.POST("/api-keys", opsOnly, admin.createAPIKey)
 			adminAuth.DELETE("/api-keys/:id", opsOnly, admin.deactivateAPIKey)
 
+			// Staff console
+			adminAuth.GET("/me", allRoles, admin.me)
+			adminAuth.POST("/logout", allRoles, admin.logout)
+			adminAuth.GET("/transfers", allRoles, admin.listStaffTransfers)
+			adminAuth.GET("/transfers/:id/routes", allRoles, admin.listRoutesForTransfer)
+			adminAuth.GET("/audit", allRoles, admin.listAudit)
+			adminAuth.GET("/staff", allRoles, admin.listStaff)
+			adminAuth.GET("/monitored-accounts", allRoles, admin.listMonitoredAccounts)
+			adminAuth.GET("/assets", allRoles, admin.listStaffAssets)
+			adminAuth.POST("/assets/:id/approve", opsOnly, admin.setAssetApproval(true))
+			adminAuth.POST("/assets/:id/withdraw-approval", opsOnly, admin.setAssetApproval(false))
+
 			// Superadmin-only management
 			adminAuth.POST("/staff", superadminOnly, admin.createStaff)
 			adminAuth.DELETE("/staff/:id", superadminOnly, admin.deactivateStaff)
@@ -90,7 +103,9 @@ func NewRouter(l *slog.Logger, h *Handlers, admin *AdminHandlers, validateSessio
 			adminAuth.GET("/chain-health", allRoles, admin.listChainHealth)
 			adminAuth.GET("/webhook-health", allRoles, admin.listWebhookHealth)
 			adminAuth.GET("/customers", allRoles, admin.listCustomers)
+			adminAuth.POST("/customers", opsOnly, admin.createCustomer)
 			adminAuth.GET("/customers/:id", allRoles, admin.getCustomer)
+			adminAuth.GET("/customers/:id/api-keys", allRoles, admin.listAPIKeys)
 			adminAuth.POST("/customers/:id/kyc-status", opsOnly, admin.setCustomerKYCStatus)
 		}
 	}

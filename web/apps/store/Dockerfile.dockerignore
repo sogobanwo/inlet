@@ -1,0 +1,8 @@
+*
+!sdk
+!web
+**/node_modules
+**/.next
+**/dist
+**/.env*
+**/.data

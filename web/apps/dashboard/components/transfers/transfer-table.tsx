@@ -27,9 +27,12 @@ const columns: Column<Transfer>[] = [
     header: "Amount",
     align: "right",
     cell: (t) => (
-      <Mono>
-        {formatAmount(t.amount_raw, t.asset_decimals)} {t.asset_symbol}
-      </Mono>
+      <>
+        <Mono>
+          {formatAmount(t.amount_raw, t.asset_decimals)} {t.asset_symbol}
+        </Mono>
+        {!t.asset_verified && <span className="block text-xs text-err">Unverified token</span>}
+      </>
     ),
   },
   {

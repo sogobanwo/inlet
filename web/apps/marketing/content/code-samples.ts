@@ -8,14 +8,14 @@ export interface CodeSample {
   lines: CodeLine[];
 }
 
-// Snippets mirror the real @inlet/sdk surface (sdk/typescript).
+// Snippets mirror the real inlet-stellar surface (sdk/).
 export const codeSamples: CodeSample[] = [
   {
     label: "Create a route",
     lines: [
-      { t: 'import { InletClient } from "@inlet/sdk";' },
+      { t: 'import { InletClient } from "inlet-stellar";' },
       { t: "" },
-      { t: "const inlet = new InletClient({ apiKey: process.env.INLET_KEY });" },
+      { t: "const inlet = new InletClient({ apiKey, baseUrl });" },
       { t: "" },
       { t: 'const wallet = await inlet.wallets.create({ label: "user-42" });' },
       { t: "// the platform assigns the memo; show it to your user verbatim", muted: true },
@@ -43,7 +43,7 @@ export const codeSamples: CodeSample[] = [
   {
     label: "Verify a webhook",
     lines: [
-      { t: 'import { constructEvent } from "@inlet/sdk";' },
+      { t: 'import { constructEvent } from "inlet-stellar";' },
       { t: "" },
       { t: "export function handler(req, res) {" },
       { t: "  // raw body bytes; HMAC-SHA256, replay-protected", muted: true },
@@ -59,13 +59,13 @@ export const codeSamples: CodeSample[] = [
   {
     label: "Verify a proof",
     lines: [
-      { t: 'import { verifyTransferProof } from "@inlet/sdk";' },
+      { t: 'import { verifyTransferProof } from "inlet-stellar";' },
       { t: "" },
       { t: "const proof = await inlet.transfers.proof(transfer.id);" },
       { t: "" },
       { t: "// recompute the leaf, fold the path, compare the root", muted: true },
       { t: "const valid = await verifyTransferProof(" },
-      { t: "  transfer,        // leaf fields" },
+      { t: "  { ...transfer, customerId: proof.customerId, salt: proof.salt }," },
       { t: "  proof.proofPath," },
       { t: "  proof.merkleRoot," },
       { t: "); // offline, no API call needed", muted: true },

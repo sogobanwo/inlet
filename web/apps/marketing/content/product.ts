@@ -66,7 +66,7 @@ export const stages: Stage[] = [
     id: "prove",
     n: "04",
     title: "Prove",
-    body: "Each settled transfer is committed to a Merkle tree. The proof exports with the transfer as a leaf, a path, and a root, and verifies offline with the open SDK. Do not trust the ledger; verify it.",
+    body: "Each settled transfer, and the customer it was credited to, is committed to a Merkle tree whose root is published to a Soroban contract. The customer gets a receipt link and checks it against Stellar, with no account. Teams can also verify offline with the open SDK.",
     artifact: {
       title: "merkle proof",
       rows: [
@@ -85,7 +85,7 @@ export const stages: Stage[] = [
     artifact: {
       title: "signed webhook",
       rows: [
-        { k: "event", v: "transfer.confirmed", tone: "primary" },
+        { k: "event_type", v: "tx.confirmed", tone: "primary" },
         { k: "x-inlet-signature", v: "t=1743…, v1=8c2f…" },
         { k: "delivery", v: "at-least-once" },
         { k: "retry", v: "exp backoff" },

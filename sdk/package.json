@@ -1,8 +1,25 @@
 {
-  "name": "@inlet/sdk",
+  "name": "inlet-stellar",
   "version": "0.1.0",
-  "description": "TypeScript SDK for the Inlet deposit-monitoring platform: API client, webhook signature verification, Merkle proof verification, base-unit amount helpers.",
+  "description": "Credit crypto deposits on Stellar to the right customer: API client, webhook signature checks, deposit proofs and exact amounts.",
+  "keywords": [
+    "stellar",
+    "soroban",
+    "usdc",
+    "eurc",
+    "deposits",
+    "payments",
+    "webhooks",
+    "merkle-proof"
+  ],
   "license": "MIT",
+  "homepage": "https://inlet.thecodedcoder.xyz",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sogobanwo/inlet.git",
+    "directory": "sdk"
+  },
+  "bugs": "https://github.com/sogobanwo/inlet/issues",
   "type": "module",
   "main": "./dist/src/index.js",
   "types": "./dist/src/index.d.ts",
@@ -15,13 +32,6 @@
   "files": [
     "dist/src"
   ],
-  "publishConfig": {
-    "access": "public"
-  },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/jes-labs/inlet-sdk.git"
-  },
   "engines": {
     "node": ">=18.17"
   },

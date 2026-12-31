@@ -83,6 +83,49 @@ func (h *Handlers) createDepositRoute(c *gin.Context) {
 	})
 }
 
+type depositRouteDetailResponse struct {
+	ID                 string  `json:"id"`
+	MonitoredAccountID string  `json:"monitored_account_id"`
+	ChainID            string  `json:"chain_id"`
+	WalletID           string  `json:"wallet_id"`
+	Address            string  `json:"address"`
+	MemoType           *string `json:"memo_type,omitempty"`
+	Memo               *string `json:"memo,omitempty"`
+	Active             bool    `json:"active"`
+}
+
+// @Summary      Get a deposit route
+// @Description  Fetches a deposit route owned by the authenticated customer
+// @Tags         deposit-routes
+// @Produce      json
+// @Param        id path string true "Deposit Route ID"
+// @Success      200 {object} depositRouteDetailResponse
+// @Failure      401 {object} errorResponse
+// @Failure      404 {object} errorResponse
+// @Failure      500 {object} errorResponse
+// @Security     ApiKeyAuth
+// @Router       /v1/deposit-routes/{id} [get]
+func (h *Handlers) getDepositRoute(c *gin.Context) {
+	identity, ok := CustomerIdentityFromContext(c.Request.Context())
+	if !ok {
+		respond(c, http.StatusUnauthorized, errorResponse{Error: "missing customer identity"})
+		return
+	}
+	r, err := h.Store.GetDepositRoute(c.Request.Context(), c.Param("id"), identity.UserID, identity.Environment)
+	if errors.Is(err, repo.ErrRouteNotFound) {
+		respond(c, http.StatusNotFound, errorResponse{Error: "deposit route not found"})
+		return
+	}
+	if err != nil {
+		respond(c, http.StatusInternalServerError, errorResponse{Error: "get deposit route failed"})
+		return
+	}
+	respond(c, http.StatusOK, depositRouteDetailResponse{
+		ID: r.ID, MonitoredAccountID: r.MonitoredAccountID, ChainID: r.ChainID, WalletID: r.WalletID,
+		Address: r.Address, MemoType: r.MemoType, Memo: r.Memo, Active: r.Active,
+	})
+}
+
 // deactivateDepositRoute: DELETE /v1/deposit-routes/:id deactivate,
 // never hard-delete (FR-RTE-6; RESTRICT backstops this at the DB layer
 // too, T15). Scoped by ownership in the update itself cross-tenant is a

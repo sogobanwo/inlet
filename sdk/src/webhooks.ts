@@ -8,6 +8,7 @@
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
 
+import { snakeToCamelDeep } from "./casing.js";
 import { WebhookVerificationError } from "./errors.js";
 
 export const DEFAULT_TOLERANCE_SECONDS = 300;
@@ -73,7 +74,10 @@ export function verifySignature(
   return { timestamp: t };
 }
 
-/** Verify, then parse the payload as JSON. */
+/**
+ * Verify, then parse the payload. Inlet sends snake_case (`event_type`); keys
+ * come back in camelCase (`eventType`), matching `WebhookEvent`.
+ */
 export function constructEvent<T = unknown>(
   payload: string | Uint8Array,
   header: string,
@@ -85,5 +89,5 @@ export function constructEvent<T = unknown>(
     typeof payload === "string"
       ? payload
       : Buffer.from(payload).toString("utf8");
-  return JSON.parse(text) as T;
+  return snakeToCamelDeep(JSON.parse(text)) as T;
 }

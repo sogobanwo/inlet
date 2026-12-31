@@ -27,6 +27,10 @@ export interface Transfer {
   asset_id: string;
   asset_symbol: string;
   asset_decimals: number;
+  /** Tells apart tokens that share a symbol. null for XLM. */
+  asset_issuer: string | null;
+  /** False until Inlet staff approve the token. */
+  asset_verified: boolean;
   tx_hash: string;
   event_index: number;
   outer_tx_hash: string | null;

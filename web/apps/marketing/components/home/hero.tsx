@@ -27,8 +27,8 @@ export function Hero() {
         </p>
         <div data-rise className="flex flex-wrap gap-3" style={{ animationDelay: "0.18s" }}>
           <ButtonLink href={cta.primary.href}>{cta.primary.label}</ButtonLink>
-          <ButtonLink href={cta.secondary.href} variant="secondary">
-            {cta.secondary.label} →
+          <ButtonLink href={cta.shop.href} variant="secondary">
+            {cta.shop.label} →
           </ButtonLink>
         </div>
       </div>
@@ -42,14 +42,14 @@ function PipelineCard() {
     <div data-rise className="glass-panel relative rounded-2xl p-[22px]" style={{ animationDelay: "0.2s" }}>
       <div className="mb-[18px] flex items-center justify-between">
         <span className="text-xs uppercase tracking-[0.04em] text-muted">
-          Live deposit pipeline
+          A real testnet deposit
         </span>
         <span className="inline-flex items-center gap-1.5 text-xs text-muted">
           <span
             className="h-[7px] w-[7px] rounded-full bg-ok"
             style={{ animation: "inlet-glow 2s ease-in-out infinite" }}
           />
-          watching
+          proven
         </span>
       </div>
       <div className="relative flex flex-col gap-2.5">

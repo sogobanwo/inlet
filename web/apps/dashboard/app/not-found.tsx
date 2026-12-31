@@ -27,13 +27,13 @@ export default function NotFound() {
             </div>
             <div className="flex flex-wrap justify-center gap-3">
               <Link
-                href="/overview"
+                href="/dashboard"
                 className="rounded-[9px] bg-primary px-4 py-[9px] text-sm font-medium text-primary-ink transition-[filter] hover:brightness-[1.06]"
               >
                 Back to overview
               </Link>
               <Link
-                href="https://inlet.dev/company#early-access"
+                href="https://github.com/sogobanwo/inlet/issues"
                 className="rounded-[9px] border border-line bg-surface px-4 py-[9px] text-sm font-medium text-ink transition-colors hover:border-primary"
               >
                 Contact support

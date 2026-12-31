@@ -1,14 +1,17 @@
+export const repoUrl = "https://github.com/sogobanwo/inlet";
+
 export const navLinks = [
   { label: "Product", href: "/product" },
   { label: "Developers", href: "/developers" },
   { label: "Security", href: "/security" },
-  { label: "Pricing", href: "/pricing" },
   { label: "Company", href: "/company" },
 ];
 
+// Other apps serve /signin, /dashboard, /receipt and /shop on the same address.
 export const cta = {
-  primary: { label: "Get early access", href: "/company#early-access" },
-  secondary: { label: "Read the docs", href: "/developers" },
+  primary: { label: "Try the live demo", href: "/signin" },
+  secondary: { label: "For developers", href: "/developers" },
+  shop: { label: "Buy from the demo shop", href: "/shop" },
 };
 
 export const footerCols = [
@@ -17,8 +20,9 @@ export const footerCols = [
     links: [
       { label: "How it works", href: "/product" },
       { label: "Security & proofs", href: "/security" },
-      { label: "Pricing", href: "/pricing" },
-      { label: "Blog & changelog", href: "/blog" },
+      { label: "Live demo", href: "/signin" },
+      { label: "Demo shop", href: "/shop" },
+      { label: "Blog", href: "/blog" },
     ],
   },
   {
@@ -26,22 +30,21 @@ export const footerCols = [
     links: [
       { label: "Quickstart", href: "/developers" },
       { label: "API surface", href: "/developers#api" },
-      { label: "SDK", href: "/developers" },
       { label: "Webhooks", href: "/developers#webhooks" },
+      { label: "GitHub", href: repoUrl },
     ],
   },
   {
     title: "Company",
     links: [
       { label: "About", href: "/company" },
-      { label: "Blog", href: "/blog" },
-      { label: "Contact", href: "/company#early-access" },
+      { label: "Contact", href: "/company#contact" },
       { label: "Privacy", href: "/legal/privacy" },
     ],
   },
 ];
 
 export const siteDescription =
-  "Chain-agnostic wallet infrastructure. Detect deposits, attribute transfers, prove settlement.";
+  "Crypto deposits that customers can check for themselves, on Stellar. Inlet detects each deposit, credits the right customer and publishes the proof.";
 
 export const footerTagline = "built for people who reconcile ledgers for a living";

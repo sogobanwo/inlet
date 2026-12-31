@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import { InletWordmark, InletIcon } from "@inlet/brand";
 import { useTheme } from "next-themes";
 import { useEnv } from "@/components/providers/env-provider";
-import { navItems } from "./nav-items";
+import { isActive, navItems } from "./nav-items";
 import { SignOutButton } from "./sign-out-button";
 import { cn } from "@/lib/utils";
 
@@ -22,7 +22,7 @@ export function Sidebar() {
       style={{ width: collapsed ? 64 : 240 }}
     >
       <div className="flex h-14 items-center justify-between px-1.5 pb-1">
-        <Link href="/overview" aria-label="Inlet overview" className="inline-flex items-center overflow-hidden">
+        <Link href="/dashboard" aria-label="Inlet overview" className="inline-flex items-center overflow-hidden">
           {collapsed ? (
             <InletIcon glyph="var(--wordmark)" width={20} height={24} />
           ) : (
@@ -54,7 +54,7 @@ export function Sidebar() {
           </button>
         )}
         {navItems.map((item) => {
-          const active = pathname.startsWith(item.href);
+          const active = isActive(item, pathname);
           return (
             <Link
               key={item.id}

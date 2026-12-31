@@ -83,7 +83,9 @@ func TestAnchorPending_RecordsAnchorAndNotifies(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, ok)
 
-	rows, err := db.Query(`SELECT payload FROM webhook_events WHERE merkle_batch_id = $1 AND event_type = 'batch.settled'`, batchID)
+	// Other tests' deposits can land in the same batch, so look at this customer's events only.
+	rows, err := db.Query(`SELECT e.payload FROM webhook_events e JOIN webhook_endpoints w ON w.id = e.webhook_endpoint_id
+		WHERE e.merkle_batch_id = $1 AND e.event_type = 'batch.settled' AND w.user_id = $2`, batchID, cf.UserID)
 	require.NoError(t, err)
 	defer rows.Close()
 	var payloads [][]byte

@@ -38,6 +38,13 @@ export interface Transfer {
   assetId: string;
   assetSymbol?: string;
   assetDecimals?: number;
+  /** Tells apart tokens that share a symbol. null for the chain's own coin, such as XLM. */
+  assetIssuer?: string | null;
+  /**
+   * false: anyone could have issued this token, whatever its symbol says. Do not
+   * credit it. No `tx.confirmed` webhook is sent for it unless Inlet approves it.
+   */
+  assetVerified?: boolean;
   txHash: string;
   eventIndex: number;
   outerTxHash?: string | null;
@@ -109,7 +116,8 @@ export interface WebhookTransferData {
   txHash: string;
   eventIndex: number;
   outerTxHash?: string | null;
-  asset?: { symbol: string; decimals: number };
+  /** Check `issuer` too: anyone can issue a token called USDC. null for the chain's own coin. */
+  asset?: { symbol: string; decimals: number; issuer?: string | null };
   amountRaw: string;
   from: string;
   to: string;

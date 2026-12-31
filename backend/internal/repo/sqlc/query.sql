@@ -169,10 +169,10 @@ SELECT id, user_id, environment, label, created_at
 FROM wallets WHERE id = $1 AND user_id = $2 AND environment = $3;
 
 -- name: ActiveMonitoredAccountForChain :one
--- v1 simplification: one active shared custodial account per chain. A
--- future multi-account model (sharding/load-balancing) replaces this;
--- ORDER BY created_at LIMIT 1 keeps behavior deterministic until then.
-SELECT id, address FROM monitored_accounts WHERE chain_id = $1 AND active ORDER BY created_at LIMIT 1;
+-- v1 simplification: one shared custodial account per chain hands out new
+-- deposit routes. The newest wins, so adding an address moves new customers to
+-- it while the older ones stay watched for the routes they already have.
+SELECT id, address FROM monitored_accounts WHERE chain_id = $1 AND active ORDER BY created_at DESC, id LIMIT 1;
 
 -- name: HasWholeAccountRoute :one
 -- The unique index is NULLS NOT DISTINCT regardless of `active` — a
@@ -198,6 +198,14 @@ INSERT INTO deposit_routes (monitored_account_id, chain_id, wallet_id, memo_type
 VALUES ($1, $2, $3, 'id', $4)
 RETURNING id, memo_type, memo;
 
+-- name: DepositRouteForUser :one
+SELECT dr.id, dr.monitored_account_id, ma.chain_id, dr.wallet_id, ma.address,
+       dr.memo_type, dr.memo, dr.active
+FROM deposit_routes dr
+JOIN wallets w ON w.id = dr.wallet_id
+JOIN monitored_accounts ma ON ma.id = dr.monitored_account_id
+WHERE dr.id = $1 AND w.user_id = $2 AND w.environment = $3;
+
 -- name: DeactivateDepositRouteForUser :execrows
 -- Scoped update, not a separate ownership check + update — a route
 -- belonging to a different customer's wallet matches zero rows, same
@@ -221,6 +229,7 @@ SELECT pg_advisory_xact_lock(hashtext($1::text)::bigint);
 -- name: ListTransfersForCustomer :many
 SELECT t.id, c.name AS chain, t.monitored_account_id, t.deposit_route_id,
        t.asset_id, a.symbol AS asset_symbol, a.decimals AS asset_decimals,
+       a.contract_or_issuer AS asset_issuer, a.active AS asset_verified,
        t.tx_hash, t.event_index, t.outer_tx_hash, t.from_address, t.to_address,
        t.memo_type, t.memo, t.amount_raw, t.status, t.block_height, t.block_hash,
        t.confirmations, t.created_at
@@ -240,6 +249,7 @@ LIMIT sqlc.arg(limit_count) OFFSET sqlc.arg(offset_count);
 -- name: GetTransferForCustomer :one
 SELECT t.id, c.name AS chain, t.monitored_account_id, t.deposit_route_id,
        t.asset_id, a.symbol AS asset_symbol, a.decimals AS asset_decimals,
+       a.contract_or_issuer AS asset_issuer, a.active AS asset_verified,
        t.tx_hash, t.event_index, t.outer_tx_hash, t.from_address, t.to_address,
        t.memo_type, t.memo, t.amount_raw, t.status, t.block_height, t.block_hash,
        t.confirmations, t.created_at
@@ -265,6 +275,7 @@ UPDATE api_keys SET active = false WHERE id = $1;
 -- state change (confirmation, future failure) triggered the enqueue.
 SELECT t.id, c.name AS chain, t.monitored_account_id, t.deposit_route_id,
        t.asset_id, a.symbol AS asset_symbol, a.decimals AS asset_decimals,
+       a.contract_or_issuer AS asset_issuer, a.active AS asset_verified,
        t.tx_hash, t.event_index, t.outer_tx_hash, t.from_address, t.to_address,
        t.memo_type, t.memo, t.amount_raw, t.status, t.block_height, t.block_hash,
        t.confirmations, t.created_at
@@ -377,11 +388,16 @@ SET status = 'written_off', resolution_note = $2, resolved_by_admin_id = $3, res
 WHERE id = $1;
 
 -- name: ListReconciliationQueue :many
-SELECT transaction_id, chain, address, tx_hash, event_index, memo_type, memo, symbol,
-       amount_raw, created_at,
-       age::bigint AS age_seconds,
-       case_id, case_status, assigned_admin_id, muxed_id
-FROM admin_v_reconciliation_queue;
+SELECT v.transaction_id, v.chain, v.address, v.tx_hash, v.event_index, v.memo_type, v.memo, v.symbol,
+       v.amount_raw, v.created_at,
+       v.age::bigint AS age_seconds,
+       v.case_id, v.case_status, v.assigned_admin_id, v.muxed_id,
+       t.from_address, a.decimals AS asset_decimals, a.contract_or_issuer AS asset_issuer,
+       a.active AS asset_verified
+FROM admin_v_reconciliation_queue v
+JOIN transactions t ON t.id = v.transaction_id
+JOIN assets a ON a.id = t.asset_id
+ORDER BY v.created_at;
 
 -- name: GetChainSyncForUpdate :one
 SELECT sync_status, last_error, last_processed_height
@@ -617,6 +633,7 @@ JOIN assets a ON a.id = t.asset_id
 WHERE w.user_id = sqlc.arg(user_id)
   AND w.environment = sqlc.arg(environment)
   AND t.status = 'confirmed'
+  AND a.active -- a worthless look-alike token must not count as volume
   AND t.created_at > now() - interval '24 hours'
 GROUP BY c.name, a.symbol, a.decimals
 ORDER BY c.name ASC, a.symbol ASC;
@@ -663,3 +680,98 @@ WHERE w.user_id = $1 AND w.environment = $2 AND b.status <> 'open'
 GROUP BY b.id
 ORDER BY b.closed_at DESC
 LIMIT 50;
+
+-- ===================================================== staff console
+
+-- name: EnsureVerifiedAsset :exec
+-- Trusts a well-known asset the first time it is seen. DO NOTHING keeps any
+-- later staff decision about it.
+INSERT INTO assets (chain_id, symbol, contract_or_issuer, decimals, active)
+VALUES ($1, $2, $3, $4, true)
+ON CONFLICT (chain_id, symbol, contract_or_issuer) DO NOTHING;
+
+-- name: StaffListAssets :many
+SELECT a.id, c.name AS chain, a.symbol, a.contract_or_issuer, a.decimals, a.active, a.created_at,
+       (SELECT count(*) FROM transactions t WHERE t.asset_id = a.id)::bigint AS transfer_count
+FROM assets a
+JOIN chains c ON c.id = a.chain_id
+WHERE c.active
+ORDER BY a.active, a.created_at DESC;
+
+-- name: AssetForUpdate :one
+-- Conflicts with the key-share lock an inserted transfer holds on its asset, so
+-- approval waits for blocks being written and then sees their transfers.
+SELECT symbol, contract_or_issuer, active FROM assets WHERE id = $1 FOR UPDATE;
+
+-- name: SetAssetActive :exec
+UPDATE assets SET active = $2 WHERE id = $1;
+
+-- name: UnannouncedTransfersForAsset :many
+SELECT t.id, t.deposit_route_id FROM transactions t
+WHERE t.asset_id = $1 AND t.status = 'confirmed' AND t.deposit_route_id IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM webhook_events e WHERE e.transaction_id = t.id AND e.event_type = 'tx.confirmed')
+ORDER BY t.created_at;
+
+-- name: StaffListTransfers :many
+SELECT t.id, c.name AS chain, a.symbol AS asset_symbol, a.decimals AS asset_decimals,
+       a.contract_or_issuer AS asset_issuer, a.active AS asset_verified,
+       t.tx_hash, t.from_address, t.to_address, t.memo_type, t.memo, t.amount_raw, t.status,
+       t.block_height, t.created_at, t.deposit_route_id,
+       u.id AS customer_id, u.email AS customer_email, w.label AS wallet_label
+FROM transactions t
+JOIN chains c ON c.id = t.chain_id
+JOIN assets a ON a.id = t.asset_id
+LEFT JOIN deposit_routes dr ON dr.id = t.deposit_route_id
+LEFT JOIN wallets w ON w.id = dr.wallet_id
+LEFT JOIN users u ON u.id = w.user_id
+WHERE (sqlc.narg(status)::text IS NULL OR t.status = sqlc.narg(status))
+  AND (sqlc.narg(search)::text IS NULL
+       OR sqlc.narg(search) IN (t.tx_hash, t.memo, t.from_address, t.to_address, u.email, t.id::text))
+ORDER BY t.created_at DESC
+LIMIT sqlc.arg(limit_count) OFFSET sqlc.arg(offset_count);
+
+-- name: StaffRoutesForTransfer :many
+-- Routes an unmatched transfer could go to: those on the address it was sent to.
+SELECT dr.id, dr.memo, dr.active, w.id AS wallet_id, w.label AS wallet_label, u.email AS customer_email
+FROM transactions t
+JOIN deposit_routes dr ON dr.monitored_account_id = t.monitored_account_id
+JOIN wallets w ON w.id = dr.wallet_id
+JOIN users u ON u.id = w.user_id
+WHERE t.id = sqlc.arg(transfer_id)
+  AND (sqlc.arg(search)::text = '' OR dr.memo = sqlc.arg(search) OR w.id::text = sqlc.arg(search)
+       OR strpos(lower(COALESCE(w.label, '')), lower(sqlc.arg(search))) > 0
+       OR strpos(lower(u.email), lower(sqlc.arg(search))) > 0)
+ORDER BY dr.active DESC, dr.created_at DESC
+LIMIT 20;
+
+-- name: StaffListAudit :many
+SELECT l.id, l.action, l.entity_type, l.entity_id, l.detail, l.created_at, au.email AS admin_email
+FROM admin_audit_log l
+JOIN admin_users au ON au.id = l.admin_user_id
+ORDER BY l.created_at DESC, l.id
+LIMIT $1 OFFSET $2;
+
+-- name: StaffListMembers :many
+SELECT id, email, display_name, role, active, last_login_at, created_at
+FROM admin_users
+WHERE email <> $1
+ORDER BY active DESC, created_at;
+
+-- name: StaffMember :one
+SELECT id, email, display_name, role FROM admin_users WHERE id = $1;
+
+-- name: StaffListAddresses :many
+SELECT ma.id, c.id AS chain_id, c.name AS chain, ma.address, ma.active, ma.created_at,
+       (SELECT count(*) FROM deposit_routes dr WHERE dr.monitored_account_id = ma.id AND dr.active)::bigint AS route_count
+FROM monitored_accounts ma
+JOIN chains c ON c.id = ma.chain_id
+ORDER BY ma.active DESC, ma.created_at;
+
+-- name: DeleteAdminSession :exec
+DELETE FROM admin_sessions WHERE token_hash = $1;
+
+-- name: CreateCustomer :one
+INSERT INTO users (email, org_name) VALUES ($1, $2) RETURNING id;
+
+-- name: StaffListAPIKeys :many
+SELECT id, environment, active, created_at FROM api_keys WHERE user_id = $1 ORDER BY active DESC, created_at DESC;

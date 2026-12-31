@@ -137,7 +137,7 @@ func (q *Queries) ActiveEndpointsForWallet(ctx context.Context, id uuid.UUID) ([
 }
 
 const activeMonitoredAccountForChain = `-- name: ActiveMonitoredAccountForChain :one
-SELECT id, address FROM monitored_accounts WHERE chain_id = $1 AND active ORDER BY created_at LIMIT 1
+SELECT id, address FROM monitored_accounts WHERE chain_id = $1 AND active ORDER BY created_at DESC, id LIMIT 1
 `
 
 type ActiveMonitoredAccountForChainRow struct {
@@ -145,9 +145,9 @@ type ActiveMonitoredAccountForChainRow struct {
 	Address string
 }
 
-// v1 simplification: one active shared custodial account per chain. A
-// future multi-account model (sharding/load-balancing) replaces this;
-// ORDER BY created_at LIMIT 1 keeps behavior deterministic until then.
+// v1 simplification: one shared custodial account per chain hands out new
+// deposit routes. The newest wins, so adding an address moves new customers to
+// it while the older ones stay watched for the routes they already have.
 func (q *Queries) ActiveMonitoredAccountForChain(ctx context.Context, chainID uuid.UUID) (ActiveMonitoredAccountForChainRow, error) {
 	row := q.db.QueryRowContext(ctx, activeMonitoredAccountForChain, chainID)
 	var i ActiveMonitoredAccountForChainRow
@@ -278,6 +278,25 @@ func (q *Queries) AnchorMerkleBatch(ctx context.Context, arg AnchorMerkleBatchPa
 		&i.AnchoredAt,
 		&i.AnchorContract,
 	)
+	return i, err
+}
+
+const assetForUpdate = `-- name: AssetForUpdate :one
+SELECT symbol, contract_or_issuer, active FROM assets WHERE id = $1 FOR UPDATE
+`
+
+type AssetForUpdateRow struct {
+	Symbol           string
+	ContractOrIssuer sql.NullString
+	Active           bool
+}
+
+// Conflicts with the key-share lock an inserted transfer holds on its asset, so
+// approval waits for blocks being written and then sees their transfers.
+func (q *Queries) AssetForUpdate(ctx context.Context, id uuid.UUID) (AssetForUpdateRow, error) {
+	row := q.db.QueryRowContext(ctx, assetForUpdate, id)
+	var i AssetForUpdateRow
+	err := row.Scan(&i.Symbol, &i.ContractOrIssuer, &i.Active)
 	return i, err
 }
 
@@ -583,6 +602,22 @@ func (q *Queries) CreateAdminSession(ctx context.Context, arg CreateAdminSession
 	return id, err
 }
 
+const createCustomer = `-- name: CreateCustomer :one
+INSERT INTO users (email, org_name) VALUES ($1, $2) RETURNING id
+`
+
+type CreateCustomerParams struct {
+	Email   string
+	OrgName sql.NullString
+}
+
+func (q *Queries) CreateCustomer(ctx context.Context, arg CreateCustomerParams) (uuid.UUID, error) {
+	row := q.db.QueryRowContext(ctx, createCustomer, arg.Email, arg.OrgName)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const createMerkleBatch = `-- name: CreateMerkleBatch :one
 INSERT INTO merkle_batches (status, tx_count, opened_at)
 VALUES ('open', 0, now())
@@ -672,6 +707,7 @@ JOIN assets a ON a.id = t.asset_id
 WHERE w.user_id = $1
   AND w.environment = $2
   AND t.status = 'confirmed'
+  AND a.active -- a worthless look-alike token must not count as volume
   AND t.created_at > now() - interval '24 hours'
 GROUP BY c.name, a.symbol, a.decimals
 ORDER BY c.name ASC, a.symbol ASC
@@ -798,6 +834,15 @@ func (q *Queries) DeactivateWebhookEndpointForUser(ctx context.Context, arg Deac
 	return result.RowsAffected()
 }
 
+const deleteAdminSession = `-- name: DeleteAdminSession :exec
+DELETE FROM admin_sessions WHERE token_hash = $1
+`
+
+func (q *Queries) DeleteAdminSession(ctx context.Context, tokenHash string) error {
+	_, err := q.db.ExecContext(ctx, deleteAdminSession, tokenHash)
+	return err
+}
+
 const depositRouteBelongsToAccount = `-- name: DepositRouteBelongsToAccount :one
 SELECT EXISTS(SELECT 1 FROM deposit_routes WHERE id = $1 AND monitored_account_id = $2) AS matches
 `
@@ -816,6 +861,48 @@ func (q *Queries) DepositRouteBelongsToAccount(ctx context.Context, arg DepositR
 	return matches, err
 }
 
+const depositRouteForUser = `-- name: DepositRouteForUser :one
+SELECT dr.id, dr.monitored_account_id, ma.chain_id, dr.wallet_id, ma.address,
+       dr.memo_type, dr.memo, dr.active
+FROM deposit_routes dr
+JOIN wallets w ON w.id = dr.wallet_id
+JOIN monitored_accounts ma ON ma.id = dr.monitored_account_id
+WHERE dr.id = $1 AND w.user_id = $2 AND w.environment = $3
+`
+
+type DepositRouteForUserParams struct {
+	ID          uuid.UUID
+	UserID      uuid.UUID
+	Environment string
+}
+
+type DepositRouteForUserRow struct {
+	ID                 uuid.UUID
+	MonitoredAccountID uuid.UUID
+	ChainID            uuid.UUID
+	WalletID           uuid.UUID
+	Address            string
+	MemoType           sql.NullString
+	Memo               sql.NullString
+	Active             bool
+}
+
+func (q *Queries) DepositRouteForUser(ctx context.Context, arg DepositRouteForUserParams) (DepositRouteForUserRow, error) {
+	row := q.db.QueryRowContext(ctx, depositRouteForUser, arg.ID, arg.UserID, arg.Environment)
+	var i DepositRouteForUserRow
+	err := row.Scan(
+		&i.ID,
+		&i.MonitoredAccountID,
+		&i.ChainID,
+		&i.WalletID,
+		&i.Address,
+		&i.MemoType,
+		&i.Memo,
+		&i.Active,
+	)
+	return i, err
+}
+
 const depositRouteWalletID = `-- name: DepositRouteWalletID :one
 SELECT wallet_id FROM deposit_routes WHERE id = $1
 `
@@ -825,6 +912,33 @@ func (q *Queries) DepositRouteWalletID(ctx context.Context, id uuid.UUID) (uuid.
 	var wallet_id uuid.UUID
 	err := row.Scan(&wallet_id)
 	return wallet_id, err
+}
+
+const ensureVerifiedAsset = `-- name: EnsureVerifiedAsset :exec
+
+INSERT INTO assets (chain_id, symbol, contract_or_issuer, decimals, active)
+VALUES ($1, $2, $3, $4, true)
+ON CONFLICT (chain_id, symbol, contract_or_issuer) DO NOTHING
+`
+
+type EnsureVerifiedAssetParams struct {
+	ChainID          uuid.UUID
+	Symbol           string
+	ContractOrIssuer sql.NullString
+	Decimals         int32
+}
+
+// ===================================================== staff console
+// Trusts a well-known asset the first time it is seen. DO NOTHING keeps any
+// later staff decision about it.
+func (q *Queries) EnsureVerifiedAsset(ctx context.Context, arg EnsureVerifiedAssetParams) error {
+	_, err := q.db.ExecContext(ctx, ensureVerifiedAsset,
+		arg.ChainID,
+		arg.Symbol,
+		arg.ContractOrIssuer,
+		arg.Decimals,
+	)
+	return err
 }
 
 const getAPIKeyForAudit = `-- name: GetAPIKeyForAudit :one
@@ -1122,6 +1236,7 @@ func (q *Queries) GetReconciliationCaseForUpdate(ctx context.Context, id uuid.UU
 const getTransferForCustomer = `-- name: GetTransferForCustomer :one
 SELECT t.id, c.name AS chain, t.monitored_account_id, t.deposit_route_id,
        t.asset_id, a.symbol AS asset_symbol, a.decimals AS asset_decimals,
+       a.contract_or_issuer AS asset_issuer, a.active AS asset_verified,
        t.tx_hash, t.event_index, t.outer_tx_hash, t.from_address, t.to_address,
        t.memo_type, t.memo, t.amount_raw, t.status, t.block_height, t.block_hash,
        t.confirmations, t.created_at
@@ -1147,6 +1262,8 @@ type GetTransferForCustomerRow struct {
 	AssetID            uuid.UUID
 	AssetSymbol        string
 	AssetDecimals      int32
+	AssetIssuer        sql.NullString
+	AssetVerified      bool
 	TxHash             string
 	EventIndex         int32
 	OuterTxHash        sql.NullString
@@ -1173,6 +1290,8 @@ func (q *Queries) GetTransferForCustomer(ctx context.Context, arg GetTransferFor
 		&i.AssetID,
 		&i.AssetSymbol,
 		&i.AssetDecimals,
+		&i.AssetIssuer,
+		&i.AssetVerified,
 		&i.TxHash,
 		&i.EventIndex,
 		&i.OuterTxHash,
@@ -1906,11 +2025,16 @@ func (q *Queries) ListProofBatchesForCustomer(ctx context.Context, arg ListProof
 }
 
 const listReconciliationQueue = `-- name: ListReconciliationQueue :many
-SELECT transaction_id, chain, address, tx_hash, event_index, memo_type, memo, symbol,
-       amount_raw, created_at,
-       age::bigint AS age_seconds,
-       case_id, case_status, assigned_admin_id, muxed_id
-FROM admin_v_reconciliation_queue
+SELECT v.transaction_id, v.chain, v.address, v.tx_hash, v.event_index, v.memo_type, v.memo, v.symbol,
+       v.amount_raw, v.created_at,
+       v.age::bigint AS age_seconds,
+       v.case_id, v.case_status, v.assigned_admin_id, v.muxed_id,
+       t.from_address, a.decimals AS asset_decimals, a.contract_or_issuer AS asset_issuer,
+       a.active AS asset_verified
+FROM admin_v_reconciliation_queue v
+JOIN transactions t ON t.id = v.transaction_id
+JOIN assets a ON a.id = t.asset_id
+ORDER BY v.created_at
 `
 
 type ListReconciliationQueueRow struct {
@@ -1929,6 +2053,10 @@ type ListReconciliationQueueRow struct {
 	CaseStatus      sql.NullString
 	AssignedAdminID uuid.NullUUID
 	MuxedID         sql.NullString
+	FromAddress     string
+	AssetDecimals   int32
+	AssetIssuer     sql.NullString
+	AssetVerified   bool
 }
 
 func (q *Queries) ListReconciliationQueue(ctx context.Context) ([]ListReconciliationQueueRow, error) {
@@ -1956,6 +2084,10 @@ func (q *Queries) ListReconciliationQueue(ctx context.Context) ([]ListReconcilia
 			&i.CaseStatus,
 			&i.AssignedAdminID,
 			&i.MuxedID,
+			&i.FromAddress,
+			&i.AssetDecimals,
+			&i.AssetIssuer,
+			&i.AssetVerified,
 		); err != nil {
 			return nil, err
 		}
@@ -1973,6 +2105,7 @@ func (q *Queries) ListReconciliationQueue(ctx context.Context) ([]ListReconcilia
 const listTransfersForCustomer = `-- name: ListTransfersForCustomer :many
 SELECT t.id, c.name AS chain, t.monitored_account_id, t.deposit_route_id,
        t.asset_id, a.symbol AS asset_symbol, a.decimals AS asset_decimals,
+       a.contract_or_issuer AS asset_issuer, a.active AS asset_verified,
        t.tx_hash, t.event_index, t.outer_tx_hash, t.from_address, t.to_address,
        t.memo_type, t.memo, t.amount_raw, t.status, t.block_height, t.block_hash,
        t.confirmations, t.created_at
@@ -2008,6 +2141,8 @@ type ListTransfersForCustomerRow struct {
 	AssetID            uuid.UUID
 	AssetSymbol        string
 	AssetDecimals      int32
+	AssetIssuer        sql.NullString
+	AssetVerified      bool
 	TxHash             string
 	EventIndex         int32
 	OuterTxHash        sql.NullString
@@ -2048,6 +2183,8 @@ func (q *Queries) ListTransfersForCustomer(ctx context.Context, arg ListTransfer
 			&i.AssetID,
 			&i.AssetSymbol,
 			&i.AssetDecimals,
+			&i.AssetIssuer,
+			&i.AssetVerified,
 			&i.TxHash,
 			&i.EventIndex,
 			&i.OuterTxHash,
@@ -2676,6 +2813,20 @@ func (q *Queries) RouteTransactionForReconciliation(ctx context.Context, arg Rou
 	return result.RowsAffected()
 }
 
+const setAssetActive = `-- name: SetAssetActive :exec
+UPDATE assets SET active = $2 WHERE id = $1
+`
+
+type SetAssetActiveParams struct {
+	ID     uuid.UUID
+	Active bool
+}
+
+func (q *Queries) SetAssetActive(ctx context.Context, arg SetAssetActiveParams) error {
+	_, err := q.db.ExecContext(ctx, setAssetActive, arg.ID, arg.Active)
+	return err
+}
+
 const setChainSyncStatus = `-- name: SetChainSyncStatus :exec
 UPDATE chain_sync_status SET sync_status = $2, last_error = $3 WHERE chain_id = $1
 `
@@ -2705,6 +2856,426 @@ func (q *Queries) SetCustomerKYCStatus(ctx context.Context, arg SetCustomerKYCSt
 	return err
 }
 
+const staffListAPIKeys = `-- name: StaffListAPIKeys :many
+SELECT id, environment, active, created_at FROM api_keys WHERE user_id = $1 ORDER BY active DESC, created_at DESC
+`
+
+type StaffListAPIKeysRow struct {
+	ID          uuid.UUID
+	Environment string
+	Active      bool
+	CreatedAt   time.Time
+}
+
+func (q *Queries) StaffListAPIKeys(ctx context.Context, userID uuid.UUID) ([]StaffListAPIKeysRow, error) {
+	rows, err := q.db.QueryContext(ctx, staffListAPIKeys, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []StaffListAPIKeysRow
+	for rows.Next() {
+		var i StaffListAPIKeysRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Environment,
+			&i.Active,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const staffListAddresses = `-- name: StaffListAddresses :many
+SELECT ma.id, c.id AS chain_id, c.name AS chain, ma.address, ma.active, ma.created_at,
+       (SELECT count(*) FROM deposit_routes dr WHERE dr.monitored_account_id = ma.id AND dr.active)::bigint AS route_count
+FROM monitored_accounts ma
+JOIN chains c ON c.id = ma.chain_id
+ORDER BY ma.active DESC, ma.created_at
+`
+
+type StaffListAddressesRow struct {
+	ID         uuid.UUID
+	ChainID    uuid.UUID
+	Chain      string
+	Address    string
+	Active     bool
+	CreatedAt  time.Time
+	RouteCount int64
+}
+
+func (q *Queries) StaffListAddresses(ctx context.Context) ([]StaffListAddressesRow, error) {
+	rows, err := q.db.QueryContext(ctx, staffListAddresses)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []StaffListAddressesRow
+	for rows.Next() {
+		var i StaffListAddressesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ChainID,
+			&i.Chain,
+			&i.Address,
+			&i.Active,
+			&i.CreatedAt,
+			&i.RouteCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const staffListAssets = `-- name: StaffListAssets :many
+SELECT a.id, c.name AS chain, a.symbol, a.contract_or_issuer, a.decimals, a.active, a.created_at,
+       (SELECT count(*) FROM transactions t WHERE t.asset_id = a.id)::bigint AS transfer_count
+FROM assets a
+JOIN chains c ON c.id = a.chain_id
+WHERE c.active
+ORDER BY a.active, a.created_at DESC
+`
+
+type StaffListAssetsRow struct {
+	ID               uuid.UUID
+	Chain            string
+	Symbol           string
+	ContractOrIssuer sql.NullString
+	Decimals         int32
+	Active           bool
+	CreatedAt        time.Time
+	TransferCount    int64
+}
+
+func (q *Queries) StaffListAssets(ctx context.Context) ([]StaffListAssetsRow, error) {
+	rows, err := q.db.QueryContext(ctx, staffListAssets)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []StaffListAssetsRow
+	for rows.Next() {
+		var i StaffListAssetsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Chain,
+			&i.Symbol,
+			&i.ContractOrIssuer,
+			&i.Decimals,
+			&i.Active,
+			&i.CreatedAt,
+			&i.TransferCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const staffListAudit = `-- name: StaffListAudit :many
+SELECT l.id, l.action, l.entity_type, l.entity_id, l.detail, l.created_at, au.email AS admin_email
+FROM admin_audit_log l
+JOIN admin_users au ON au.id = l.admin_user_id
+ORDER BY l.created_at DESC, l.id
+LIMIT $1 OFFSET $2
+`
+
+type StaffListAuditParams struct {
+	Limit  int32
+	Offset int32
+}
+
+type StaffListAuditRow struct {
+	ID         uuid.UUID
+	Action     string
+	EntityType sql.NullString
+	EntityID   uuid.NullUUID
+	Detail     json.RawMessage
+	CreatedAt  time.Time
+	AdminEmail string
+}
+
+func (q *Queries) StaffListAudit(ctx context.Context, arg StaffListAuditParams) ([]StaffListAuditRow, error) {
+	rows, err := q.db.QueryContext(ctx, staffListAudit, arg.Limit, arg.Offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []StaffListAuditRow
+	for rows.Next() {
+		var i StaffListAuditRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Action,
+			&i.EntityType,
+			&i.EntityID,
+			&i.Detail,
+			&i.CreatedAt,
+			&i.AdminEmail,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const staffListMembers = `-- name: StaffListMembers :many
+SELECT id, email, display_name, role, active, last_login_at, created_at
+FROM admin_users
+WHERE email <> $1
+ORDER BY active DESC, created_at
+`
+
+type StaffListMembersRow struct {
+	ID          uuid.UUID
+	Email       string
+	DisplayName sql.NullString
+	Role        string
+	Active      bool
+	LastLoginAt sql.NullTime
+	CreatedAt   time.Time
+}
+
+func (q *Queries) StaffListMembers(ctx context.Context, email string) ([]StaffListMembersRow, error) {
+	rows, err := q.db.QueryContext(ctx, staffListMembers, email)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []StaffListMembersRow
+	for rows.Next() {
+		var i StaffListMembersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Email,
+			&i.DisplayName,
+			&i.Role,
+			&i.Active,
+			&i.LastLoginAt,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const staffListTransfers = `-- name: StaffListTransfers :many
+SELECT t.id, c.name AS chain, a.symbol AS asset_symbol, a.decimals AS asset_decimals,
+       a.contract_or_issuer AS asset_issuer, a.active AS asset_verified,
+       t.tx_hash, t.from_address, t.to_address, t.memo_type, t.memo, t.amount_raw, t.status,
+       t.block_height, t.created_at, t.deposit_route_id,
+       u.id AS customer_id, u.email AS customer_email, w.label AS wallet_label
+FROM transactions t
+JOIN chains c ON c.id = t.chain_id
+JOIN assets a ON a.id = t.asset_id
+LEFT JOIN deposit_routes dr ON dr.id = t.deposit_route_id
+LEFT JOIN wallets w ON w.id = dr.wallet_id
+LEFT JOIN users u ON u.id = w.user_id
+WHERE ($1::text IS NULL OR t.status = $1)
+  AND ($2::text IS NULL
+       OR $2 IN (t.tx_hash, t.memo, t.from_address, t.to_address, u.email, t.id::text))
+ORDER BY t.created_at DESC
+LIMIT $4 OFFSET $3
+`
+
+type StaffListTransfersParams struct {
+	Status      sql.NullString
+	Search      sql.NullString
+	OffsetCount int32
+	LimitCount  int32
+}
+
+type StaffListTransfersRow struct {
+	ID             uuid.UUID
+	Chain          string
+	AssetSymbol    string
+	AssetDecimals  int32
+	AssetIssuer    sql.NullString
+	AssetVerified  bool
+	TxHash         string
+	FromAddress    string
+	ToAddress      string
+	MemoType       sql.NullString
+	Memo           sql.NullString
+	AmountRaw      string
+	Status         string
+	BlockHeight    sql.NullInt64
+	CreatedAt      time.Time
+	DepositRouteID uuid.NullUUID
+	CustomerID     uuid.NullUUID
+	CustomerEmail  sql.NullString
+	WalletLabel    sql.NullString
+}
+
+func (q *Queries) StaffListTransfers(ctx context.Context, arg StaffListTransfersParams) ([]StaffListTransfersRow, error) {
+	rows, err := q.db.QueryContext(ctx, staffListTransfers,
+		arg.Status,
+		arg.Search,
+		arg.OffsetCount,
+		arg.LimitCount,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []StaffListTransfersRow
+	for rows.Next() {
+		var i StaffListTransfersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Chain,
+			&i.AssetSymbol,
+			&i.AssetDecimals,
+			&i.AssetIssuer,
+			&i.AssetVerified,
+			&i.TxHash,
+			&i.FromAddress,
+			&i.ToAddress,
+			&i.MemoType,
+			&i.Memo,
+			&i.AmountRaw,
+			&i.Status,
+			&i.BlockHeight,
+			&i.CreatedAt,
+			&i.DepositRouteID,
+			&i.CustomerID,
+			&i.CustomerEmail,
+			&i.WalletLabel,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const staffMember = `-- name: StaffMember :one
+SELECT id, email, display_name, role FROM admin_users WHERE id = $1
+`
+
+type StaffMemberRow struct {
+	ID          uuid.UUID
+	Email       string
+	DisplayName sql.NullString
+	Role        string
+}
+
+func (q *Queries) StaffMember(ctx context.Context, id uuid.UUID) (StaffMemberRow, error) {
+	row := q.db.QueryRowContext(ctx, staffMember, id)
+	var i StaffMemberRow
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.DisplayName,
+		&i.Role,
+	)
+	return i, err
+}
+
+const staffRoutesForTransfer = `-- name: StaffRoutesForTransfer :many
+SELECT dr.id, dr.memo, dr.active, w.id AS wallet_id, w.label AS wallet_label, u.email AS customer_email
+FROM transactions t
+JOIN deposit_routes dr ON dr.monitored_account_id = t.monitored_account_id
+JOIN wallets w ON w.id = dr.wallet_id
+JOIN users u ON u.id = w.user_id
+WHERE t.id = $1
+  AND ($2::text = '' OR dr.memo = $2 OR w.id::text = $2
+       OR strpos(lower(COALESCE(w.label, '')), lower($2)) > 0
+       OR strpos(lower(u.email), lower($2)) > 0)
+ORDER BY dr.active DESC, dr.created_at DESC
+LIMIT 20
+`
+
+type StaffRoutesForTransferParams struct {
+	TransferID uuid.UUID
+	Search     string
+}
+
+type StaffRoutesForTransferRow struct {
+	ID            uuid.UUID
+	Memo          sql.NullString
+	Active        bool
+	WalletID      uuid.UUID
+	WalletLabel   sql.NullString
+	CustomerEmail string
+}
+
+// Routes an unmatched transfer could go to: those on the address it was sent to.
+func (q *Queries) StaffRoutesForTransfer(ctx context.Context, arg StaffRoutesForTransferParams) ([]StaffRoutesForTransferRow, error) {
+	rows, err := q.db.QueryContext(ctx, staffRoutesForTransfer, arg.TransferID, arg.Search)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []StaffRoutesForTransferRow
+	for rows.Next() {
+		var i StaffRoutesForTransferRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Memo,
+			&i.Active,
+			&i.WalletID,
+			&i.WalletLabel,
+			&i.CustomerEmail,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const touchAdminLastLogin = `-- name: TouchAdminLastLogin :exec
 UPDATE admin_users SET last_login_at = now() WHERE id = $1
 `
@@ -2717,6 +3288,7 @@ func (q *Queries) TouchAdminLastLogin(ctx context.Context, id uuid.UUID) error {
 const transferByID = `-- name: TransferByID :one
 SELECT t.id, c.name AS chain, t.monitored_account_id, t.deposit_route_id,
        t.asset_id, a.symbol AS asset_symbol, a.decimals AS asset_decimals,
+       a.contract_or_issuer AS asset_issuer, a.active AS asset_verified,
        t.tx_hash, t.event_index, t.outer_tx_hash, t.from_address, t.to_address,
        t.memo_type, t.memo, t.amount_raw, t.status, t.block_height, t.block_hash,
        t.confirmations, t.created_at
@@ -2734,6 +3306,8 @@ type TransferByIDRow struct {
 	AssetID            uuid.UUID
 	AssetSymbol        string
 	AssetDecimals      int32
+	AssetIssuer        sql.NullString
+	AssetVerified      bool
 	TxHash             string
 	EventIndex         int32
 	OuterTxHash        sql.NullString
@@ -2764,6 +3338,8 @@ func (q *Queries) TransferByID(ctx context.Context, id uuid.UUID) (TransferByIDR
 		&i.AssetID,
 		&i.AssetSymbol,
 		&i.AssetDecimals,
+		&i.AssetIssuer,
+		&i.AssetVerified,
 		&i.TxHash,
 		&i.EventIndex,
 		&i.OuterTxHash,
@@ -2815,6 +3391,41 @@ type TruncateBlockHeadersAboveParams struct {
 func (q *Queries) TruncateBlockHeadersAbove(ctx context.Context, arg TruncateBlockHeadersAboveParams) error {
 	_, err := q.db.ExecContext(ctx, truncateBlockHeadersAbove, arg.ChainID, arg.Height)
 	return err
+}
+
+const unannouncedTransfersForAsset = `-- name: UnannouncedTransfersForAsset :many
+SELECT t.id, t.deposit_route_id FROM transactions t
+WHERE t.asset_id = $1 AND t.status = 'confirmed' AND t.deposit_route_id IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM webhook_events e WHERE e.transaction_id = t.id AND e.event_type = 'tx.confirmed')
+ORDER BY t.created_at
+`
+
+type UnannouncedTransfersForAssetRow struct {
+	ID             uuid.UUID
+	DepositRouteID uuid.NullUUID
+}
+
+func (q *Queries) UnannouncedTransfersForAsset(ctx context.Context, assetID uuid.UUID) ([]UnannouncedTransfersForAssetRow, error) {
+	rows, err := q.db.QueryContext(ctx, unannouncedTransfersForAsset, assetID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []UnannouncedTransfersForAssetRow
+	for rows.Next() {
+		var i UnannouncedTransfersForAssetRow
+		if err := rows.Scan(&i.ID, &i.DepositRouteID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const writeOffReconciliationCase = `-- name: WriteOffReconciliationCase :exec

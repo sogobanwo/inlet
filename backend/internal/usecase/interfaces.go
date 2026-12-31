@@ -79,6 +79,11 @@ type AdminMutationTx interface {
 	HaltChain(ctx context.Context, meta AdminMutationMeta, chainID, reason string) error
 	// ResumeChain clears the halt; the ingester restarts from the cursor.
 	ResumeChain(ctx context.Context, meta AdminMutationMeta, chainID string) error
+	// SetAssetApproval decides whether a token counts as money. Approving it
+	// sends the webhooks held back while it was unverified.
+	SetAssetApproval(ctx context.Context, meta AdminMutationMeta, assetID string, approved bool) error
+	// CreateCustomer adds an account that API keys can then be issued to.
+	CreateCustomer(ctx context.Context, meta AdminMutationMeta, email, orgName string) (customerID string, err error)
 
 	// SetCustomerKYCStatus moves a customer's kyc_status within the CHECK
 	// vocabulary (FR-TEN-3), audited with a before/after diff. A no-op change

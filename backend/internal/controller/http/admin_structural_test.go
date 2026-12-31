@@ -87,6 +87,16 @@ func (t *trackingAdminMutationTx) SetCustomerKYCStatus(ctx context.Context, meta
 	return t.fakeAdminMutationTx.SetCustomerKYCStatus(ctx, meta, customerID, status, note)
 }
 
+func (t *trackingAdminMutationTx) SetAssetApproval(ctx context.Context, meta usecase.AdminMutationMeta, assetID string, approved bool) error {
+	t.invoked = true
+	return t.fakeAdminMutationTx.SetAssetApproval(ctx, meta, assetID, approved)
+}
+
+func (t *trackingAdminMutationTx) CreateCustomer(ctx context.Context, meta usecase.AdminMutationMeta, email, orgName string) (string, error) {
+	t.invoked = true
+	return t.fakeAdminMutationTx.CreateCustomer(ctx, meta, email, orgName)
+}
+
 type trackingAdminMutationTxBeginner struct {
 	tx *trackingAdminMutationTx
 }
@@ -130,8 +140,8 @@ func TestStructural_EveryAdminMutationRouteGoesThroughAuditedTx(t *testing.T) {
 		if route.Method != http.MethodPost && route.Method != http.MethodDelete {
 			continue
 		}
-		if route.Path == "/admin/login" {
-			continue // unauthenticated, not a mutation-through-Tx route by design
+		if route.Path == "/admin/login" || route.Path == "/admin/logout" {
+			continue // only the caller's own session, not a mutation-through-Tx route by design
 		}
 
 		t.Run(route.Method+" "+route.Path, func(t *testing.T) {

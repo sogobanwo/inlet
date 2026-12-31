@@ -27,7 +27,7 @@ const columns: Column<Wallet>[] = [
     header: "Active routes",
     align: "right",
     cell: (w) => (
-      <Link href="/routes" className="font-mono text-primary hover:underline">
+      <Link href="/dashboard/routes" className="font-mono text-primary hover:underline">
         {w.deposit_routes.filter((r) => r.active).length}
       </Link>
     ),

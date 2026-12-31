@@ -54,7 +54,7 @@ export function WalletDetail({ wallet }: { wallet: Wallet }) {
             <span>
               This wallet has <b className="text-ink">{wallet.routeCount} active routes</b>. Manage
               memo attributions on the{" "}
-              <Link href="/routes" className="text-primary hover:underline">
+              <Link href="/dashboard/routes" className="text-primary hover:underline">
                 Deposit routes
               </Link>{" "}
               page.
@@ -63,7 +63,7 @@ export function WalletDetail({ wallet }: { wallet: Wallet }) {
           {tab === "Transfers" && (
             <span>
               See deposits scoped to this wallet on the{" "}
-              <Link href="/transfers" className="text-primary hover:underline">
+              <Link href="/dashboard/transfers" className="text-primary hover:underline">
                 Transfers
               </Link>{" "}
               page. Every transfer carries its attribution and settlement state.

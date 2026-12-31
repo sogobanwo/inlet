@@ -6,7 +6,7 @@ export function middleTruncate(value: string, head = 6, tail = 4): string {
 
 /**
  * Base units -> padded display ("25000000000" @ 7 -> "2500.0000000").
- * Mirrors @inlet/sdk formatBaseUnits but keeps the full fraction so
+ * Mirrors inlet-stellar formatBaseUnits but keeps the full fraction so
  * numeric columns align.
  */
 export function formatAmount(raw: string, decimals: number): string {

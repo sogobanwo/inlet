@@ -47,7 +47,7 @@ Feed the SDK the raw request body, the header, and your secret. `constructEvent`
 verifies the signature, rejects stale timestamps, and returns the parsed event.
 
 ```ts
-import { constructEvent } from "@inlet/sdk";
+import { constructEvent } from "inlet-stellar";
 
 export function handler(req, res) {
   try {
@@ -56,7 +56,7 @@ export function handler(req, res) {
       req.headers["x-inlet-signature"],
       process.env.INLET_WEBHOOK_SECRET!,
     );
-    // handle event.type, for example "transfer.confirmed"
+    // handle event.eventType, for example "tx.confirmed"
     res.status(200).end();
   } catch {
     res.status(401).end();
@@ -77,7 +77,7 @@ window, 300 seconds by default. This closes the replay hole where a captured
 delivery is resent later. You can widen or narrow the window:
 
 ```ts
-import { verifySignature } from "@inlet/sdk";
+import { verifySignature } from "inlet-stellar";
 
 verifySignature(rawBody, header, secret, { toleranceSeconds: 600 });
 ```
@@ -99,3 +99,10 @@ If you are not in a TypeScript environment, reimplement the check directly:
   <Step>Compare it to `v1` with a constant-time comparison.</Step>
   <Step>Reject if `abs(now - t)` exceeds your tolerance in seconds.</Step>
 </Steps>
+
+## Which token arrived
+
+Anyone on Stellar can issue a token called USDC. Inlet trusts XLM and Circle's
+USDC and EURC, and sends no `tx.confirmed` for any other token until staff
+approve it. If you accept only certain tokens, check `asset.issuer` in the event
+as well as the symbol.

@@ -10,12 +10,12 @@ reset.
 ## Before you start
 
 You need an Inlet account and a sandbox API key. Create both from the
-[dashboard](https://dashboard.inlet.dev). A sandbox key is prefixed
+[dashboard](https://inlet.thecodedcoder.xyz/dashboard). A sandbox key is prefixed
 `inlet_sandbox_`. Keep it out of client-side code and version control.
 
 ## 1. Install the SDK
 
-<InstallCommand package="@inlet/sdk" />
+<InstallCommand package="inlet-stellar" />
 
 The SDK is optional for talking to the API, but it handles the parts you should
 not hand-roll: webhook signature checks, Merkle proof verification, and
@@ -24,7 +24,7 @@ base-unit amount math.
 ## 2. Create a client
 
 ```ts
-import { InletClient } from "@inlet/sdk";
+import { InletClient } from "inlet-stellar";
 
 const inlet = new InletClient({
   apiKey: process.env.INLET_API_KEY!,
@@ -90,7 +90,7 @@ verifier never calls Inlet, so an auditor can confirm settlement without
 trusting your systems.
 
 ```ts
-import { verifyTransferProof } from "@inlet/sdk";
+import { verifyTransferProof } from "inlet-stellar";
 
 const transfer = items[0];
 const proof = await inlet.transfers.proof(transfer.id);

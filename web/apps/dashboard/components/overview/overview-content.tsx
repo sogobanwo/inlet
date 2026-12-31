@@ -59,7 +59,7 @@ export function OverviewContent() {
         title="Latest deposits"
         sub="Open one to verify it on Stellar."
         action={
-          <Link href="/transfers" className="text-[0.8125rem] font-medium text-primary hover:underline">
+          <Link href="/dashboard/transfers" className="text-[0.8125rem] font-medium text-primary hover:underline">
             View all
           </Link>
         }
@@ -70,7 +70,7 @@ export function OverviewContent() {
           title: "No deposits yet",
           body: "Create a wallet and a deposit route, then send to its address with its memo.",
           action: (
-            <Link href="/wallets">
+            <Link href="/dashboard/wallets">
               <Btn tabIndex={-1}>Create a wallet</Btn>
             </Link>
           ),

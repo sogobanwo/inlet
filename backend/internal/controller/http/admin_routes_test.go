@@ -155,6 +155,17 @@ func (f *fakeAdminMutationTx) HaltChain(ctx context.Context, meta usecase.AdminM
 	return nil
 }
 
+func (f *fakeAdminMutationTx) CreateCustomer(context.Context, usecase.AdminMutationMeta, string, string) (string, error) {
+	return f.createID, nil
+}
+
+func (f *fakeAdminMutationTx) SetAssetApproval(_ context.Context, _ usecase.AdminMutationMeta, assetID string, _ bool) error {
+	if assetID == "missing" {
+		return usecase.ErrNotFound
+	}
+	return nil
+}
+
 func (f *fakeAdminMutationTx) ResumeChain(ctx context.Context, meta usecase.AdminMutationMeta, chainID string) error {
 	if f.resumeChainFn != nil {
 		return f.resumeChainFn(ctx, meta, chainID)

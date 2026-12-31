@@ -37,7 +37,7 @@ Each transfer carries the precision it needs, so you never hard-code it.
 Trailing fraction zeros are trimmed.
 
 ```ts
-import { formatBaseUnits } from "@inlet/sdk";
+import { formatBaseUnits } from "inlet-stellar";
 
 formatBaseUnits("25000000000", 7); // "2500"
 formatBaseUnits("25000000", 7);    // "2.5"
@@ -50,7 +50,7 @@ rejects, rather than truncates, more fraction digits than the asset allows, so a
 typo cannot silently change the amount.
 
 ```ts
-import { parseToBaseUnits } from "@inlet/sdk";
+import { parseToBaseUnits } from "inlet-stellar";
 
 parseToBaseUnits("2.5", 7); // "25000000"
 

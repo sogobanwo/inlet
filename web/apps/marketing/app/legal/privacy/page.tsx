@@ -21,11 +21,11 @@ const sections = [
   },
   {
     title: "Retention",
-    body: "Operational records are retained as long as your account is active and as required for reconciliation and audit. You may request export or deletion subject to legal retention obligations.",
+    body: "Operational records are retained while the demo is running. Proofs published to Stellar are public and permanent, but they contain only a fingerprint, not who was credited.",
   },
   {
     title: "Contact",
-    body: "Questions about this policy go to privacy@inlet.dev.",
+    body: "Questions about this policy? Open an issue at github.com/sogobanwo/inlet. Issues are public, so leave out anything private.",
   },
 ];
 
@@ -37,11 +37,11 @@ export default function PrivacyPage() {
         Privacy policy
       </h1>
       <div className="mb-8 border-b border-hair pb-6 font-mono text-[0.8125rem] text-muted">
-        Last updated · 2026-07-01
+        Last updated · 2026-12-31
       </div>
       <p className="mb-4 text-[0.9375rem] leading-[1.7] text-muted">
         This is a plain-language summary of how Inlet handles data. It is written to be read, not to
-        be survived. The definitive terms live in your signed agreement.
+        be survived. Inlet runs on a test network, and everything in the shared demo account is visible to every visitor.
       </p>
       {sections.map((section) => (
         <div key={section.title}>

@@ -7,6 +7,7 @@ import {
   signatureHeader,
   verifySignature,
 } from "../src/index.js";
+import type { WebhookEvent } from "../src/index.js";
 
 // CROSS-LANGUAGE FIXTURE: produced by the Go implementation
 // (internal/usecase/webhook.go: SignatureHeader("whsec_test", 1752489600,
@@ -75,4 +76,19 @@ test("malformed headers are rejected", () => {
     () => verifySignature(BODY, `t=${TS}, v1=deadbeef`, SECRET),
     WebhookVerificationError,
   );
+});
+
+test("constructEvent reads the payload Inlet really sends", () => {
+  // Field names from webhookEnvelope in backend/internal/repo/postgres.go.
+  const body = JSON.stringify({
+    event_type: "tx.confirmed",
+    event_id: "e-1",
+    occurred_at: "2026-01-01T00:00:00Z",
+    data: { transfer_id: "t-1", wallet_id: "w-1", amount_raw: "250000000", asset: { symbol: "XLM", decimals: 7 } },
+  });
+  const event = constructEvent<WebhookEvent>(body, signatureHeader(SECRET, 1_000, body), SECRET, { now: 1_000 });
+  assert.equal(event.eventType, "tx.confirmed");
+  assert.equal(event.data.transferId, "t-1");
+  assert.equal(event.data.walletId, "w-1");
+  assert.equal(event.data.amountRaw, "250000000");
 });

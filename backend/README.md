@@ -29,7 +29,7 @@ db/smoke_tests.sql                      36 executable schema checks
 scripts/smoke.sh                        the CI gate (expects exactly 36 OK)
 ```
 
-The TypeScript SDK (`@inlet/sdk`) and the web frontends live in separate
+The TypeScript SDK (`inlet-stellar`) and the web frontends live in separate
 repositories. These services expose the HTTP API they build against.
 
 ## Deviations from the starter, and why

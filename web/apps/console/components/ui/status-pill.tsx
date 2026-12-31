@@ -2,32 +2,17 @@ import { cn } from "@/lib/utils";
 
 export type StatusTone = "ok" | "warn" | "err" | "neutral";
 
-// Two axes reuse one scale: queue severity and health thresholds.
 const toneByStatus: Record<string, StatusTone> = {
-  // customer-transfer vocabulary (cross-tenant transfers screen)
   confirmed: "ok",
-  pending: "warn",
-  failed: "err",
-  orphaned: "neutral",
-  // health thresholds
-  ok: "ok",
-  healthy: "ok",
   active: "ok",
-  delivered: "ok",
-  anchored: "ok",
+  healthy: "ok",
+  verified: "ok",
+  watching: "ok",
+  pending: "warn",
   degraded: "warn",
-  warning: "warn",
-  retrying: "warn",
-  down: "err",
-  failing: "err",
-  suspended: "err",
-  inactive: "neutral",
-  disabled: "neutral",
-  // queue severity
-  critical: "err",
-  high: "err",
-  medium: "warn",
-  low: "neutral",
+  failed: "err",
+  halted: "err",
+  rejected: "err",
 };
 
 const toneClass: Record<StatusTone, string> = {

@@ -28,6 +28,13 @@ export function TransferDrawer({ transfer: t, onClose }: { transfer: Transfer; o
         <span className="text-muted">{t.asset_symbol}</span>
       </div>
 
+      {!t.asset_verified && (
+        <p role="alert" className="mb-5 rounded-xl border border-err bg-err-soft px-4 py-3 text-sm text-ink">
+          <b>Don&apos;t credit this deposit.</b> Anyone can issue a token called {t.asset_symbol}, and Inlet
+          hasn&apos;t verified this one. No webhook was sent for it.
+        </p>
+      )}
+
       {t.status === "confirmed" && <VerifyPanel transfer={t} />}
 
       <h3 className="th-label mb-1.5 mt-6">Details</h3>
@@ -43,6 +50,12 @@ export function TransferDrawer({ transfer: t, onClose }: { transfer: Transfer; o
         <ExplorerLink kind="account" id={t.to_address} />
         <CopyButton value={t.to_address} />
       </KvRow>
+      {t.asset_issuer && (
+        <KvRow k="token issuer">
+          <ExplorerLink kind="account" id={t.asset_issuer} />
+          <CopyButton value={t.asset_issuer} />
+        </KvRow>
+      )}
       <KvRow k="memo">
         <Mono>{t.memo ? `${t.memo} (${t.memo_type})` : "—"}</Mono>
       </KvRow>

@@ -1,13 +1,11 @@
 import type { Metadata } from "next";
-import { TransfersContent } from "@/components/transfers/transfers-content";
+import { TransfersScreen } from "@/components/screens/transfers";
 
 export const metadata: Metadata = { title: "Transfers" };
 
-export default async function TransfersPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ q?: string }>;
-}) {
+export default async function Page({ searchParams }: { searchParams: Promise<{ q?: string | string[] }> }) {
   const { q } = await searchParams;
-  return <TransfersContent initialQuery={q ?? ""} />;
+  const search = typeof q === "string" ? q.trim() : "";
+  // A new search starts again from the first page.
+  return <TransfersScreen key={search} q={search} />;
 }

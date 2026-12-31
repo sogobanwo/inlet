@@ -68,6 +68,15 @@ const buttonStyles: Record<ButtonVariant, string> = {
     "text-[#f4efe6] font-medium border border-[rgba(244,239,230,0.3)] transition-colors hover:bg-[rgba(244,239,230,0.08)]",
 };
 
+/** Paths the dashboard app serves on the same address. */
+const OTHER_APP_PATHS = /^\/(signin|dashboard|receipt|shop)\b/;
+
+/** Other sites and the dashboard need a full page load, so they get a plain link. */
+export function SiteLink({ href, ...props }: React.ComponentProps<"a"> & { href: string }) {
+  const internal = href.startsWith("/") && !OTHER_APP_PATHS.test(href);
+  return internal ? <Link href={href} {...props} /> : <a href={href} {...props} />;
+}
+
 export function ButtonLink({
   href,
   variant = "primary",
@@ -80,7 +89,7 @@ export function ButtonLink({
   children: React.ReactNode;
 }) {
   return (
-    <Link
+    <SiteLink
       href={href}
       className={cn(
         "inline-block rounded-[10px] px-[22px] py-[13px] text-[0.9375rem]",
@@ -89,7 +98,7 @@ export function ButtonLink({
       )}
     >
       {children}
-    </Link>
+    </SiteLink>
   );
 }
 

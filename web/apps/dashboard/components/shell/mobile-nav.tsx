@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { InletWordmark } from "@inlet/brand";
-import { navItems } from "./nav-items";
+import { isActive, navItems } from "./nav-items";
 import { cn } from "@/lib/utils";
 
 export function MobileNav({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -31,7 +31,7 @@ export function MobileNav({ open, onClose }: { open: boolean; onClose: () => voi
             onClick={onClose}
             className={cn(
               "flex items-center gap-3 rounded-[10px] px-3 py-3 text-base",
-              pathname.startsWith(item.href)
+              isActive(item, pathname)
                 ? "bg-primary-soft font-semibold text-primary"
                 : "text-ink",
             )}

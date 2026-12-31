@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { InletWordmark } from "@inlet/brand";
+import { SiteLink } from "@/components/ui/primitives";
 import { navLinks, cta } from "@/content/site";
 import { ThemeToggle } from "./theme-toggle";
 import { MobileSheet } from "./mobile-sheet";
@@ -53,12 +54,12 @@ export function Navbar() {
               ≡
             </button>
             <ThemeToggle />
-            <Link
+            <SiteLink
               href={cta.primary.href}
-              className="whitespace-nowrap rounded-[9px] bg-primary px-4 py-[9px] text-[0.9375rem] font-medium text-primary-ink transition-[filter] hover:brightness-[1.08]"
+              className="hidden whitespace-nowrap rounded-[9px] bg-primary min-[390px]:block px-4 py-[9px] text-[0.9375rem] font-medium text-primary-ink transition-[filter] hover:brightness-[1.08]"
             >
               {cta.primary.label}
-            </Link>
+            </SiteLink>
           </div>
         </div>
       </header>

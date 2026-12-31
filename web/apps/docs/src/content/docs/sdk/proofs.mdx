@@ -14,7 +14,7 @@ recomputes the leaf from their fields and folds the path. Spread the proof in to
 holds the customer and salt.
 
 ```ts
-import { verifyTransferProof } from "@inlet/sdk";
+import { verifyTransferProof } from "inlet-stellar";
 
 const valid = await verifyTransferProof(
   { ...transfer, ...proof }, // the proof adds customerId and salt
@@ -39,7 +39,7 @@ Recomputes the leaf digest from a transfer's fields. Useful if you want to cache
 the leaf or verify the path separately.
 
 ```ts
-import { computeLeaf } from "@inlet/sdk";
+import { computeLeaf } from "inlet-stellar";
 
 const leaf = await computeLeaf({
   chain: transfer.chain,
@@ -76,7 +76,7 @@ Verifies a path given a precomputed leaf. An empty path is a single-leaf batch,
 where the leaf must equal the root.
 
 ```ts
-import { verifyProof } from "@inlet/sdk";
+import { verifyProof } from "inlet-stellar";
 
 const valid = await verifyProof(leaf, proof.proofPath, proof.merkleRoot);
 ```

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { InletWordmark } from "@inlet/brand";
+import { SiteLink } from "@/components/ui/primitives";
 import { navLinks, cta } from "@/content/site";
 
 interface MobileSheetProps {
@@ -37,13 +38,13 @@ export function MobileSheet({ open, onClose }: MobileSheetProps) {
           </Link>
         ))}
       </nav>
-      <Link
+      <SiteLink
         href={cta.primary.href}
         onClick={onClose}
         className="mt-auto rounded-[11px] bg-primary p-[15px] text-center text-base font-semibold text-primary-ink"
       >
         {cta.primary.label}
-      </Link>
+      </SiteLink>
     </div>
   );
 }

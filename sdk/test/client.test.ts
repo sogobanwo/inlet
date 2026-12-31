@@ -232,6 +232,8 @@ test("transfers decode the wire format the Go API emits, and prove", async (t) =
   assert.equal(got.txHash, "8c2f4e9a");
   assert.equal(got.amountRaw, "25000000");
   assert.equal(got.status, "confirmed");
+  assert.equal(got.assetIssuer, null);
+  assert.equal(got.assetVerified, true);
   assert.equal(got.fromAddress, "GFROM");
   assert.equal(got.toAddress, "GTO");
   assert.equal(got.createdAt, "2026-12-24T10:00:00Z");

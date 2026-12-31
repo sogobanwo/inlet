@@ -10,7 +10,7 @@ import { InstallCommand } from "@/components/mdx/install-command";
  * The MDX component map for the whole docs corpus. Every MDX file
  * picks these up without an explicit import.
  *
- *   - <InstallCommand package="@inlet/sdk" /> renders npm / pnpm / yarn tabs.
+ *   - <InstallCommand package="inlet-stellar" /> renders npm / pnpm / yarn tabs.
  *   - <Tabs>/<Tab> for code variations (TypeScript vs curl, etc.).
  *   - <Steps>/<Step> for ordered procedures.
  *   - <Callout type=...> for info / warn / error notes.

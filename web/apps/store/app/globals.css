@@ -1,0 +1,35 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--font-schibsted), system-ui, sans-serif;
+  --font-display: var(--font-jost), system-ui, sans-serif;
+  --font-mono: var(--font-spline), ui-monospace, monospace;
+}
+
+@theme {
+  --color-sky: #a9d8f2;
+  --color-haze: #e3f3fb;
+  --color-navy: #0f2f4f;
+  --color-slate: #45617b;
+  --color-red: #d8341f;
+  --color-sun: #ffc928;
+  --color-grass: #1b7a4b;
+}
+
+@layer base {
+  html { background: var(--color-haze); }
+  body { color: var(--color-navy); font-family: var(--font-sans); }
+  button:not(:disabled) { cursor: pointer; }
+  :focus-visible { outline: 3px solid var(--color-navy); outline-offset: 3px; }
+  h1, h2, h3 { font-family: var(--font-display); font-weight: 600; letter-spacing: -0.02em; text-wrap: balance; }
+}
+
+/* The kite waits on the grass, then climbs when the order is paid. */
+.launch { transition: transform 2.4s cubic-bezier(0.2, 0.7, 0.2, 1); transform: translateY(150px) rotate(-24deg) scale(0.72); }
+.launch[data-flying="true"] { transform: none; }
+.launch-line { transition: opacity 0.8s 1.4s; opacity: 0; }
+.launch-line[data-flying="true"] { opacity: 1; }
+
+@media (prefers-reduced-motion: reduce) {
+  .launch, .launch-line { transition: none; }
+}

@@ -55,6 +55,13 @@ func main() {
 		os.Exit(1)
 	}
 
+	for _, a := range stellar.KnownAssets(cfg.Stellar.Network) {
+		if err := store.EnsureVerifiedAsset(ctx, chainID, a.Symbol, a.Issuer, stellarDecimals); err != nil {
+			l.Error("trust known asset", "symbol", a.Symbol, "err", err)
+			os.Exit(1)
+		}
+	}
+
 	if err := usecase.ApplyStartLedger(ctx, store, chainID, cfg.Stellar.StartLedger, adapter.LatestLedger, l); err != nil {
 		l.Error("apply start ledger", "setting", cfg.Stellar.StartLedger, "err", err)
 		os.Exit(1)

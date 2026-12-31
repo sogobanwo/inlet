@@ -9,7 +9,7 @@ you should not write yourself.
 
 ## Install the SDK
 
-<InstallCommand package="@inlet/sdk" />
+<InstallCommand package="inlet-stellar" />
 
 The SDK has zero runtime dependencies. You can audit the whole surface, and it
 adds nothing transitive to your tree.
@@ -35,7 +35,7 @@ Every SDK call maps to one HTTP request. If you are not in a TypeScript
 environment, call the API with any HTTP client.
 
 ```bash
-curl https://api.inlet.dev/v1/wallets \
+curl https://inlet.thecodedcoder.xyz/v1/wallets \
   -H "Authorization: Bearer $INLET_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"label": "user-42"}'
@@ -49,7 +49,7 @@ formats so you can reimplement them in another language.
 ## Verifying the install
 
 ```ts
-import { InletClient, VERSION } from "@inlet/sdk";
+import { InletClient, VERSION } from "inlet-stellar";
 
 console.log(VERSION);
 

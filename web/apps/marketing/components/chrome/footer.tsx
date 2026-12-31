@@ -1,5 +1,5 @@
-import Link from "next/link";
 import { InletWordmark } from "@inlet/brand";
+import { SiteLink } from "@/components/ui/primitives";
 import { footerCols, footerTagline, siteDescription } from "@/content/site";
 
 export function Footer() {
@@ -16,7 +16,7 @@ export function Footer() {
               className="h-[7px] w-[7px] rounded-full bg-ok"
               style={{ animation: "inlet-glow 2s ease-in-out infinite" }}
             />
-            All systems operational
+            Live on Stellar testnet
           </div>
         </div>
         {footerCols.map((col) => (
@@ -24,20 +24,20 @@ export function Footer() {
             <div className="eyebrow mb-3.5 text-muted">{col.title}</div>
             <div className="flex flex-col gap-2.5">
               {col.links.map((link) => (
-                <Link
+                <SiteLink
                   key={link.label}
                   href={link.href}
                   className="text-sm text-ink transition-colors hover:text-primary"
                 >
                   {link.label}
-                </Link>
+                </SiteLink>
               ))}
             </div>
           </div>
         ))}
       </div>
       <div className="mx-auto flex max-w-[1200px] flex-wrap justify-between gap-3 border-t border-hair px-6 py-5 text-[0.8125rem] text-muted">
-        <span>© 2026 Inlet. Wallet infrastructure.</span>
+        <span>© 2026 Inlet. Open source under MIT.</span>
         <span className="font-mono">{footerTagline}</span>
       </div>
     </footer>

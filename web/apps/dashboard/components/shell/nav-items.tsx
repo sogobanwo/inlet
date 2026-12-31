@@ -17,7 +17,7 @@ export const navItems: NavItem[] = [
   {
     id: "overview",
     label: "Overview",
-    href: "/overview",
+    href: "/dashboard",
     icon: (
       <svg width="16" height="16" viewBox="0 0 24 24" {...stroke}>
         <rect x="3" y="3" width="7" height="9" />
@@ -30,7 +30,7 @@ export const navItems: NavItem[] = [
   {
     id: "wallets",
     label: "Wallets",
-    href: "/wallets",
+    href: "/dashboard/wallets",
     icon: (
       <svg width="16" height="16" viewBox="0 0 24 24" {...stroke}>
         <path d="M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5" />
@@ -41,7 +41,7 @@ export const navItems: NavItem[] = [
   {
     id: "routes",
     label: "Deposit routes",
-    href: "/routes",
+    href: "/dashboard/routes",
     icon: (
       <svg width="16" height="16" viewBox="0 0 24 24" {...stroke}>
         <circle cx="6" cy="6" r="2" />
@@ -53,7 +53,7 @@ export const navItems: NavItem[] = [
   {
     id: "transfers",
     label: "Transfers",
-    href: "/transfers",
+    href: "/dashboard/transfers",
     icon: (
       <svg width="16" height="16" viewBox="0 0 24 24" {...stroke}>
         <path d="M8 3 4 7l4 4" />
@@ -66,7 +66,7 @@ export const navItems: NavItem[] = [
   {
     id: "proofs",
     label: "Proofs",
-    href: "/proofs",
+    href: "/dashboard/proofs",
     icon: (
       <svg width="16" height="16" viewBox="0 0 24 24" {...stroke}>
         <path d="M12 2 4 6v6c0 5 3.5 8 8 10 4.5-2 8-5 8-10V6Z" />
@@ -77,7 +77,7 @@ export const navItems: NavItem[] = [
   {
     id: "webhooks",
     label: "Webhooks",
-    href: "/webhooks",
+    href: "/dashboard/webhooks",
     icon: (
       <svg width="16" height="16" viewBox="0 0 24 24" {...stroke}>
         <path d="M18 16.98h-5.99c-1.1 0-1.95.94-2.48 1.9A4 4 0 0 1 2 17" />
@@ -89,7 +89,7 @@ export const navItems: NavItem[] = [
   {
     id: "settings",
     label: "Settings",
-    href: "/settings",
+    href: "/dashboard/settings",
     icon: (
       <svg width="16" height="16" viewBox="0 0 24 24" {...stroke}>
         <circle cx="12" cy="12" r="3" />
@@ -99,7 +99,12 @@ export const navItems: NavItem[] = [
   },
 ];
 
+/** Overview is the parent of every other page, so it only matches exactly. */
+export function isActive(item: NavItem, pathname: string): boolean {
+  return item.href === "/dashboard" ? pathname === item.href : pathname.startsWith(item.href);
+}
+
 export function pageTitle(pathname: string): string {
-  const item = navItems.find((n) => pathname.startsWith(n.href));
+  const item = navItems.find((n) => isActive(n, pathname));
   return item?.label ?? "Inlet";
 }

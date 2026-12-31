@@ -22,30 +22,32 @@ export function CodeViewer({ samples }: { samples: CodeSample[] }) {
   };
 
   return (
-    <div className="overflow-hidden rounded-[14px] border border-hair bg-code-bg shadow-[0_24px_60px_-34px_rgba(20,22,28,0.5)]">
-      <div className="flex items-center gap-1 overflow-x-auto border-b border-code-hair px-3 py-2.5">
-        {samples.map((sample, i) => (
-          <button
-            key={sample.label}
-            type="button"
-            onClick={() => {
-              setTab(i);
-              setCopied(false);
-            }}
-            className={cn(
-              "flex-none cursor-pointer rounded-lg px-3 py-[7px] text-[0.8125rem] font-medium transition-colors",
-              i === tab
-                ? "bg-code-hair text-code-text"
-                : "text-code-muted hover:text-code-text",
-            )}
-          >
-            {sample.label}
-          </button>
-        ))}
+    <div className="overflow-hidden rounded-[14px] border border-hair bg-code-bg [color-scheme:dark] shadow-[0_24px_60px_-34px_rgba(20,22,28,0.5)]">
+      <div className="flex items-center gap-2 border-b border-code-hair px-3 py-2.5">
+        <div className="flex min-w-0 flex-1 gap-1 overflow-x-auto [scrollbar-width:none]">
+          {samples.map((sample, i) => (
+            <button
+              key={sample.label}
+              type="button"
+              onClick={() => {
+                setTab(i);
+                setCopied(false);
+              }}
+              className={cn(
+                "flex-none cursor-pointer rounded-lg px-3 py-[7px] text-[0.8125rem] font-medium transition-colors",
+                i === tab
+                  ? "bg-code-hair text-code-text"
+                  : "text-code-muted hover:text-code-text",
+              )}
+            >
+              {sample.label}
+            </button>
+          ))}
+        </div>
         <button
           type="button"
           onClick={copy}
-          className="ml-auto flex-none cursor-pointer rounded-[7px] border border-code-hair px-2.5 py-[5px] font-mono text-xs text-code-muted transition-colors hover:text-code-text"
+          className="flex-none cursor-pointer rounded-[7px] border border-code-hair px-2.5 py-[5px] font-mono text-xs text-code-muted transition-colors hover:text-code-text"
         >
           {copied ? "copied ✓" : "copy"}
         </button>

@@ -11,7 +11,7 @@ apps/
                 security, pricing, company, blog, legal
   dashboard/    Customer dashboard: wallets, deposit routes, transfers, proofs,
                 webhooks, API keys, settings
-  console/      Staff operations console (separate auth surface)
+  console/      Staff console, served at /staff (separate sign-in)
 packages/
   brand/        @inlet/brand: fonts, design tokens, wordmark and icon primitives
                 shared by all three apps
@@ -40,6 +40,6 @@ pnpm lint              # lints all three apps
 
 ## Backend
 
-The Inlet backend (Go services, database schema, `@inlet/sdk`) lives in a
+The Inlet backend (Go services, database schema, `inlet-stellar`) lives in a
 separate repository. These apps talk to it over its HTTP API; the marketing
-code samples reference `@inlet/sdk` for integrators.
+code samples reference `inlet-stellar` for integrators.

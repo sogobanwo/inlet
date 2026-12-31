@@ -3,6 +3,7 @@ package http
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -125,5 +126,31 @@ func TestDeactivateDepositRoute_MissingIdentity_Returns401(t *testing.T) {
 	h.deactivateDepositRoute(c)
 	if rec.Code != 401 {
 		t.Fatalf("expected 401, got %d", rec.Code)
+	}
+}
+
+func TestGetDepositRoute(t *testing.T) {
+	memo := "1001"
+	h := &Handlers{Store: &fakeStore{getRouteFn: func(_ context.Context, routeID, userID, environment string) (entity.DepositRoute, error) {
+		if routeID != "r-1" || userID != "user-1" || environment != "sandbox" {
+			return entity.DepositRoute{}, repo.ErrRouteNotFound
+		}
+		return entity.DepositRoute{ID: routeID, WalletID: "wal-1", Address: "GABC", Memo: &memo, Active: true}, nil
+	}}}
+	owner := &CustomerIdentity{UserID: "user-1", Environment: "sandbox"}
+	stranger := &CustomerIdentity{UserID: "user-2", Environment: "sandbox"}
+	for _, tc := range []struct {
+		name string
+		id   *CustomerIdentity
+		want int
+	}{{"owner", owner, 200}, {"another customer", stranger, 404}, {"signed out", nil, 401}} {
+		c, rec := newTestContext("GET", "/v1/deposit-routes/r-1", nil, tc.id, gin.Params{{Key: "id", Value: "r-1"}})
+		h.getDepositRoute(c)
+		if rec.Code != tc.want {
+			t.Errorf("%s: got %d, want %d", tc.name, rec.Code, tc.want)
+		}
+		if tc.want == 200 && !strings.Contains(rec.Body.String(), `"memo":"1001"`) {
+			t.Errorf("%s: memo missing from %s", tc.name, rec.Body.String())
+		}
 	}
 }

@@ -8,6 +8,7 @@ contract. Customers get a receipt link and check it against Stellar themselves,
 with no account.
 
 **[Try the live demo](https://inlet.thecodedcoder.xyz)** (choose *Explore the demo*, no account needed) ·
+[Buy from the demo shop](https://inlet.thecodedcoder.xyz/shop) with test money ·
 [Watch the demo (1.5 min)](docs/media/demo.mp4) ·
 [Watch the pitch (1.7 min)](docs/media/pitch.mp4) ·
 [See the live contract](https://stellar.expert/explorer/testnet/contract/CCOPCYEWRC5HSS5E5LMBKV2WP26KCL7FFXLAQUCUISOARQCDDJ5KPEDA) ·
@@ -130,7 +131,7 @@ and [the transaction that published its batch](https://stellar.expert/explorer/t
 The SDK is in [`sdk/`](sdk).
 
 ```ts
-import { InletClient } from "@inlet/sdk";
+import { InletClient } from "inlet-stellar";
 
 const inlet = new InletClient({ apiKey, baseUrl: "http://localhost:8080" });
 
@@ -208,7 +209,8 @@ Known limits:
   customers need to know their ID before paying for it to mean much.
 - The videos were recorded before proofs included the customer.
 - A proof names its asset by Inlet's internal ID, not its Stellar asset code.
-- The staff console shows sample data. The dashboard shows real data.
+- XLM, and Circle's USDC and EURC, are trusted from the start. Staff approve any
+  other token before customers hear about deposits in it.
 
 Next:
 

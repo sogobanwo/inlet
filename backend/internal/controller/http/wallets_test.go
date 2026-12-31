@@ -21,6 +21,7 @@ type fakeStore struct {
 	createWalletFn              func(ctx context.Context, userID, environment string, label *string) (entity.Wallet, error)
 	getWalletFn                 func(ctx context.Context, walletID, userID, environment string) (*entity.Wallet, error)
 	createRouteFn               func(ctx context.Context, walletID, userID, environment, chain string) (entity.DepositRoute, error)
+	getRouteFn                  func(ctx context.Context, routeID, userID, environment string) (entity.DepositRoute, error)
 	deactivateFn                func(ctx context.Context, routeID, userID string) error
 	listTransfersFn             func(ctx context.Context, filter entity.ListTransfersFilter) ([]entity.CustomerTransfer, error)
 	getTransferFn               func(ctx context.Context, transferID, userID, environment string) (*entity.CustomerTransfer, error)
@@ -49,6 +50,13 @@ func (f *fakeStore) CreateDepositRoute(ctx context.Context, walletID, userID, en
 		return f.createRouteFn(ctx, walletID, userID, environment, chain)
 	}
 	return entity.DepositRoute{}, nil
+}
+
+func (f *fakeStore) GetDepositRoute(ctx context.Context, routeID, userID, environment string) (entity.DepositRoute, error) {
+	if f.getRouteFn != nil {
+		return f.getRouteFn(ctx, routeID, userID, environment)
+	}
+	return entity.DepositRoute{}, repo.ErrRouteNotFound
 }
 
 func (f *fakeStore) DeactivateDepositRoute(ctx context.Context, routeID, userID string) error {

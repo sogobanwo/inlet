@@ -107,8 +107,9 @@ export default function SecurityPage() {
         </h1>
         <p className="max-w-[40em] text-[1.0625rem] leading-relaxed text-muted">
           Inlet&apos;s flagship guarantee is cryptographic: every settled transfer is committed to a
-          Merkle tree, and the proof verifies independently with the open SDK. Trust is not a policy
-          here. It is math your team can re-run.
+          Merkle tree whose root is published to a Soroban contract. Anyone can check a proof with the
+          contract or the open SDK. Inlet runs on testnet and has not been audited yet, so it is not
+          ready for real funds.
         </p>
       </Container>
 
@@ -148,7 +149,7 @@ export default function SecurityPage() {
             <h2 className="mb-5 font-display text-[clamp(1.5rem,3vw,2.25rem)] tracking-[-0.01em] text-ink">
               Re-run the math yourself
             </h2>
-            <ButtonLink href="/developers">Read the verification guide →</ButtonLink>
+            <ButtonLink href="/developers">See the code →</ButtonLink>
           </div>
         </Reveal>
       </Container>

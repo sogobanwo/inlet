@@ -11,18 +11,18 @@ export const baseOptions: BaseLayoutProps = {
     url: "/docs",
     transparentMode: "top",
   },
-  githubUrl: "https://github.com/jes-labs/inlet-web",
+  githubUrl: "https://github.com/sogobanwo/inlet",
   links: [
     {
       type: "main",
       text: "Home",
-      url: "https://inlet.dev",
+      url: "https://inlet.thecodedcoder.xyz",
       external: true,
     },
     {
       type: "main",
       text: "Dashboard",
-      url: "https://dashboard.inlet.dev",
+      url: "https://inlet.thecodedcoder.xyz/dashboard",
       external: true,
     },
   ],

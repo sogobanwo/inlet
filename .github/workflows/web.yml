@@ -25,6 +25,9 @@ jobs:
           cache-dependency-path: web/pnpm-lock.yaml
       - name: Install workspace
         run: pnpm install --frozen-lockfile
+
+      - name: Build the SDK for the demo shop
+        run: pnpm --dir ../sdk install --frozen-lockfile && pnpm --dir ../sdk build
       - name: Lint all apps
         run: pnpm lint
 
@@ -43,5 +46,8 @@ jobs:
           cache-dependency-path: web/pnpm-lock.yaml
       - name: Install workspace
         run: pnpm install --frozen-lockfile
+
+      - name: Build the SDK for the demo shop
+        run: pnpm --dir ../sdk install --frozen-lockfile && pnpm --dir ../sdk build
       - name: Build all apps
         run: pnpm build

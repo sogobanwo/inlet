@@ -7,8 +7,7 @@ import {
   Pillars,
   ProofStrip,
   ReliabilityBand,
-  Testimonial,
-  TrustMarquee,
+  TryReceipt,
 } from "@/components/home/sections";
 
 export default function HomePage() {
@@ -16,13 +15,12 @@ export default function HomePage() {
     <>
       <Hero />
       <ProofStrip />
-      <TrustMarquee />
       <Pillars />
+      <TryReceipt />
       <HowItWorks />
       <CodeSection />
       <ReliabilityBand />
       <OpsTeaser />
-      <Testimonial />
       <FinalCta />
     </>
   );

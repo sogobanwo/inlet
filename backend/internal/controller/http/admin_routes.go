@@ -663,9 +663,10 @@ func (h *AdminHandlers) writeOffReconciliationCase(c *gin.Context) {
 }
 
 type AdminHandlers struct {
-	Auth   adminAuther
-	Tx     usecase.AdminMutationTxBeginner
-	Reader usecase.AdminReader
+	Auth    adminAuther
+	Tx      usecase.AdminMutationTxBeginner
+	Reader  usecase.AdminReader
+	Console StaffConsole
 }
 
 type reconciliationQueueItemResponse struct {
@@ -680,6 +681,10 @@ type reconciliationQueueItemResponse struct {
 	// the memo, the payment names two customers.
 	MuxedID         *string `json:"muxed_id,omitempty"`
 	Symbol          string  `json:"symbol"`
+	AssetDecimals   int     `json:"asset_decimals"`
+	AssetIssuer     *string `json:"asset_issuer"`
+	AssetVerified   bool    `json:"asset_verified"`
+	From            string  `json:"from_address"`
 	AmountRaw       string  `json:"amount_raw"`
 	CreatedAt       string  `json:"created_at"`
 	AgeSeconds      int     `json:"age_seconds"` // ASSUMPTION: verify unit against the view's real SQL
@@ -712,6 +717,7 @@ func (h *AdminHandlers) listReconciliationQueue(c *gin.Context) {
 		resp[i] = reconciliationQueueItemResponse{
 			TransactionID: it.TransactionID, Chain: it.Chain, Address: it.Address, TxHash: it.TxHash,
 			EventIndex: it.EventIndex, MemoType: it.MemoType, Memo: it.Memo, MuxedID: it.MuxedID, Symbol: it.Symbol,
+			AssetDecimals: it.AssetDecimals, AssetIssuer: it.AssetIssuer, AssetVerified: it.AssetVerified, From: it.From,
 			AmountRaw: it.AmountRaw, CreatedAt: it.CreatedAt.Format(time.RFC3339), AgeSeconds: it.AgeSeconds,
 			CaseID: it.CaseID, CaseStatus: it.CaseStatus, AssignedAdminID: it.AssignedAdminID,
 		}

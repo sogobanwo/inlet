@@ -44,11 +44,49 @@ INLET_DEMO_API_KEY=            # a sandbox key; visitors get read-only access
 ```sh
 cd backend
 docker compose -f docker-compose.yml -f docker-compose.demo.yml --profile anchor \
-  up --build -d api ingester poller dispatcher anchorer dashboard caddy
+  up --build -d api ingester poller dispatcher anchorer marketing store console dashboard caddy
 ```
 
-Only the dashboard is public, over HTTPS. The API listens on the server itself,
-and the database only inside Docker.
+The landing page is at `/`, sign-in at `/signin`, the dashboard at `/dashboard`,
+the demo shop at `/shop` and the staff console at `/staff`. The customer API is at
+`/v1`, for the SDK. Only these are public, over HTTPS. The rest of the API listens
+on the server itself, and the database only inside Docker.
+
+## Staff console
+
+Create the first account from the command line. It prints a password once:
+
+```sh
+cd backend
+DATABASE_URL='postgres://USER:PASSWORD@HOST:5432/inletdb?sslmode=disable' \
+  go run ./cmd/admin-bootstrap -email you@example.com
+```
+
+Sign in at `/staff` to add customers and give them API keys, credit unmatched
+deposits and review tokens.
+
+## USDC and EURC
+
+Inlet trusts Circle's USDC and EURC for the network in `STELLAR_NETWORK`, and XLM.
+Any other token waits for staff approval, and no webhook is sent for it before then.
+
+A Stellar address can only receive a token it has a trustline to. Add trustlines
+for USDC and EURC to your deposit address, or customers can't pay in them.
+
+## The demo shop
+
+`web/apps/store` is a small shop built on the SDK. Each order gets its own wallet
+and memo, and only a signed webhook can mark it paid. Its orders use the demo
+account, so they also show up in the demo dashboard.
+
+The shop registers its webhook on the first order, at `https://DEMO_DOMAIN/shop/api/webhooks/inlet`.
+If visitors use a different address, set `SHOP_PUBLIC_URL` in `backend/.env`. Orders
+and the webhook secret are kept in the `store_data` volume.
+
+To run it on your machine, build the SDK (`pnpm install && pnpm build` in `sdk/`),
+copy `.env.example` to `.env.local` in `web/apps/store`, and run
+`pnpm --filter @inlet/store dev` in `web/`. Then open <http://localhost:3000/shop>.
+Webhooks need a public https address, so point `SHOP_PUBLIC_URL` at a tunnel.
 
 ## Demo visitors
 
