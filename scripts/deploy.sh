@@ -8,10 +8,9 @@
 set -euo pipefail
 
 repo="$HOME/inlet"
-export COMPOSE_PARALLEL_LIMIT=2 # building every app at once could run out of memory
 
 compose() {
-  (cd "$repo/backend" && sudo --preserve-env=COMPOSE_PARALLEL_LIMIT docker compose \
+  (cd "$repo/backend" && sudo docker compose \
     -f docker-compose.yml -f docker-compose.demo.yml --profile anchor "$@" </dev/null)
 }
 
@@ -19,6 +18,16 @@ compose() {
 list_services() {
   mapfile -t services < <(compose config --services | grep -vE '^(postgres|migrate|exporter|evm-.*)$')
   [[ ${#services[@]} -gt 0 ]]
+}
+
+# One at a time: building every app at once can use up the server's memory.
+build() {
+  list_services || return 1
+  local service
+  for service in "${services[@]}"; do
+    echo "building $service"
+    compose build --quiet "$service" || return 1
+  done
 }
 
 # Starts the services, then waits until the pages answer and nothing is restarting.
@@ -65,7 +74,7 @@ main() {
 
   echo "deploying $want (was $old)"
   git checkout --quiet --detach "$want"
-  if ! { list_services && compose build --quiet "${services[@]}"; }; then
+  if ! build; then
     git checkout --quiet --detach "$old"
     echo "build failed; the running version was not touched" >&2
     exit 1
@@ -76,7 +85,7 @@ main() {
     compose ps -a >&2
     git checkout --quiet --detach "$old"
     pages=(/signin)
-    list_services && compose build --quiet "${services[@]}" && start || echo "going back failed too" >&2
+    build && start || echo "going back failed too" >&2
     exit 1
   fi
 
