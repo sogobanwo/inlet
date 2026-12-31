@@ -102,8 +102,9 @@ flowchart LR
 | Proof registry contract | [`CCOPCYEWRC5HSS5E5LMBKV2WP26KCL7FFXLAQUCUISOARQCDDJ5KPEDA`](https://stellar.expert/explorer/testnet/contract/CCOPCYEWRC5HSS5E5LMBKV2WP26KCL7FFXLAQUCUISOARQCDDJ5KPEDA) |
 | A shop customer paid 8 USDC | [`26c542b35a7d12caf38ba21b98031aa6418571497cdb848382c2ff2a0ac9786b`](https://stellar.expert/explorer/testnet/tx/26c542b35a7d12caf38ba21b98031aa6418571497cdb848382c2ff2a0ac9786b) |
 | Inlet published the proof of that payment | [`86a17e2322931ecb64aa6ce02c28efc303fe4b912f5e947bc17011abe582a2ef`](https://stellar.expert/explorer/testnet/tx/86a17e2322931ecb64aa6ce02c28efc303fe4b912f5e947bc17011abe582a2ef) |
+| A shop order received 0.001 EURC | [`d9d008cbd6db9d7c25747f6b51841368c94b8bc14483468504cef17aa9f3842b`](https://stellar.expert/explorer/testnet/tx/d9d008cbd6db9d7c25747f6b51841368c94b8bc14483468504cef17aa9f3842b) |
 
-The demo video shows this payment being made, credited and verified.
+The demo video shows the USDC payment being made, credited and verified.
 
 ## Verify a deposit yourself
 
@@ -243,8 +244,6 @@ real funds.
 
 Nothing in the live demo is mocked: its payments, webhooks and proofs are real, and
 use test money.
-
-EURC is supported, but hasn't been tested with a real payment yet. XLM and USDC have.
 
 Known limits:
 
