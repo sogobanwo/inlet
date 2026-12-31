@@ -118,6 +118,18 @@ const items: NavItem[] = [
     ),
   },
   {
+    id: "activity",
+    account: true,
+    label: "Activity",
+    href: "/dashboard/activity",
+    icon: (
+      <svg width="16" height="16" viewBox="0 0 24 24" {...stroke}>
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 7v5l3 2" />
+      </svg>
+    ),
+  },
+  {
     id: "settings",
     label: "Settings",
     href: "/dashboard/settings",

@@ -12,12 +12,22 @@ import (
 )
 
 type adminAuther interface {
-	Login(ctx context.Context, email, password string) (string, error)
+	Login(ctx context.Context, email, password string) (codeToken string, err error)
+	ConfirmLogin(ctx context.Context, codeToken, code string) (sessionToken string, err error)
 }
 
 type loginRequest struct {
 	Email    string `json:"email"`
 	Password string `json:"password"`
+}
+
+type loginCodeResponse struct {
+	CodeToken string `json:"code_token"`
+}
+
+type loginCodeRequest struct {
+	Token string `json:"token"`
+	Code  string `json:"code"`
 }
 
 type loginResponse struct {
@@ -138,12 +148,12 @@ func (h *AdminHandlers) deactivateAPIKey(c *gin.Context) {
 }
 
 // @Summary      Admin login
-// @Description  Authenticates an admin user and returns a session token. Public — no auth required.
+// @Description  Checks an admin user's password and emails them a code. Public, no auth required.
 // @Tags         admin
 // @Accept       json
 // @Produce      json
 // @Param        request body loginRequest true "Admin credentials"
-// @Success      200 {object} loginResponse
+// @Success      202 {object} loginCodeResponse
 // @Failure      400 {object} errorResponse
 // @Failure      401 {object} errorResponse
 // @Router       /admin/login [post]
@@ -160,11 +170,44 @@ func (h *AdminHandlers) login(c *gin.Context) {
 			respond(c, http.StatusUnauthorized, errorResponse{Error: "invalid email or password"})
 			return
 		}
+		if errors.Is(err, usecase.ErrTooManyCodes) {
+			respond(c, http.StatusTooManyRequests, errorResponse{Error: "too many codes, try again in an hour"})
+			return
+		}
 		respond(c, http.StatusInternalServerError, errorResponse{Error: "login failed"})
 		return
 	}
 
-	respond(c, http.StatusOK, loginResponse{Token: token})
+	respond(c, http.StatusAccepted, loginCodeResponse{CodeToken: token})
+}
+
+// @Summary      Confirm an admin login
+// @Description  Exchanges the emailed code for a session token. Public, no auth required.
+// @Tags         admin
+// @Accept       json
+// @Produce      json
+// @Param        request body loginCodeRequest true "Emailed code"
+// @Success      200 {object} loginResponse
+// @Failure      400 {object} errorResponse
+// @Failure      410 {object} errorResponse
+// @Router       /admin/login/code [post]
+func (h *AdminHandlers) loginCode(c *gin.Context) {
+	var req loginCodeRequest
+	if !readBody(c, &req) {
+		return
+	}
+	token, err := h.Auth.ConfirmLogin(c.Request.Context(), req.Token, req.Code)
+	switch {
+	case errors.Is(err, usecase.ErrWrongCode):
+		respond(c, http.StatusBadRequest, errorResponse{Error: "wrong code"})
+	case errors.Is(err, usecase.ErrCodeEnded):
+		respond(c, http.StatusGone, errorResponse{Error: "code expired or tried too often"})
+	case err != nil:
+		_ = c.Error(err)
+		respond(c, http.StatusInternalServerError, errorResponse{Error: "login failed"})
+	default:
+		respond(c, http.StatusOK, loginResponse{Token: token})
+	}
 }
 
 type createMonitoredAccountRequest struct {
@@ -667,6 +710,7 @@ type AdminHandlers struct {
 	Tx      usecase.AdminMutationTxBeginner
 	Reader  usecase.AdminReader
 	Console StaffConsole
+	Emails  usecase.Emails
 }
 
 type reconciliationQueueItemResponse struct {

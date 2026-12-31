@@ -139,25 +139,12 @@ function OwnerLink({ customer }: { customer: Customer }) {
   return (
     <>
       <h3 className="mt-7 mb-2 font-semibold text-ink">Owner&apos;s sign-in</h3>
-      {create.data ? (
-        <SecretOnce
-          label="Shown once"
-          headline={`Send this link to ${create.data.email}`}
-          body="It works once, for 7 days, and makes whoever opens it an owner. Send it in a private way."
-          secret={`${window.location.origin}/join#${create.data.token}`}
-          maskPrefixLength={0}
-          confirmLabel="I've copied it"
-          onDismiss={create.reset}
-        />
-      ) : (
-        <>
-          <p className="mb-3 text-[0.8125rem] text-muted">
-            Make a link for the owner to choose a password. Use it for an account you added, or for an owner who is locked out.
-          </p>
-          <Btn variant="secondary" disabled={create.isPending} onClick={() => create.mutate(customer.id)}>Make owner link</Btn>
-          {create.error && <p role="alert" className="mt-3 text-[0.8125rem] text-err">{create.error.message}</p>}
-        </>
-      )}
+      <p className="mb-3 text-[0.8125rem] text-muted">
+        Email the owner a link to choose a password. Use it for an account you added, or for an owner who can&apos;t get in.
+      </p>
+      <Btn variant="secondary" disabled={create.isPending} onClick={() => create.mutate(customer.id)}>Email a sign-in link</Btn>
+      {create.data && <p role="status" className="mt-3 text-[0.8125rem] text-ok">Sent to {create.data.email}. It works once, for 7 days.</p>}
+      {create.error && <p role="alert" className="mt-3 text-[0.8125rem] text-err">{create.error.message}</p>}
     </>
   );
 }

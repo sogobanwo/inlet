@@ -35,6 +35,10 @@ func NewRouter(l *slog.Logger, h *Handlers, admin *AdminHandlers, validateSessio
 		r.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 	}
 
+	if h.Status != nil {
+		r.GET("/v1/status", serviceStatus(h.Status)) // public
+	}
+
 	// Customer Surface (FR-TEN-1/2): API Key Protected Group
 	v1 := r.Group("/v1")
 	v1.Use(APIKeyAuthMiddleware(lookupAPIKey))
@@ -66,6 +70,7 @@ func NewRouter(l *slog.Logger, h *Handlers, admin *AdminHandlers, validateSessio
 	adminGroup := r.Group("/admin")
 	{
 		adminGroup.POST("/login", admin.login)
+		adminGroup.POST("/login/code", admin.loginCode)
 
 		// Pre-configure role middleware instances
 		opsOnly := RequireAdminRole(usecase.RoleSuperadmin, usecase.RoleOps)

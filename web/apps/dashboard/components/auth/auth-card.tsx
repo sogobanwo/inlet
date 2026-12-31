@@ -8,9 +8,8 @@ import { fields, useSubmit } from "./use-submit";
 const linkClass = "cursor-pointer font-medium text-primary hover:underline";
 
 export function AuthCard({ demo }: { demo: boolean }) {
-  const { busy, error, submit, clearError } = useSubmit();
+  const { busy, error, submit, setError } = useSubmit();
   const [withKey, setWithKey] = useState(false);
-  const [forgot, setForgot] = useState(false);
 
   return (
     <AuthShell
@@ -42,26 +41,16 @@ export function AuthCard({ demo }: { demo: boolean }) {
           type="button"
           className={linkClass}
           onClick={() => {
-            clearError();
-            setForgot(false);
+            setError(null);
             setWithKey(!withKey);
           }}
         >
           {withKey ? "Use email and password" : "Use an API key"}
         </button>
         {!withKey && (
-          <button type="button" aria-expanded={forgot} className={linkClass} onClick={() => setForgot(!forgot)}>
-            Forgot password?
-          </button>
+          <Link href="/forgot" className={linkClass}>Forgot password?</Link>
         )}
       </div>
-      {forgot && (
-        <p className="mt-3 text-[0.8125rem] leading-relaxed text-muted">
-          Ask an owner of your business to send you a new link from their Team page. If you&apos;re the only
-          owner, contact Inlet and we&apos;ll send you one.
-        </p>
-      )}
-
       {demo && (
         <>
           <div className="my-5 flex items-center gap-3">

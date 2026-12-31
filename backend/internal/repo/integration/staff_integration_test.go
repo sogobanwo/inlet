@@ -186,10 +186,12 @@ func TestOffboardedStaff_CannotLogin(t *testing.T) {
 		t.Fatalf("commit: %v", err)
 	}
 
-	svc := usecase.NewAdminService(pg, pg, testLogger())
-	if _, err := svc.Login(context.Background(), email, rawPassword); err != nil {
+	svc := usecase.NewAdminService(pg, pg, usecase.Emails{}, testLogger())
+	codeToken, err := svc.Login(context.Background(), email, rawPassword)
+	if err != nil {
 		t.Fatalf("expected successful login before offboarding: %v", err)
 	}
+	code := emailedCode(t, db, email)
 
 	tx2, _ := pg.BeginAdminMutationTx(context.Background())
 	defer tx2.Rollback()
@@ -201,6 +203,9 @@ func TestOffboardedStaff_CannotLogin(t *testing.T) {
 		t.Fatalf("commit: %v", err)
 	}
 
+	if _, err := svc.ConfirmLogin(context.Background(), codeToken, code); !errors.Is(err, usecase.ErrCodeEnded) {
+		t.Fatalf("a code sent before offboarding must stop working, got %v", err)
+	}
 	_, err = svc.Login(context.Background(), email, rawPassword)
 	if !errors.Is(err, usecase.ErrInvalidCredentials) {
 		t.Fatalf("expected login to be rejected after offboarding, got %v", err)

@@ -10,7 +10,7 @@ with no account.
 **[Try the live demo](https://inlet.thecodedcoder.xyz)** (choose *Explore the demo*, no account needed) ·
 [Create a free account](https://inlet.thecodedcoder.xyz/signup) to get your own API key ·
 [Buy from the demo shop](https://inlet.thecodedcoder.xyz/shop) with test money ·
-[Watch the demo (2.2 min)](docs/media/demo.mp4) ·
+[Watch the demo (3 min)](docs/media/demo.mp4) ·
 [Watch the pitch (1.7 min)](docs/media/pitch.mp4) ·
 [See the live contract](https://stellar.expert/explorer/testnet/contract/CCOPCYEWRC5HSS5E5LMBKV2WP26KCL7FFXLAQUCUISOARQCDDJ5KPEDA) ·
 [Verify a deposit yourself](#verify-a-deposit-yourself) ·
@@ -198,7 +198,8 @@ docker compose exec postgres psql -U inlet -d inletdb -c \
   "INSERT INTO monitored_accounts (chain_id, address) SELECT id, 'G...' FROM chains WHERE name = 'stellar'"
 ```
 
-**3. Start the dashboard**, then create an account at <http://localhost:3000/signup>:
+**3. Start the dashboard**, then create an account at <http://localhost:3000/signup>.
+Locally no email is sent: find your code with `docker compose logs api | grep "Inlet code"`.
 
 ```sh
 cd ../web && pnpm install
@@ -255,8 +256,6 @@ Known limits:
 - A receipt proves what Inlet recorded: this deposit, for this customer ID. It
   can't prove the company added the money to its own internal balance, and
   customers need to know their ID before paying for it to mean much.
-- Inlet doesn't send emails yet. Sign-up doesn't confirm that an email address is
-  yours, and invites and new-password links are copied and sent by hand.
 - The pitch video was recorded before proofs included the customer.
 - A proof names its asset by Inlet's internal ID, not its Stellar asset code.
 - XLM, and Circle's USDC and EURC, are trusted from the start. Staff approve any

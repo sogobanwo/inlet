@@ -40,8 +40,12 @@ func TestCrossSurfaceAuth_RealAdminSessionNeverMatchesAPIKeyLookup(t *testing.T)
 		t.Fatalf("lookup email: %v", err)
 	}
 
-	svc := usecase.NewAdminService(pg, pg, testLogger())
-	sessionToken, err := svc.Login(context.Background(), email, rawPassword)
+	svc := usecase.NewAdminService(pg, pg, usecase.Emails{}, testLogger())
+	codeToken, err := svc.Login(context.Background(), email, rawPassword)
+	if err != nil {
+		t.Fatalf("login: %v", err)
+	}
+	sessionToken, err := svc.ConfirmLogin(context.Background(), codeToken, emailedCode(t, db, email))
 	if err != nil {
 		t.Fatalf("login: %v", err)
 	}

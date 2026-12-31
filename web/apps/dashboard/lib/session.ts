@@ -8,6 +8,8 @@ import type { Env, Me } from "./types";
 // holds neither.
 
 const COOKIE = "inlet_session";
+const DEVICE = "inlet_device";
+const CODE = "inlet_code";
 const DEMO = "demo";
 
 export const apiUrl = (process.env.INLET_API_URL ?? "http://localhost:8080").replace(/\/+$/, "");
@@ -43,14 +45,43 @@ export async function getMe(session: Session): Promise<Me | null> {
   return res.json();
 }
 
-export async function startSession(token: string) {
-  (await cookies()).set(COOKIE, token, {
-    httpOnly: true,
-    sameSite: "strict", // other sites cannot make requests with it
-    secure: process.env.NODE_ENV === "production",
-    path: "/",
-    maxAge: 60 * 60 * 12,
-  });
+const options = {
+  httpOnly: true,
+  sameSite: "strict", // other sites cannot make requests with it
+  secure: process.env.NODE_ENV === "production",
+  path: "/",
+} as const;
+
+/** device marks a browser that has confirmed a code, so it isn't asked every time. */
+export async function startSession(token: string, device?: string) {
+  const jar = await cookies();
+  jar.set(COOKIE, token, { ...options, maxAge: 60 * 60 * 12 });
+  if (device) jar.set(DEVICE, device, { ...options, maxAge: 60 * 60 * 24 * 30 });
+}
+
+export const getDevice = async () => (await cookies()).get(DEVICE)?.value;
+
+/** A sign-up or sign-in that is waiting for its emailed code. */
+export interface PendingCode {
+  token: string;
+  email: string;
+  from: "signup" | "signin";
+}
+
+export async function startCode(code: PendingCode) {
+  (await cookies()).set(CODE, JSON.stringify(code), { ...options, maxAge: 60 * 30 });
+}
+
+export async function getCode(): Promise<PendingCode | null> {
+  try {
+    return JSON.parse((await cookies()).get(CODE)?.value ?? "null");
+  } catch {
+    return null;
+  }
+}
+
+export async function endCode() {
+  (await cookies()).delete(CODE);
 }
 
 export const startDemo = () => startSession(DEMO);

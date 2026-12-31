@@ -209,7 +209,7 @@ func (h *AdminHandlers) createCustomer(c *gin.Context) {
 	respond(c, http.StatusCreated, gin.H{"id": id})
 }
 
-// createOwnerLink gives staff a one-time link to send to a customer's owner. It
+// createOwnerLink emails a customer's owner a one-time link, unseen by staff. It
 // opens their dashboard for the first time, or lets them back in.
 func (h *AdminHandlers) createOwnerLink(c *gin.Context) {
 	identity, ok := AdminIdentityFromContext(c.Request.Context())
@@ -230,7 +230,9 @@ func (h *AdminHandlers) createOwnerLink(c *gin.Context) {
 	defer func() { _ = tx.Rollback() }()
 
 	meta := usecase.AdminMutationMeta{AdminUserID: identity.AdminUserID, IPAddress: c.Request.RemoteAddr}
-	email, err := tx.CreateOwnerLink(c.Request.Context(), meta, c.Param("id"), hash, expiresAt)
+	email, err := tx.CreateOwnerLink(c.Request.Context(), meta, c.Param("id"), hash, expiresAt, func(email string) usecase.Email {
+		return h.Emails.OwnerLink(email, token)
+	})
 	if err == nil {
 		err = tx.Commit()
 	}
@@ -245,6 +247,6 @@ func (h *AdminHandlers) createOwnerLink(c *gin.Context) {
 		_ = c.Error(err)
 		respond(c, http.StatusInternalServerError, errorResponse{Error: "could not make a link"})
 	default:
-		respond(c, http.StatusCreated, gin.H{"token": token, "email": email, "expires_at": expiresAt})
+		respond(c, http.StatusCreated, gin.H{"email": email, "expires_at": expiresAt})
 	}
 }

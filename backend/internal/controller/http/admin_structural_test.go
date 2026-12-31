@@ -98,9 +98,9 @@ func (t *trackingAdminMutationTx) CreateCustomer(ctx context.Context, meta useca
 	return t.fakeAdminMutationTx.CreateCustomer(ctx, meta, email, orgName)
 }
 
-func (t *trackingAdminMutationTx) CreateOwnerLink(ctx context.Context, meta usecase.AdminMutationMeta, customerID, tokenHash string, expiresAt time.Time) (string, error) {
+func (t *trackingAdminMutationTx) CreateOwnerLink(ctx context.Context, meta usecase.AdminMutationMeta, customerID, tokenHash string, expiresAt time.Time, mail func(email string) usecase.Email) (string, error) {
 	t.invoked = true
-	return t.fakeAdminMutationTx.CreateOwnerLink(ctx, meta, customerID, tokenHash, expiresAt)
+	return t.fakeAdminMutationTx.CreateOwnerLink(ctx, meta, customerID, tokenHash, expiresAt, mail)
 }
 
 type trackingAdminMutationTxBeginner struct {
@@ -146,7 +146,7 @@ func TestStructural_EveryAdminMutationRouteGoesThroughAuditedTx(t *testing.T) {
 		if route.Method != http.MethodPost && route.Method != http.MethodDelete {
 			continue
 		}
-		if route.Path == "/admin/login" || route.Path == "/admin/logout" {
+		if route.Path == "/admin/login" || route.Path == "/admin/login/code" || route.Path == "/admin/logout" {
 			continue // only the caller's own session, not a mutation-through-Tx route by design
 		}
 

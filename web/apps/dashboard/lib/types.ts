@@ -34,6 +34,16 @@ export interface Team {
   invites: Invite[];
 }
 
+export interface ActivityEvent {
+  id: string;
+  actor_name: string;
+  actor_email: string;
+  action: string;
+  /** What it was done to: a name or an email. */
+  detail: string;
+  created_at: string;
+}
+
 export interface ApiKey {
   id: string;
   /** null for keys Inlet's staff made. */

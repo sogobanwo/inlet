@@ -24,7 +24,11 @@ export function SignUpCard() {
         <TextField label="Your name" name="name" autoComplete="name" maxLength={100} />
         <TextField label="Work email" name="email" type="email" autoComplete="username" maxLength={255} />
         <TextField label="Password" name="password" {...newPassword} />
-        <SubmitButton busy={busy}>{busy ? "Creating your account…" : "Create account"}</SubmitButton>
+        <p className="text-xs leading-relaxed text-muted">
+          By creating an account you agree to the <a href="/legal/terms" className="text-primary hover:underline">terms</a> and
+          the <a href="/legal/privacy" className="text-primary hover:underline">privacy policy</a>.
+        </p>
+        <SubmitButton busy={busy}>{busy ? "Sending your code…" : "Create account"}</SubmitButton>
       </form>
     </AuthShell>
   );

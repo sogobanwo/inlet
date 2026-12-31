@@ -32,8 +32,8 @@ export function InviteDialog({ pending, error, onSubmit, onClose }: {
   return (
     <FormDialog
       title="Invite someone"
-      sub="You'll get a link to send them. They choose their own password."
-      submitLabel="Create link"
+      sub="We'll email them a link. They choose their own password."
+      submitLabel="Send invite"
       pending={pending}
       error={error}
       onSubmit={() => onSubmit(email.trim().toLowerCase(), role)}

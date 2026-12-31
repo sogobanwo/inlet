@@ -45,6 +45,7 @@ export const footerCols = [
       { label: "About", href: "/company" },
       { label: "Contact", href: "/company#contact" },
       { label: "Privacy", href: "/legal/privacy" },
+      { label: "Terms", href: "/legal/terms" },
     ],
   },
 ];

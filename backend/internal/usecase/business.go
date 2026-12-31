@@ -2,10 +2,14 @@ package usecase
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
+	"fmt"
+	"math/big"
 	"net/mail"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"golang.org/x/crypto/bcrypt"
@@ -32,6 +36,16 @@ func (r BusinessRole) CanWrite() bool { return r == BusinessOwner || r == Busine
 const (
 	businessSessionTTL = 12 * time.Hour
 	businessInviteTTL  = 7 * 24 * time.Hour
+	businessCodeTTL    = 10 * time.Minute
+	businessDeviceTTL  = 30 * 24 * time.Hour
+	passwordResetTTL   = time.Hour
+
+	// Per code request, however often its code is replaced.
+	MaxCodeAttempts = 5
+	MaxCodeSends    = 3
+	CodeResendAfter = 30 * time.Second
+	// Per email. Together with MaxCodeAttempts this is what stops guessing.
+	MaxCodesPerHour = 6
 
 	minPasswordLength = 10
 	maxPasswordBytes  = 72 // bcrypt reads no further
@@ -51,6 +65,11 @@ var (
 	ErrWrongPassword    = errors.New("your current password is not right")
 	ErrChangingYourself = errors.New("you can't change your own role or remove yourself")
 	ErrTeamFull         = errors.New("a business can have up to 50 people and open invites")
+	ErrAlreadyInTeam    = errors.New("this person is already in your team")
+	ErrWrongCode        = errors.New("that code isn't right")
+	ErrCodeEnded        = errors.New("this code has expired or was tried too often")
+	ErrCodeTooSoon      = errors.New("wait 30 seconds before asking for another code")
+	ErrTooManyCodes     = errors.New("too many codes were sent to this email")
 	ErrTooManyKeys      = errors.New("a business can have up to 20 active keys, revoke one first")
 )
 
@@ -64,44 +83,85 @@ type BusinessIdentity struct {
 	BusinessName string       `json:"business_name"`
 }
 
+// Why a code was sent. These mirror the CHECK on business_codes.purpose.
+const (
+	CodeForSignUp = "signup"
+	CodeForSignIn = "signin"
+	CodeForTaken  = "taken" // a sign-up with an email that has an account
+)
+
+// NewCode is what to keep of a code that is about to be emailed.
+type NewCode struct {
+	TokenHash, CodeHash string
+	ExpiresAt           time.Time
+}
+
+// NewSession is what to keep of a session and, when the person has just proved
+// that the email is theirs, of the device they did it on.
+type NewSession struct {
+	TokenHash     string
+	ExpiresAt     time.Time
+	DeviceHash    string // empty to leave devices as they are
+	DeviceExpires time.Time
+}
+
+// PendingSignUp is an account that is made once its email is confirmed.
+type PendingSignUp struct {
+	BusinessName string `json:"business_name"`
+	Name         string `json:"name"`
+	PasswordHash string `json:"password_hash"`
+}
+
 // BusinessStore keeps business accounts. Methods that take an actor check,
 // in the same transaction, that the actor still holds a role that allows it.
+// Emails are queued in the same transaction as what they are about.
 type BusinessStore interface {
-	CreateBusiness(ctx context.Context, businessName, name, email, passwordHash string) (memberID string, err error)
+	// StartSignUp stores a code. If the email already has an account it queues
+	// taken instead of confirm, and no code will ever be right.
+	StartSignUp(ctx context.Context, email string, signUp PendingSignUp, code NewCode, confirm, taken Email) error
+	StartSignIn(ctx context.Context, memberID, email string, code NewCode, mail Email) error
+	ReplaceBusinessCode(ctx context.Context, code NewCode, mail func(purpose, email string) Email) error
+	ConfirmBusinessCode(ctx context.Context, tokenHash, codeHash string, session NewSession, alert func(email string) Email) error
+
 	BusinessCredentials(ctx context.Context, email string) (memberID, passwordHash string, found bool, err error)
-	CreateBusinessSession(ctx context.Context, memberID, tokenHash string, expiresAt time.Time) error
+	IsBusinessDevice(ctx context.Context, memberID, deviceHash string) (bool, error)
+	CreateBusinessSession(ctx context.Context, memberID string, session NewSession) error
 	BusinessSession(ctx context.Context, tokenHash string) (*BusinessIdentity, error)
 	EndBusinessSession(ctx context.Context, tokenHash string) error
 	BusinessPasswordHash(ctx context.Context, memberID string) (string, error)
-	SetBusinessPassword(ctx context.Context, memberID, passwordHash, keepTokenHash string) error
+	SetBusinessPassword(ctx context.Context, actor BusinessIdentity, passwordHash, keepTokenHash string, alert Email) error
+	// StartPasswordReset does nothing when no one has this email.
+	StartPasswordReset(ctx context.Context, email, tokenHash string, expiresAt time.Time, mail Email) error
 
 	BusinessTeam(ctx context.Context, userID string) (entity.BusinessTeam, error)
-	InviteToBusiness(ctx context.Context, actor BusinessIdentity, email string, role BusinessRole, tokenHash string, expiresAt time.Time) error
+	InviteToBusiness(ctx context.Context, actor BusinessIdentity, email string, role BusinessRole, tokenHash string, expiresAt time.Time, mail Email) error
 	CancelBusinessInvite(ctx context.Context, actor BusinessIdentity, inviteID string) error
 	BusinessInviteDetails(ctx context.Context, tokenHash string) (entity.InviteDetails, error)
-	AcceptBusinessInvite(ctx context.Context, tokenHash, name, passwordHash string) (memberID string, err error)
+	AcceptBusinessInvite(ctx context.Context, tokenHash, name, passwordHash string, session NewSession, passwordChanged func(email string) Email) error
 	SetBusinessRole(ctx context.Context, actor BusinessIdentity, memberID string, role BusinessRole) error
 	RemoveBusinessMember(ctx context.Context, actor BusinessIdentity, memberID string) error
+	BusinessEvents(ctx context.Context, userID string) ([]entity.BusinessEvent, error)
 
 	BusinessAPIKeys(ctx context.Context, userID string) ([]entity.BusinessAPIKey, error)
-	CreateBusinessAPIKey(ctx context.Context, actor BusinessIdentity, name string) (rawKey, id string, err error)
-	RevokeBusinessAPIKey(ctx context.Context, actor BusinessIdentity, keyID string) error
+	CreateBusinessAPIKey(ctx context.Context, actor BusinessIdentity, name string, alert func(owner string) Email) (rawKey, id string, err error)
+	RevokeBusinessAPIKey(ctx context.Context, actor BusinessIdentity, keyID string, alert func(owner, key string) Email) error
 }
 
 // BusinessService lets businesses sign up, sign in, and run their own team and
-// keys. Session and invite tokens are shown once; only their hashes are kept.
+// keys. Tokens and codes are shown or sent once; only their hashes are kept.
 type BusinessService struct {
-	store BusinessStore
+	store  BusinessStore
+	emails Emails
 	// Compared against when an email is unknown, so both answers take as long.
 	decoyHash []byte
 }
 
-func NewBusinessService(store BusinessStore) (*BusinessService, error) {
+func NewBusinessService(store BusinessStore, emails Emails) (*BusinessService, error) {
 	decoy, err := bcrypt.GenerateFromPassword([]byte("nobody has this password"), bcrypt.DefaultCost)
 	if err != nil {
 		return nil, err
 	}
-	return &BusinessService{store: store, decoyHash: decoy}, nil
+	return &BusinessService{store: store, emails: emails, decoyHash: decoy}, nil
 }
 
 // NormalizeEmail is how emails are stored and looked up.
@@ -116,7 +176,8 @@ func NormalizeEmail(email string) (string, error) {
 
 func cleanName(name string) (string, error) {
 	name = strings.TrimSpace(name)
-	if n := utf8.RuneCountInString(name); !utf8.ValidString(name) || n == 0 || n > maxNameLength || strings.ContainsRune(name, 0) {
+	if n := utf8.RuneCountInString(name); !utf8.ValidString(name) || n == 0 || n > maxNameLength ||
+		strings.ContainsFunc(name, unicode.IsControl) || strings.Contains(name, "://") { // names go into emails
 		return "", ErrInvalidName
 	}
 	return name, nil
@@ -130,9 +191,40 @@ func newPasswordHash(password string) (string, error) {
 	return string(hash), err
 }
 
-func (s *BusinessService) SignUp(ctx context.Context, businessName, name, email, password string) (string, error) {
-	businessName, err := cleanName(businessName)
+// SignedIn is what the browser keeps. Device is empty if it already had one.
+type SignedIn struct{ Token, Device string }
+
+// SignInAnswer is either a session, or a request for the code just emailed.
+type SignInAnswer struct {
+	SignedIn
+	CodeToken string
+}
+
+func newCode() (token, code string, keep NewCode, err error) {
+	if token, err = randomToken(); err != nil {
+		return "", "", NewCode{}, err
+	}
+	code, keep, err = codeFor(token)
+	return token, code, keep, err
+}
+
+func codeFor(token string) (code string, keep NewCode, err error) {
+	n, err := rand.Int(rand.Reader, big.NewInt(1_000_000))
 	if err != nil {
+		return "", NewCode{}, err
+	}
+	code = fmt.Sprintf("%06d", n)
+	return code, NewCode{TokenHash: sha256Hex(token), CodeHash: codeHash(token, code), ExpiresAt: time.Now().Add(businessCodeTTL)}, nil
+}
+
+// codeHash mixes in the browser's token, which is never stored, so that the six
+// digits can't be found by trying them all against the database.
+func codeHash(token, code string) string { return sha256Hex(token + ":" + code) }
+
+// SignUp emails a code. The answer is the same whether or not the email already
+// has an account; only its owner is told.
+func (s *BusinessService) SignUp(ctx context.Context, businessName, name, email, password string) (codeToken string, err error) {
+	if businessName, err = cleanName(businessName); err != nil {
 		return "", err
 	}
 	if name, err = cleanName(name); err != nil {
@@ -145,39 +237,112 @@ func (s *BusinessService) SignUp(ctx context.Context, businessName, name, email,
 	if err != nil {
 		return "", err
 	}
-	memberID, err := s.store.CreateBusiness(ctx, businessName, name, email, hash)
+	token, code, keep, err := newCode()
 	if err != nil {
 		return "", err
 	}
-	return s.startSession(ctx, memberID)
+	return token, s.store.StartSignUp(ctx, email, PendingSignUp{BusinessName: businessName, Name: name, PasswordHash: hash}, keep,
+		s.emails.SignUpCode(email, code), s.emails.AlreadyRegistered(email))
 }
 
-func (s *BusinessService) SignIn(ctx context.Context, email, password string) (string, error) {
+// SignIn asks for an emailed code unless this device has given one before.
+func (s *BusinessService) SignIn(ctx context.Context, email, password, device string) (SignInAnswer, error) {
 	email, err := NormalizeEmail(email)
 	if err != nil {
-		return "", ErrInvalidCredentials
+		return SignInAnswer{}, ErrInvalidCredentials
 	}
 	memberID, hash, found, err := s.store.BusinessCredentials(ctx, email)
 	if err != nil {
-		return "", err
+		return SignInAnswer{}, err
 	}
 	if !found {
 		_ = bcrypt.CompareHashAndPassword(s.decoyHash, []byte(password))
-		return "", ErrInvalidCredentials
+		return SignInAnswer{}, ErrInvalidCredentials
 	}
 	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil {
-		return "", ErrInvalidCredentials
+		return SignInAnswer{}, ErrInvalidCredentials
 	}
-	return s.startSession(ctx, memberID)
+	if device != "" {
+		known, err := s.store.IsBusinessDevice(ctx, memberID, sha256Hex(device))
+		if err != nil {
+			return SignInAnswer{}, err
+		}
+		if known {
+			in, keep, err := newSession(false)
+			if err != nil {
+				return SignInAnswer{}, err
+			}
+			return SignInAnswer{SignedIn: in}, s.store.CreateBusinessSession(ctx, memberID, keep)
+		}
+	}
+	token, code, keep, err := newCode()
+	if err != nil {
+		return SignInAnswer{}, err
+	}
+	return SignInAnswer{CodeToken: token}, s.store.StartSignIn(ctx, memberID, email, keep, s.emails.SignInCode(email, code))
 }
 
-func (s *BusinessService) startSession(ctx context.Context, memberID string) (string, error) {
+func (s *BusinessService) ResendCode(ctx context.Context, codeToken string) error {
+	code, keep, err := codeFor(codeToken)
+	if err != nil {
+		return err
+	}
+	return s.store.ReplaceBusinessCode(ctx, keep, func(purpose, email string) Email {
+		switch purpose {
+		case CodeForSignIn:
+			return s.emails.SignInCode(email, code)
+		case CodeForSignUp:
+			return s.emails.SignUpCode(email, code)
+		default:
+			return s.emails.AlreadyRegistered(email)
+		}
+	})
+}
+
+// ConfirmCode finishes a sign-up or sign-in, and remembers the device.
+func (s *BusinessService) ConfirmCode(ctx context.Context, codeToken, code string) (SignedIn, error) {
+	in, keep, err := newSession(true)
+	if err != nil {
+		return SignedIn{}, err
+	}
+	code = strings.Join(strings.Fields(code), "")
+	err = s.store.ConfirmBusinessCode(ctx, sha256Hex(codeToken), codeHash(codeToken, code), keep, func(email string) Email {
+		return s.emails.NewSignIn(email, time.Now())
+	})
+	if err != nil {
+		return SignedIn{}, err
+	}
+	return in, nil
+}
+
+func newSession(withDevice bool) (SignedIn, NewSession, error) {
 	token, err := randomToken()
 	if err != nil {
-		return "", err
+		return SignedIn{}, NewSession{}, err
 	}
-	token = "inlet_session_" + token
-	return token, s.store.CreateBusinessSession(ctx, memberID, sha256Hex(token), time.Now().Add(businessSessionTTL))
+	in := SignedIn{Token: "inlet_session_" + token}
+	keep := NewSession{TokenHash: sha256Hex(in.Token), ExpiresAt: time.Now().Add(businessSessionTTL)}
+	if withDevice {
+		if in.Device, err = randomToken(); err != nil {
+			return SignedIn{}, NewSession{}, err
+		}
+		keep.DeviceHash, keep.DeviceExpires = sha256Hex(in.Device), time.Now().Add(businessDeviceTTL)
+	}
+	return in, keep, nil
+}
+
+// ForgotPassword emails a link if the email has an account, and never says
+// whether it did.
+func (s *BusinessService) ForgotPassword(ctx context.Context, email string) error {
+	email, err := NormalizeEmail(email)
+	if err != nil {
+		return err
+	}
+	token, err := randomToken()
+	if err != nil {
+		return err
+	}
+	return s.store.StartPasswordReset(ctx, email, sha256Hex(token), time.Now().Add(passwordResetTTL), s.emails.PasswordReset(email, token))
 }
 
 // Session returns who a token belongs to, or nil if it is not a live session.
@@ -202,7 +367,12 @@ func (s *BusinessService) ChangePassword(ctx context.Context, who BusinessIdenti
 	if err != nil {
 		return err
 	}
-	return s.store.SetBusinessPassword(ctx, who.MemberID, nextHash, sha256Hex(token))
+	return s.store.SetBusinessPassword(ctx, who, nextHash, sha256Hex(token), s.emails.PasswordChanged(who.Email))
+}
+
+// Events are the business's latest 100.
+func (s *BusinessService) Events(ctx context.Context, who BusinessIdentity) ([]entity.BusinessEvent, error) {
+	return s.store.BusinessEvents(ctx, who.UserID)
 }
 
 func (s *BusinessService) Team(ctx context.Context, who BusinessIdentity) (entity.BusinessTeam, error) {
@@ -215,21 +385,20 @@ func NewInviteToken() (token, hash string, expiresAt time.Time, err error) {
 	return token, sha256Hex(token), time.Now().Add(businessInviteTTL), err
 }
 
-// Invite makes a link that adds someone to the team. For someone already in it,
-// the link sets a new password instead and their role stays as it is.
-func (s *BusinessService) Invite(ctx context.Context, who BusinessIdentity, email string, role BusinessRole) (string, time.Time, error) {
+// Invite emails a link that adds someone to the team.
+func (s *BusinessService) Invite(ctx context.Context, who BusinessIdentity, email string, role BusinessRole) error {
 	email, err := NormalizeEmail(email)
 	if err != nil {
-		return "", time.Time{}, err
+		return err
 	}
 	if !role.Valid() {
-		return "", time.Time{}, ErrInvalidRole
+		return ErrInvalidRole
 	}
 	token, hash, expiresAt, err := NewInviteToken()
 	if err != nil {
-		return "", time.Time{}, err
+		return err
 	}
-	return token, expiresAt, s.store.InviteToBusiness(ctx, who, email, role, hash, expiresAt)
+	return s.store.InviteToBusiness(ctx, who, email, role, hash, expiresAt, s.emails.Invite(email, token, who, role))
 }
 
 func (s *BusinessService) CancelInvite(ctx context.Context, who BusinessIdentity, inviteID string) error {
@@ -240,25 +409,29 @@ func (s *BusinessService) InviteDetails(ctx context.Context, token string) (enti
 	return s.store.BusinessInviteDetails(ctx, sha256Hex(token))
 }
 
-func (s *BusinessService) AcceptInvite(ctx context.Context, token, name, password string) (string, error) {
+// AcceptInvite uses a link from an email, which also proves the email is theirs.
+func (s *BusinessService) AcceptInvite(ctx context.Context, token, name, password string) (SignedIn, error) {
 	details, err := s.InviteDetails(ctx, token)
 	if err != nil {
-		return "", err
+		return SignedIn{}, err
 	}
 	if !details.IsMember {
 		if name, err = cleanName(name); err != nil {
-			return "", err
+			return SignedIn{}, err
 		}
 	}
 	hash, err := newPasswordHash(password)
 	if err != nil {
-		return "", err
+		return SignedIn{}, err
 	}
-	memberID, err := s.store.AcceptBusinessInvite(ctx, sha256Hex(token), name, hash)
+	in, keep, err := newSession(true)
 	if err != nil {
-		return "", err
+		return SignedIn{}, err
 	}
-	return s.startSession(ctx, memberID)
+	if err := s.store.AcceptBusinessInvite(ctx, sha256Hex(token), name, hash, keep, s.emails.PasswordChanged); err != nil {
+		return SignedIn{}, err
+	}
+	return in, nil
 }
 
 func (s *BusinessService) SetRole(ctx context.Context, who BusinessIdentity, memberID string, role BusinessRole) error {
@@ -287,9 +460,13 @@ func (s *BusinessService) CreateAPIKey(ctx context.Context, who BusinessIdentity
 	if name, err = cleanName(name); err != nil {
 		return "", "", err
 	}
-	return s.store.CreateBusinessAPIKey(ctx, who, name)
+	return s.store.CreateBusinessAPIKey(ctx, who, name, func(owner string) Email {
+		return s.emails.KeyChanged(owner, "created", name, who)
+	})
 }
 
 func (s *BusinessService) RevokeAPIKey(ctx context.Context, who BusinessIdentity, keyID string) error {
-	return s.store.RevokeBusinessAPIKey(ctx, who, keyID)
+	return s.store.RevokeBusinessAPIKey(ctx, who, keyID, func(owner, key string) Email {
+		return s.emails.KeyChanged(owner, "revoked", key, who)
+	})
 }

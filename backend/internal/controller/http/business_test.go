@@ -6,7 +6,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -20,8 +19,22 @@ type fakeBusiness struct{}
 func (fakeBusiness) SignUp(context.Context, string, string, string, string) (string, error) {
 	return "t", nil
 }
-func (fakeBusiness) SignIn(context.Context, string, string) (string, error) {
-	return "", usecase.ErrInvalidCredentials
+func (fakeBusiness) SignIn(_ context.Context, _, password, _ string) (usecase.SignInAnswer, error) {
+	if password == "right" {
+		return usecase.SignInAnswer{CodeToken: "c"}, nil
+	}
+	return usecase.SignInAnswer{}, usecase.ErrInvalidCredentials
+}
+func (fakeBusiness) ConfirmCode(_ context.Context, _, code string) (usecase.SignedIn, error) {
+	if code != "123456" {
+		return usecase.SignedIn{}, usecase.ErrWrongCode
+	}
+	return usecase.SignedIn{Token: "t", Device: "d"}, nil
+}
+func (fakeBusiness) ResendCode(context.Context, string) error     { return usecase.ErrCodeTooSoon }
+func (fakeBusiness) ForgotPassword(context.Context, string) error { return nil }
+func (fakeBusiness) Events(context.Context, usecase.BusinessIdentity) ([]entity.BusinessEvent, error) {
+	return nil, nil
 }
 func (fakeBusiness) Session(_ context.Context, token string) (*usecase.BusinessIdentity, error) {
 	if !usecase.BusinessRole(token).Valid() {
@@ -36,8 +49,8 @@ func (fakeBusiness) ChangePassword(context.Context, usecase.BusinessIdentity, st
 func (fakeBusiness) Team(context.Context, usecase.BusinessIdentity) (entity.BusinessTeam, error) {
 	return entity.BusinessTeam{}, nil
 }
-func (fakeBusiness) Invite(context.Context, usecase.BusinessIdentity, string, usecase.BusinessRole) (string, time.Time, error) {
-	return "t", time.Time{}, nil
+func (fakeBusiness) Invite(context.Context, usecase.BusinessIdentity, string, usecase.BusinessRole) error {
+	return nil
 }
 func (fakeBusiness) CancelInvite(context.Context, usecase.BusinessIdentity, string) error {
 	return nil
@@ -45,8 +58,8 @@ func (fakeBusiness) CancelInvite(context.Context, usecase.BusinessIdentity, stri
 func (fakeBusiness) InviteDetails(context.Context, string) (entity.InviteDetails, error) {
 	return entity.InviteDetails{}, usecase.ErrInviteNotFound
 }
-func (fakeBusiness) AcceptInvite(context.Context, string, string, string) (string, error) {
-	return "t", nil
+func (fakeBusiness) AcceptInvite(context.Context, string, string, string) (usecase.SignedIn, error) {
+	return usecase.SignedIn{Token: "t"}, nil
 }
 func (fakeBusiness) SetRole(context.Context, usecase.BusinessIdentity, string, usecase.BusinessRole) error {
 	return nil
@@ -88,6 +101,7 @@ func TestBusiness_WhatEachRoleMayDo(t *testing.T) {
 	for _, tc := range []struct{ method, path, allowed string }{
 		{"GET", "/business/me", all},
 		{"GET", "/business/team", all},
+		{"GET", "/business/activity", all},
 		{"GET", "/business/api-keys", all},
 		{"POST", "/business/password", all},
 		{"POST", "/business/signout", all},
@@ -109,6 +123,27 @@ func TestBusiness_WhatEachRoleMayDo(t *testing.T) {
 			if allowed := strings.Contains(tc.allowed, role); allowed != (got < 300) || (!allowed && got != http.StatusForbidden) {
 				t.Errorf("%s %s as %s: got %d, allowed should be %v", tc.method, tc.path, role, got, allowed)
 			}
+		}
+	}
+}
+
+func TestBusiness_PasswordThenCode(t *testing.T) {
+	r := businessRouter()
+	for _, tc := range []struct {
+		path, body string
+		status     int
+		answer     string
+	}{
+		{"/business/signin", `{"email":"a@b.co","password":"right"}`, http.StatusAccepted, `{"code_token":"c"}`},
+		{"/business/signup", `{}`, http.StatusAccepted, `{"code_token":"t"}`},
+		{"/business/code", `{"token":"c","code":"000000"}`, http.StatusBadRequest, "isn't right"},
+		{"/business/code", `{"token":"c","code":"123456"}`, http.StatusOK, `"device":"d"`},
+		{"/business/code/resend", `{"token":"c"}`, http.StatusTooManyRequests, "Wait 30 seconds"},
+		{"/business/forgot", `{"email":"a@b.co"}`, http.StatusNoContent, ""},
+	} {
+		rec := send(r, "POST", tc.path, "", "1", tc.body)
+		if rec.Code != tc.status || !strings.Contains(rec.Body.String(), tc.answer) {
+			t.Errorf("%s: got %d %s, want %d %s", tc.path, rec.Code, rec.Body, tc.status, tc.answer)
 		}
 	}
 }

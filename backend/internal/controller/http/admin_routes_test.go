@@ -156,7 +156,7 @@ func (f *fakeAdminMutationTx) HaltChain(ctx context.Context, meta usecase.AdminM
 	return nil
 }
 
-func (f *fakeAdminMutationTx) CreateOwnerLink(context.Context, usecase.AdminMutationMeta, string, string, time.Time) (string, error) {
+func (f *fakeAdminMutationTx) CreateOwnerLink(context.Context, usecase.AdminMutationMeta, string, string, time.Time, func(string) usecase.Email) (string, error) {
 	return "owner@example.com", nil
 }
 
@@ -495,23 +495,38 @@ func (f *fakeAdminAuther) Login(_ context.Context, _, _ string) (string, error) 
 	return f.token, nil
 }
 
-func TestLogin_Success_Returns200WithToken(t *testing.T) {
-	h := &AdminHandlers{Auth: &fakeAdminAuther{token: "session-token-abc"}}
+func (f *fakeAdminAuther) ConfirmLogin(_ context.Context, _, _ string) (string, error) {
+	return "session", f.loginErr
+}
+
+func TestLoginCode(t *testing.T) {
+	for err, want := range map[error]int{nil: 200, usecase.ErrWrongCode: 400, usecase.ErrCodeEnded: 410, errUnexpectedForTest: 500} {
+		h := &AdminHandlers{Auth: &fakeAdminAuther{loginErr: err}}
+		c, rec := newGinTestContext(http.MethodPost, "/admin/login/code", []byte(`{"token":"t","code":"123456"}`))
+		h.loginCode(c)
+		if rec.Code != want {
+			t.Errorf("%v: got %d, want %d", err, rec.Code, want)
+		}
+	}
+}
+
+func TestLogin_Success_AsksForTheCode(t *testing.T) {
+	h := &AdminHandlers{Auth: &fakeAdminAuther{token: "code-token-abc"}}
 
 	body, _ := json.Marshal(loginRequest{Email: "ops@inlet.example", Password: "correct"})
 	c, rec := newGinTestContext(http.MethodPost, "/admin/login", body)
 
 	h.login(c)
 
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("expected 202, got %d: %s", rec.Code, rec.Body.String())
 	}
-	var resp loginResponse
+	var resp loginCodeResponse
 	if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if resp.Token != "session-token-abc" {
-		t.Fatalf("expected token session-token-abc, got %s", resp.Token)
+	if resp.CodeToken != "code-token-abc" {
+		t.Fatalf("expected token code-token-abc, got %s", resp.CodeToken)
 	}
 }
 

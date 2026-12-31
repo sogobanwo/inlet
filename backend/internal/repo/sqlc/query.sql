@@ -781,20 +781,21 @@ INSERT INTO business_members (user_id, email, display_name, password_hash, role)
 VALUES ($1, $2, $3, $4, $5) RETURNING id;
 
 -- name: BusinessMemberByEmail :one
-SELECT id, user_id, password_hash FROM business_members WHERE email = $1;
+SELECT m.id, m.user_id, m.display_name, m.role, m.password_hash, COALESCE(u.org_name, u.email)::text AS business_name
+FROM business_members m JOIN users u ON u.id = m.user_id WHERE m.email = $1;
 
 -- name: BusinessMemberByID :one
-SELECT id, user_id, email, role, password_hash FROM business_members WHERE id = $1;
+SELECT id, user_id, email, display_name, role, password_hash FROM business_members WHERE id = $1;
 
 -- name: SetBusinessPassword :exec
 UPDATE business_members SET password_hash = $2 WHERE id = $1;
 
--- name: SetBusinessRole :execrows
-UPDATE business_members SET role = $3 WHERE id = $1 AND user_id = $2;
+-- name: SetBusinessRole :one
+UPDATE business_members SET role = $3 WHERE id = $1 AND user_id = $2 RETURNING display_name;
 
 -- name: DeleteBusinessMember :one
 -- Signs them out too: their sessions go with the row.
-DELETE FROM business_members WHERE id = $1 AND user_id = $2 RETURNING email;
+DELETE FROM business_members WHERE id = $1 AND user_id = $2 RETURNING email, display_name;
 
 -- name: TouchBusinessLogin :exec
 UPDATE business_members SET last_login_at = now() WHERE id = $1;
@@ -828,8 +829,11 @@ SELECT id, email, display_name, role, last_login_at, created_at
 FROM business_members WHERE user_id = $1 ORDER BY created_at, id;
 
 -- name: ListBusinessInvites :many
-SELECT id, email, role, expires_at FROM business_invites
-WHERE user_id = $1 AND expires_at > now() ORDER BY created_at DESC;
+-- Not new-password links, which are invites to people already in the team.
+SELECT i.id, i.email, i.role, i.expires_at FROM business_invites i
+WHERE i.user_id = $1 AND i.expires_at > now()
+  AND NOT EXISTS (SELECT 1 FROM business_members m WHERE m.email = i.email)
+ORDER BY i.created_at DESC;
 
 -- name: CountBusinessTeam :one
 SELECT ((SELECT count(*) FROM business_members m WHERE m.user_id = $1)
@@ -851,8 +855,8 @@ WHERE i.token_hash = $1 AND i.expires_at > now();
 DELETE FROM business_invites WHERE token_hash = $1 AND expires_at > now()
 RETURNING user_id, email, role;
 
--- name: DeleteBusinessInvite :execrows
-DELETE FROM business_invites WHERE id = $1 AND user_id = $2;
+-- name: DeleteBusinessInvite :one
+DELETE FROM business_invites WHERE id = $1 AND user_id = $2 RETURNING email;
 
 -- name: DeleteBusinessInviteFor :exec
 DELETE FROM business_invites WHERE user_id = $1 AND email = $2;
@@ -869,5 +873,23 @@ SELECT count(*) FROM api_keys WHERE user_id = $1 AND active;
 INSERT INTO api_keys (user_id, key_hash, environment, name, hint, created_by)
 VALUES ($1, $2, 'sandbox', $3, $4, $5) RETURNING id;
 
--- name: RevokeBusinessAPIKey :execrows
-UPDATE api_keys SET active = false WHERE id = $1 AND user_id = $2 AND active;
+-- name: RevokeBusinessAPIKey :one
+UPDATE api_keys SET active = false WHERE id = $1 AND user_id = $2 AND active
+RETURNING COALESCE(name, 'a key made by Inlet')::text AS name;
+
+-- name: ServiceStatus :one
+-- For the public status check, so it says what works and nothing else.
+SELECT
+    EXISTS (SELECT 1 FROM chain_sync_status s JOIN chains c ON c.id = s.chain_id
+            WHERE c.name = 'stellar' AND s.sync_status <> 'halted'
+              AND s.cursor_advanced_at > now() - interval '5 minutes')::bool AS deposits,
+    COALESCE(NOT EXISTS (SELECT 1 FROM merkle_batches
+                WHERE status = 'closed' AND closed_at < now() - interval '1 hour'), false)::bool AS proofs,
+    COALESCE(NOT EXISTS (SELECT 1 FROM email_outbox
+                WHERE (status = 'pending' AND attempts > 0 AND expires_at < created_at + interval '2 days'
+                       AND created_at < now() - interval '5 minutes')
+                   OR (status = 'failed' AND created_at > now() - interval '30 minutes'
+                       AND last_error LIKE 'expired%')), false)::bool AS emails;
+
+-- name: AllOwnerEmails :many
+SELECT email FROM business_members WHERE role = 'owner' ORDER BY email;

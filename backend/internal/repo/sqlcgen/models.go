@@ -24,6 +24,15 @@ type AdminAuditLog struct {
 	CreatedAt   time.Time
 }
 
+type AdminCode struct {
+	TokenHash   string
+	AdminUserID uuid.UUID
+	CodeHash    string
+	Attempts    int32
+	SentAt      time.Time
+	ExpiresAt   time.Time
+}
+
 type AdminSession struct {
 	ID          uuid.UUID
 	AdminUserID uuid.UUID
@@ -129,6 +138,36 @@ type Asset struct {
 	CreatedAt        time.Time
 }
 
+type BusinessCode struct {
+	TokenHash string
+	Purpose   string
+	Email     string
+	MemberID  uuid.NullUUID
+	Signup    pqtype.NullRawMessage
+	CodeHash  string
+	Attempts  int32
+	Sends     int32
+	SentAt    time.Time
+	ExpiresAt time.Time
+}
+
+type BusinessDevice struct {
+	TokenHash string
+	MemberID  uuid.UUID
+	ExpiresAt time.Time
+	CreatedAt time.Time
+}
+
+type BusinessEvent struct {
+	ID         uuid.UUID
+	UserID     uuid.UUID
+	ActorName  string
+	ActorEmail string
+	Action     string
+	Detail     string
+	CreatedAt  time.Time
+}
+
 type BusinessInvite struct {
 	ID        uuid.UUID
 	UserID    uuid.UUID
@@ -197,6 +236,20 @@ type DepositRoute struct {
 	Memo               sql.NullString
 	Active             bool
 	CreatedAt          time.Time
+}
+
+type EmailOutbox struct {
+	ID            uuid.UUID
+	ToEmail       string
+	Subject       string
+	BodyText      string
+	BodyHtml      string
+	Status        string
+	Attempts      int32
+	LastError     sql.NullString
+	NextAttemptAt time.Time
+	ExpiresAt     time.Time
+	CreatedAt     time.Time
 }
 
 type MerkleBatch struct {

@@ -112,7 +112,7 @@ export const useCreateKey = () =>
     post<{ key: string }>("api-keys", input),
   );
 export const useCreateOwnerLink = () =>
-  useAction((id: string) => post<{ token: string; email: string; expires_at: string }>(`customers/${id}/owner-link`));
+  useAction((id: string) => post<{ email: string; expires_at: string }>(`customers/${id}/owner-link`));
 export const useRevokeKey = () => useAction((id: string) => remove(`api-keys/${id}`));
 export const useAddAddress = () =>
   useAction((input: { chain_id: string; address: string }) => post("monitored-accounts", input));

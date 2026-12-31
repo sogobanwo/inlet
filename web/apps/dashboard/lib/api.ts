@@ -2,6 +2,7 @@
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
+  ActivityEvent,
   ApiKey,
   DepositRoute,
   FoundDeposit,
@@ -160,11 +161,14 @@ export const useCreateApiKey = () =>
 export const useRevokeApiKey = () =>
   useWrite("api-keys", (id: string) => business<void>(`api-keys/${id}`, "DELETE"));
 
+export const useActivity = () =>
+  useQuery({
+    queryKey: ["activity"],
+    queryFn: async () => (await business<{ data: ActivityEvent[] }>("activity")).data,
+  });
 export const useTeam = () => useQuery({ queryKey: ["team"], queryFn: () => business<Team>("team") });
 export const useInvite = () =>
-  useWrite("team", (input: { email: string; role: Role }) =>
-    business<{ token: string; expires_at: string }>("invites", "POST", input),
-  );
+  useWrite("team", (input: { email: string; role: Role }) => business<void>("invites", "POST", input));
 export const useCancelInvite = () =>
   useWrite("team", (id: string) => business<void>(`invites/${id}`, "DELETE"));
 export const useSetRole = () =>

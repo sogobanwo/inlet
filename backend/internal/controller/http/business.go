@@ -17,19 +17,23 @@ import (
 // Business is sign-up, sign-in, and each business's own team and keys.
 // *usecase.BusinessService is the real one.
 type Business interface {
-	SignUp(ctx context.Context, businessName, name, email, password string) (token string, err error)
-	SignIn(ctx context.Context, email, password string) (token string, err error)
+	SignUp(ctx context.Context, businessName, name, email, password string) (codeToken string, err error)
+	SignIn(ctx context.Context, email, password, device string) (usecase.SignInAnswer, error)
+	ConfirmCode(ctx context.Context, codeToken, code string) (usecase.SignedIn, error)
+	ResendCode(ctx context.Context, codeToken string) error
+	ForgotPassword(ctx context.Context, email string) error
 	Session(ctx context.Context, token string) (*usecase.BusinessIdentity, error)
 	SignOut(ctx context.Context, token string) error
 	ChangePassword(ctx context.Context, who usecase.BusinessIdentity, token, current, next string) error
 
 	Team(ctx context.Context, who usecase.BusinessIdentity) (entity.BusinessTeam, error)
-	Invite(ctx context.Context, who usecase.BusinessIdentity, email string, role usecase.BusinessRole) (token string, expiresAt time.Time, err error)
+	Invite(ctx context.Context, who usecase.BusinessIdentity, email string, role usecase.BusinessRole) error
 	CancelInvite(ctx context.Context, who usecase.BusinessIdentity, inviteID string) error
 	InviteDetails(ctx context.Context, token string) (entity.InviteDetails, error)
-	AcceptInvite(ctx context.Context, token, name, password string) (sessionToken string, err error)
+	AcceptInvite(ctx context.Context, token, name, password string) (usecase.SignedIn, error)
 	SetRole(ctx context.Context, who usecase.BusinessIdentity, memberID string, role usecase.BusinessRole) error
 	RemoveMember(ctx context.Context, who usecase.BusinessIdentity, memberID string) error
+	Events(ctx context.Context, who usecase.BusinessIdentity) ([]entity.BusinessEvent, error)
 
 	APIKeys(ctx context.Context, who usecase.BusinessIdentity) ([]entity.BusinessAPIKey, error)
 	CreateAPIKey(ctx context.Context, who usecase.BusinessIdentity, name string) (rawKey, id string, err error)
@@ -81,7 +85,9 @@ type businessHandlers struct {
 	signUpsByIP, signUps        *attempts
 	signInsByIP, signInsByEmail *attempts
 	signInsByEmailIP, linksByIP *attempts
-	passwordChanges             *attempts
+	passwordChanges, codesByIP  *attempts
+	forgotsByIP, forgots        *attempts
+	forgotsByEmail, invites     *attempts
 }
 
 func newBusinessHandlers(svc Business) *businessHandlers {
@@ -96,6 +102,11 @@ func newBusinessHandlers(svc Business) *businessHandlers {
 		signInsByEmail:   newAttempts(100, 15*time.Minute),
 		linksByIP:        newAttempts(60, 15*time.Minute),
 		passwordChanges:  newAttempts(10, 15*time.Minute),
+		codesByIP:        newAttempts(60, 15*time.Minute),
+		forgotsByIP:      newAttempts(10, time.Hour),
+		forgots:          newAttempts(300, time.Hour),
+		forgotsByEmail:   newAttempts(3, time.Hour),
+		invites:          newAttempts(30, time.Hour), // per business
 	}
 }
 
@@ -103,6 +114,9 @@ func (b *businessHandlers) register(r *gin.Engine) {
 	g := r.Group("/business")
 	g.POST("/signup", b.signUp)
 	g.POST("/signin", b.signIn)
+	g.POST("/code", b.confirmCode)
+	g.POST("/code/resend", b.resendCode)
+	g.POST("/forgot", b.forgotPassword)
 	g.POST("/invite", b.inviteDetails)
 	g.POST("/invite/accept", b.acceptInvite)
 
@@ -111,6 +125,7 @@ func (b *businessHandlers) register(r *gin.Engine) {
 	in.POST("/signout", b.signOut)
 	in.POST("/password", b.changePassword)
 	in.GET("/team", b.team)
+	in.GET("/activity", b.activity)
 	in.GET("/api-keys", b.listKeys)
 
 	// The store checks roles again inside each change.
@@ -202,6 +217,7 @@ func (b *businessHandlers) fail(c *gin.Context, err error) {
 	for _, e := range []error{
 		usecase.ErrInvalidEmail, usecase.ErrInvalidName, usecase.ErrWeakPassword, usecase.ErrInvalidRole,
 		usecase.ErrWrongPassword, usecase.ErrChangingYourself, usecase.ErrTeamFull, usecase.ErrTooManyKeys,
+		usecase.ErrAlreadyInTeam,
 	} {
 		if errors.Is(err, e) {
 			respond(c, http.StatusBadRequest, errorResponse{Error: sentence(e)})
@@ -215,6 +231,14 @@ func (b *businessHandlers) fail(c *gin.Context, err error) {
 		respond(c, http.StatusConflict, errorResponse{Error: "This email already has an Inlet account."})
 	case errors.Is(err, usecase.ErrInviteNotFound):
 		respond(c, http.StatusNotFound, errorResponse{Error: "This link has expired or was already used. Ask for a new one."})
+	case errors.Is(err, usecase.ErrWrongCode):
+		respond(c, http.StatusBadRequest, errorResponse{Error: "That code isn't right. Check the newest email from us."})
+	case errors.Is(err, usecase.ErrCodeEnded):
+		respond(c, http.StatusGone, errorResponse{Error: "This code has expired or was tried too often. Go back and start again."})
+	case errors.Is(err, usecase.ErrCodeTooSoon):
+		respond(c, http.StatusTooManyRequests, errorResponse{Error: "Wait 30 seconds before asking for another code."})
+	case errors.Is(err, usecase.ErrTooManyCodes):
+		respond(c, http.StatusTooManyRequests, errorResponse{Error: "We've sent too many codes to this email. Try again in an hour."})
 	case errors.Is(err, usecase.ErrNotFound):
 		respond(c, http.StatusNotFound, errorResponse{Error: "This was already removed. Refresh the page."})
 	case errors.Is(err, usecase.ErrForbidden):
@@ -225,12 +249,12 @@ func (b *businessHandlers) fail(c *gin.Context, err error) {
 	}
 }
 
-func (b *businessHandlers) token(c *gin.Context, status int, token string, err error) {
+func (b *businessHandlers) signedIn(c *gin.Context, in usecase.SignedIn, err error) {
 	if err != nil {
 		b.fail(c, err)
 		return
 	}
-	respond(c, status, gin.H{"token": token})
+	respond(c, http.StatusOK, gin.H{"token": in.Token, "device": in.Device})
 }
 
 func (b *businessHandlers) done(c *gin.Context, err error) {
@@ -256,13 +280,63 @@ func (b *businessHandlers) signUp(c *gin.Context) {
 		return
 	}
 	token, err := b.svc.SignUp(c.Request.Context(), req.BusinessName, req.Name, req.Email, req.Password)
-	b.token(c, http.StatusCreated, token, err)
+	if err != nil {
+		b.fail(c, err)
+		return
+	}
+	respond(c, http.StatusAccepted, gin.H{"code_token": token})
+}
+
+func (b *businessHandlers) confirmCode(c *gin.Context) {
+	var req struct {
+		Token string `json:"token"`
+		Code  string `json:"code"`
+	}
+	if !readBody(c, &req) {
+		return
+	}
+	if !b.codesByIP.allow(visitorIP(c)) {
+		tooMany(c)
+		return
+	}
+	in, err := b.svc.ConfirmCode(c.Request.Context(), req.Token, req.Code)
+	b.signedIn(c, in, err)
+}
+
+func (b *businessHandlers) resendCode(c *gin.Context) {
+	var req struct {
+		Token string `json:"token"`
+	}
+	if !readBody(c, &req) {
+		return
+	}
+	if !b.codesByIP.allow(visitorIP(c)) {
+		tooMany(c)
+		return
+	}
+	b.done(c, b.svc.ResendCode(c.Request.Context(), req.Token))
+}
+
+func (b *businessHandlers) forgotPassword(c *gin.Context) {
+	var req struct {
+		Email string `json:"email"`
+	}
+	if !readBody(c, &req) {
+		return
+	}
+	email := strings.ToLower(strings.TrimSpace(req.Email))
+	if !b.forgotsByIP.allow(visitorIP(c)) || !b.forgotsByEmail.allow(email) || !b.forgots.allow("") {
+		tooMany(c)
+		return
+	}
+	b.done(c, b.svc.ForgotPassword(c.Request.Context(), email))
 }
 
 func (b *businessHandlers) signIn(c *gin.Context) {
 	var req struct {
 		Email    string `json:"email"`
 		Password string `json:"password"`
+		Device   string `json:"device"`
 	}
 	if !readBody(c, &req) {
 		return
@@ -273,8 +347,12 @@ func (b *businessHandlers) signIn(c *gin.Context) {
 		tooMany(c)
 		return
 	}
-	token, err := b.svc.SignIn(c.Request.Context(), req.Email, req.Password)
-	b.token(c, http.StatusOK, token, err)
+	answer, err := b.svc.SignIn(c.Request.Context(), req.Email, req.Password, req.Device)
+	if err == nil && answer.CodeToken != "" {
+		respond(c, http.StatusAccepted, gin.H{"code_token": answer.CodeToken})
+		return
+	}
+	b.signedIn(c, answer.SignedIn, err)
 }
 
 func (b *businessHandlers) inviteDetails(c *gin.Context) {
@@ -309,8 +387,8 @@ func (b *businessHandlers) acceptInvite(c *gin.Context) {
 		tooMany(c)
 		return
 	}
-	token, err := b.svc.AcceptInvite(c.Request.Context(), req.Token, req.Name, req.Password)
-	b.token(c, http.StatusCreated, token, err)
+	in, err := b.svc.AcceptInvite(c.Request.Context(), req.Token, req.Name, req.Password)
+	b.signedIn(c, in, err)
 }
 
 func (b *businessHandlers) me(c *gin.Context) {
@@ -354,12 +432,21 @@ func (b *businessHandlers) invite(c *gin.Context) {
 	if !readBody(c, &req) {
 		return
 	}
-	token, expiresAt, err := b.svc.Invite(c.Request.Context(), businessIdentity(c), req.Email, req.Role)
+	who := businessIdentity(c)
+	if !b.invites.allow(who.UserID) {
+		tooMany(c)
+		return
+	}
+	b.done(c, b.svc.Invite(c.Request.Context(), who, req.Email, req.Role))
+}
+
+func (b *businessHandlers) activity(c *gin.Context) {
+	events, err := b.svc.Events(c.Request.Context(), businessIdentity(c))
 	if err != nil {
 		b.fail(c, err)
 		return
 	}
-	respond(c, http.StatusCreated, gin.H{"token": token, "expires_at": expiresAt})
+	respond(c, http.StatusOK, gin.H{"data": events})
 }
 
 func (b *businessHandlers) cancelInvite(c *gin.Context) {

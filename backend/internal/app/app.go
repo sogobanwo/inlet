@@ -15,6 +15,7 @@ import (
 	_ "github.com/lib/pq"
 
 	"github.com/jes-labs/inlet/config"
+	"github.com/jes-labs/inlet/internal/adapters/resend"
 	"github.com/jes-labs/inlet/internal/adapters/stellar"
 	ctrl "github.com/jes-labs/inlet/internal/controller/http"
 	"github.com/jes-labs/inlet/internal/repo"
@@ -31,14 +32,15 @@ func Run(cfg *config.Config, l *slog.Logger) error {
 
 	store := repo.NewPostgres(db)
 	finder := usecase.NewDepositFinder(stellar.New(cfg.Stellar.HorizonURLs), store, store, l)
-	business, err := usecase.NewBusinessService(store)
+	emails := usecase.Emails{PublicURL: cfg.Email.PublicURL}
+	business, err := usecase.NewBusinessService(store, emails)
 	if err != nil {
 		return err
 	}
-	handlers := &ctrl.Handlers{Store: store, Lists: store, Finder: finder, Business: business}
+	handlers := &ctrl.Handlers{Store: store, Lists: store, Finder: finder, Business: business, Status: store}
 
-	adminSvc := usecase.NewAdminService(store, store, l) // store satisfies both AdminCredentialStore and AdminSessionStore
-	adminHandlers := &ctrl.AdminHandlers{Auth: adminSvc, Tx: store, Reader: store, Console: store}
+	adminSvc := usecase.NewAdminService(store, store, emails, l) // store satisfies both AdminCredentialStore and AdminSessionStore
+	adminHandlers := &ctrl.AdminHandlers{Auth: adminSvc, Tx: store, Reader: store, Console: store, Emails: emails}
 	validateSession := adminSvc.ValidateSession
 
 	lookupAPIKey := func(ctx context.Context, keyHash string) (*ctrl.CustomerIdentity, error) {
@@ -72,6 +74,8 @@ func Run(cfg *config.Config, l *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
+	go usecase.NewMailer(store, emailSender(cfg, l), l).Run(ctx)
+
 	errCh := make(chan error, 1)
 	go func() {
 		l.Info("http server starting", "port", cfg.HTTP.Port)
@@ -94,6 +98,24 @@ func Run(cfg *config.Config, l *slog.Logger) error {
 		l.Info("server exited cleanly")
 		return nil
 	}
+}
+
+// emailLog stands in for a real sender during development.
+type emailLog struct{ log *slog.Logger }
+
+func (e emailLog) SendEmail(_ context.Context, id string, m usecase.Email) error {
+	e.log.Info("email not sent, no RESEND_API_KEY", "id", id, "to", m.To, "subject", m.Subject, "text", m.Text)
+	return nil
+}
+
+func emailSender(cfg *config.Config, l *slog.Logger) usecase.EmailSender {
+	if cfg.Email.ResendKey == "" {
+		if cfg.App.Env == "development" {
+			return emailLog{l}
+		}
+		l.Error("RESEND_API_KEY is not set: no one can sign up, or sign in on a new device")
+	}
+	return &resend.Client{Key: cfg.Email.ResendKey, From: cfg.Email.From, ReplyTo: cfg.Email.SupportEmail}
 }
 
 // OpenDB opens and pings Postgres with a short retry loop (compose startup).

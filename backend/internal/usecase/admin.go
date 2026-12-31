@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"log/slog"
+	"strings"
 	"time"
 
 	"slices" // add to imports
@@ -44,14 +45,17 @@ const adminSessionTTL = 12 * time.Hour
 type AdminService struct {
 	creds    AdminCredentialStore
 	sessions AdminSessionStore
+	emails   Emails
 	log      *slog.Logger
 }
 
-func NewAdminService(creds AdminCredentialStore, sessions AdminSessionStore, log *slog.Logger) *AdminService {
-	return &AdminService{creds: creds, sessions: sessions, log: log}
+func NewAdminService(creds AdminCredentialStore, sessions AdminSessionStore, emails Emails, log *slog.Logger) *AdminService {
+	return &AdminService{creds: creds, sessions: sessions, emails: emails, log: log}
 }
 
-func (a *AdminService) Login(ctx context.Context, email, password string) (string, error) {
+// Login checks the password and emails a code. It returns a token to send back
+// with that code.
+func (a *AdminService) Login(ctx context.Context, email, password string) (codeToken string, err error) {
 	id, hash, active, found, err := a.creds.AdminCredentials(ctx, email)
 	if err != nil {
 		return "", err
@@ -63,6 +67,19 @@ func (a *AdminService) Login(ctx context.Context, email, password string) (strin
 		return "", ErrInvalidCredentials
 	}
 
+	token, code, keep, err := newCode()
+	if err != nil {
+		return "", err
+	}
+	return token, a.sessions.StartAdminCode(ctx, id, keep, a.emails.StaffCode(email, code))
+}
+
+// ConfirmLogin starts a session if the emailed code is right.
+func (a *AdminService) ConfirmLogin(ctx context.Context, codeToken, code string) (string, error) {
+	id, err := a.sessions.ConfirmAdminCode(ctx, sha256Hex(codeToken), codeHash(codeToken, strings.Join(strings.Fields(code), "")))
+	if err != nil {
+		return "", err
+	}
 	token, err := randomToken()
 	if err != nil {
 		return "", err

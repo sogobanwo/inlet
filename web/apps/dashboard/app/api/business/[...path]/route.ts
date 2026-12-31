@@ -10,7 +10,7 @@ async function handle(request: Request, { params }: Context) {
   if (session?.kind !== "member") return fail("Your session has ended. Sign in again.", 401);
   const { path } = await params;
   if (!isPlainPath(path)) return fail("Not found", 404);
-  return forward(request, `/business/${path.join("/")}`, session.token);
+  return forward(request, `/business/${path.join("/")}`, { token: session.token });
 }
 
 export { handle as GET, handle as POST, handle as DELETE };

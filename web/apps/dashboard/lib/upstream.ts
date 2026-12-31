@@ -16,8 +16,12 @@ function visitorIp(request: Request): string {
   );
 }
 
-/** Passes a request on to the API and its answer back. */
-export async function forward(request: Request, path: string, token?: string): Promise<Response> {
+/** Passes a request on to the API and its answer back. body replaces what the page sent. */
+export async function forward(
+  request: Request,
+  path: string,
+  { token, body }: { token?: string; body?: unknown } = {},
+): Promise<Response> {
   const hasBody = request.method === "POST";
   const upstream = await fetch(`${apiUrl}${path}`, {
     method: request.method,
@@ -26,7 +30,7 @@ export async function forward(request: Request, path: string, token?: string): P
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(hasBody ? { "Content-Type": "application/json" } : {}),
     },
-    body: hasBody ? await request.text() : undefined,
+    body: !hasBody ? undefined : body === undefined ? await request.text() : JSON.stringify(body),
     cache: "no-store",
   }).catch(() => null);
   if (!upstream) return fail("Can't reach the Inlet API. Try again in a moment.", 502);

@@ -240,6 +240,33 @@ func (q *Queries) AdvanceCursor(ctx context.Context, arg AdvanceCursorParams) (i
 	return result.RowsAffected()
 }
 
+const allOwnerEmails = `-- name: AllOwnerEmails :many
+SELECT email FROM business_members WHERE role = 'owner' ORDER BY email
+`
+
+func (q *Queries) AllOwnerEmails(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, allOwnerEmails)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var email string
+		if err := rows.Scan(&email); err != nil {
+			return nil, err
+		}
+		items = append(items, email)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const anchorMerkleBatch = `-- name: AnchorMerkleBatch :one
 UPDATE merkle_batches
 SET status = 'anchored',
@@ -382,30 +409,42 @@ func (q *Queries) BusinessInviteByToken(ctx context.Context, tokenHash string) (
 }
 
 const businessMemberByEmail = `-- name: BusinessMemberByEmail :one
-SELECT id, user_id, password_hash FROM business_members WHERE email = $1
+SELECT m.id, m.user_id, m.display_name, m.role, m.password_hash, COALESCE(u.org_name, u.email)::text AS business_name
+FROM business_members m JOIN users u ON u.id = m.user_id WHERE m.email = $1
 `
 
 type BusinessMemberByEmailRow struct {
 	ID           uuid.UUID
 	UserID       uuid.UUID
+	DisplayName  string
+	Role         string
 	PasswordHash string
+	BusinessName string
 }
 
 func (q *Queries) BusinessMemberByEmail(ctx context.Context, email string) (BusinessMemberByEmailRow, error) {
 	row := q.db.QueryRowContext(ctx, businessMemberByEmail, email)
 	var i BusinessMemberByEmailRow
-	err := row.Scan(&i.ID, &i.UserID, &i.PasswordHash)
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.DisplayName,
+		&i.Role,
+		&i.PasswordHash,
+		&i.BusinessName,
+	)
 	return i, err
 }
 
 const businessMemberByID = `-- name: BusinessMemberByID :one
-SELECT id, user_id, email, role, password_hash FROM business_members WHERE id = $1
+SELECT id, user_id, email, display_name, role, password_hash FROM business_members WHERE id = $1
 `
 
 type BusinessMemberByIDRow struct {
 	ID           uuid.UUID
 	UserID       uuid.UUID
 	Email        string
+	DisplayName  string
 	Role         string
 	PasswordHash string
 }
@@ -417,6 +456,7 @@ func (q *Queries) BusinessMemberByID(ctx context.Context, id uuid.UUID) (Busines
 		&i.ID,
 		&i.UserID,
 		&i.Email,
+		&i.DisplayName,
 		&i.Role,
 		&i.PasswordHash,
 	)
@@ -965,8 +1005,8 @@ func (q *Queries) DeleteAdminSession(ctx context.Context, tokenHash string) erro
 	return err
 }
 
-const deleteBusinessInvite = `-- name: DeleteBusinessInvite :execrows
-DELETE FROM business_invites WHERE id = $1 AND user_id = $2
+const deleteBusinessInvite = `-- name: DeleteBusinessInvite :one
+DELETE FROM business_invites WHERE id = $1 AND user_id = $2 RETURNING email
 `
 
 type DeleteBusinessInviteParams struct {
@@ -974,12 +1014,11 @@ type DeleteBusinessInviteParams struct {
 	UserID uuid.UUID
 }
 
-func (q *Queries) DeleteBusinessInvite(ctx context.Context, arg DeleteBusinessInviteParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteBusinessInvite, arg.ID, arg.UserID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
+func (q *Queries) DeleteBusinessInvite(ctx context.Context, arg DeleteBusinessInviteParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, deleteBusinessInvite, arg.ID, arg.UserID)
+	var email string
+	err := row.Scan(&email)
+	return email, err
 }
 
 const deleteBusinessInviteFor = `-- name: DeleteBusinessInviteFor :exec
@@ -997,7 +1036,7 @@ func (q *Queries) DeleteBusinessInviteFor(ctx context.Context, arg DeleteBusines
 }
 
 const deleteBusinessMember = `-- name: DeleteBusinessMember :one
-DELETE FROM business_members WHERE id = $1 AND user_id = $2 RETURNING email
+DELETE FROM business_members WHERE id = $1 AND user_id = $2 RETURNING email, display_name
 `
 
 type DeleteBusinessMemberParams struct {
@@ -1005,12 +1044,17 @@ type DeleteBusinessMemberParams struct {
 	UserID uuid.UUID
 }
 
+type DeleteBusinessMemberRow struct {
+	Email       string
+	DisplayName string
+}
+
 // Signs them out too: their sessions go with the row.
-func (q *Queries) DeleteBusinessMember(ctx context.Context, arg DeleteBusinessMemberParams) (string, error) {
+func (q *Queries) DeleteBusinessMember(ctx context.Context, arg DeleteBusinessMemberParams) (DeleteBusinessMemberRow, error) {
 	row := q.db.QueryRowContext(ctx, deleteBusinessMember, arg.ID, arg.UserID)
-	var email string
-	err := row.Scan(&email)
-	return email, err
+	var i DeleteBusinessMemberRow
+	err := row.Scan(&i.Email, &i.DisplayName)
+	return i, err
 }
 
 const deleteBusinessMemberSessions = `-- name: DeleteBusinessMemberSessions :exec
@@ -2113,8 +2157,10 @@ func (q *Queries) ListBusinessAPIKeys(ctx context.Context, userID uuid.UUID) ([]
 }
 
 const listBusinessInvites = `-- name: ListBusinessInvites :many
-SELECT id, email, role, expires_at FROM business_invites
-WHERE user_id = $1 AND expires_at > now() ORDER BY created_at DESC
+SELECT i.id, i.email, i.role, i.expires_at FROM business_invites i
+WHERE i.user_id = $1 AND i.expires_at > now()
+  AND NOT EXISTS (SELECT 1 FROM business_members m WHERE m.email = i.email)
+ORDER BY i.created_at DESC
 `
 
 type ListBusinessInvitesRow struct {
@@ -2124,6 +2170,7 @@ type ListBusinessInvitesRow struct {
 	ExpiresAt time.Time
 }
 
+// Not new-password links, which are invites to people already in the team.
 func (q *Queries) ListBusinessInvites(ctx context.Context, userID uuid.UUID) ([]ListBusinessInvitesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listBusinessInvites, userID)
 	if err != nil {
@@ -3181,8 +3228,9 @@ func (q *Queries) ResolveRoute(ctx context.Context, arg ResolveRouteParams) (uui
 	return id, err
 }
 
-const revokeBusinessAPIKey = `-- name: RevokeBusinessAPIKey :execrows
+const revokeBusinessAPIKey = `-- name: RevokeBusinessAPIKey :one
 UPDATE api_keys SET active = false WHERE id = $1 AND user_id = $2 AND active
+RETURNING COALESCE(name, 'a key made by Inlet')::text AS name
 `
 
 type RevokeBusinessAPIKeyParams struct {
@@ -3190,12 +3238,11 @@ type RevokeBusinessAPIKeyParams struct {
 	UserID uuid.UUID
 }
 
-func (q *Queries) RevokeBusinessAPIKey(ctx context.Context, arg RevokeBusinessAPIKeyParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, revokeBusinessAPIKey, arg.ID, arg.UserID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
+func (q *Queries) RevokeBusinessAPIKey(ctx context.Context, arg RevokeBusinessAPIKeyParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, revokeBusinessAPIKey, arg.ID, arg.UserID)
+	var name string
+	err := row.Scan(&name)
+	return name, err
 }
 
 const rewindCursor = `-- name: RewindCursor :execrows
@@ -3242,6 +3289,34 @@ func (q *Queries) RouteTransactionForReconciliation(ctx context.Context, arg Rou
 	return result.RowsAffected()
 }
 
+const serviceStatus = `-- name: ServiceStatus :one
+SELECT
+    EXISTS (SELECT 1 FROM chain_sync_status s JOIN chains c ON c.id = s.chain_id
+            WHERE c.name = 'stellar' AND s.sync_status <> 'halted'
+              AND s.cursor_advanced_at > now() - interval '5 minutes')::bool AS deposits,
+    COALESCE(NOT EXISTS (SELECT 1 FROM merkle_batches
+                WHERE status = 'closed' AND closed_at < now() - interval '1 hour'), false)::bool AS proofs,
+    COALESCE(NOT EXISTS (SELECT 1 FROM email_outbox
+                WHERE (status = 'pending' AND attempts > 0 AND expires_at < created_at + interval '2 days'
+                       AND created_at < now() - interval '5 minutes')
+                   OR (status = 'failed' AND created_at > now() - interval '30 minutes'
+                       AND last_error LIKE 'expired%')), false)::bool AS emails
+`
+
+type ServiceStatusRow struct {
+	Deposits bool
+	Proofs   bool
+	Emails   bool
+}
+
+// For the public status check, so it says what works and nothing else.
+func (q *Queries) ServiceStatus(ctx context.Context) (ServiceStatusRow, error) {
+	row := q.db.QueryRowContext(ctx, serviceStatus)
+	var i ServiceStatusRow
+	err := row.Scan(&i.Deposits, &i.Proofs, &i.Emails)
+	return i, err
+}
+
 const setAssetActive = `-- name: SetAssetActive :exec
 UPDATE assets SET active = $2 WHERE id = $1
 `
@@ -3270,8 +3345,8 @@ func (q *Queries) SetBusinessPassword(ctx context.Context, arg SetBusinessPasswo
 	return err
 }
 
-const setBusinessRole = `-- name: SetBusinessRole :execrows
-UPDATE business_members SET role = $3 WHERE id = $1 AND user_id = $2
+const setBusinessRole = `-- name: SetBusinessRole :one
+UPDATE business_members SET role = $3 WHERE id = $1 AND user_id = $2 RETURNING display_name
 `
 
 type SetBusinessRoleParams struct {
@@ -3280,12 +3355,11 @@ type SetBusinessRoleParams struct {
 	Role   string
 }
 
-func (q *Queries) SetBusinessRole(ctx context.Context, arg SetBusinessRoleParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setBusinessRole, arg.ID, arg.UserID, arg.Role)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
+func (q *Queries) SetBusinessRole(ctx context.Context, arg SetBusinessRoleParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, setBusinessRole, arg.ID, arg.UserID, arg.Role)
+	var display_name string
+	err := row.Scan(&display_name)
+	return display_name, err
 }
 
 const setChainSyncStatus = `-- name: SetChainSyncStatus :exec

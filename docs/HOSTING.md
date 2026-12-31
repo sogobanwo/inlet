@@ -66,6 +66,85 @@ DATABASE_URL='postgres://USER:PASSWORD@HOST:PORT/inletdb?sslmode=disable' \
 Sign in at `/staff` to add customers and give them API keys, credit unmatched
 deposits and review tokens.
 
+Signing in needs a code sent to that address, so set up email first. While
+`APP_ENV=development`, the code is written to the API's log instead.
+
+## Email
+
+Inlet sends codes, invites, password links and alerts through
+[Resend](https://resend.com). Verify your domain there, make a key that can only
+send, and copy `backend/.env.api.example` to `backend/.env.api`:
+
+| Setting | Value |
+| --- | --- |
+| `RESEND_API_KEY` | the key |
+| `EMAIL_FROM` | an address at the verified domain |
+| `SUPPORT_EMAIL` | where replies go |
+
+Emails wait in the database and are retried until they expire. Resend's free plan
+sends 100 a day. After that, people can't sign up or sign in on a new device until
+midnight UTC, so move to a paid plan before you get close.
+
+## Database passwords
+
+The defaults in this repository are public. On a server, replace them:
+
+```sh
+./scripts/set-db-passwords.sh
+```
+
+It prints what to run next. Services can't reach the database until then, which
+takes a few seconds.
+
+## Backups
+
+`scripts/backup.sh` saves the database to `~/backups` and keeps 14. With `verify`,
+it also restores the copy into a scratch database and compares them. Run it every
+night with `crontab -e`:
+
+```
+17 2 * * * BACKUP_REMOTE=r2:inlet-backups $HOME/inlet/scripts/backup.sh verify >> $HOME/backups/log 2>&1
+```
+
+`BACKUP_REMOTE` is any [rclone](https://rclone.org) destination. Without it, the
+copies are lost if the server is. To restore one into an empty database:
+
+```sh
+docker exec -i backend-postgres-1 pg_restore -U USER -d DATABASE < backup.dump
+```
+
+A new server also needs new passwords for the service logins, as above.
+
+## Monitoring
+
+`GET /v1/status` answers 503 when deposits, proofs or emails have fallen behind.
+`.github/workflows/uptime.yml` checks it and the main pages every 15 minutes, and
+GitHub emails you when a check fails. Change the address in it to your own.
+
+## When Stellar resets its test network
+
+Stellar wipes testnet a few times a year, and
+[announces it first](https://developers.stellar.org/docs/learn/fundamentals/networks#testnet-and-futurenet-data-reset). Businesses,
+teams, API keys and wallets in Inlet are not affected. Your deposit address, the
+proof registry and every past payment are, so old receipts can no longer be
+checked. Deposits stop, and `/v1/status` says so, until you:
+
+1. Take a backup and stop the ingester and anchorer.
+2. Fund the deposit address with Friendbot, using the same key, and add its
+   trustlines again.
+3. Deploy the registry again, and set its new ID in `.env.anchorer` and
+   `PROOF_REGISTRY`.
+4. Move the `stellar` row of `chain_sync_status` to the new network's latest
+   ledger, then start both again and rebuild the dashboard.
+
+Tell your customers before the date. This emails every owner, and says how many
+that is before you add `-send`:
+
+```sh
+DATABASE_URL='postgres://USER:PASSWORD@HOST:PORT/inletdb?sslmode=disable' \
+  go run ./cmd/announce -subject "Testnet resets on March 18" -file message.txt
+```
+
 ## USDC and EURC
 
 Inlet trusts Circle's USDC and EURC for the network in `STELLAR_NETWORK`, and XLM.

@@ -45,3 +45,13 @@ type BusinessAPIKey struct {
 	CreatedBy   *string   `json:"created_by"`
 	CreatedAt   time.Time `json:"created_at"`
 }
+
+// BusinessEvent is one thing a person did in their business.
+type BusinessEvent struct {
+	ID         string    `json:"id"`
+	ActorName  string    `json:"actor_name"`
+	ActorEmail string    `json:"actor_email"`
+	Action     string    `json:"action"`
+	Detail     string    `json:"detail"`
+	CreatedAt  time.Time `json:"created_at"`
+}

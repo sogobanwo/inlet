@@ -19,6 +19,7 @@ type Config struct {
 	Log       LogConfig
 	RateLimit RateLimitConfig
 	Stellar   StellarConfig
+	Email     EmailConfig
 	// in Config:
 	Exporter ExporterConfig
 }
@@ -50,6 +51,16 @@ type ExporterConfig struct {
 func (p PostgresConfig) DSN() string {
 	return fmt.Sprintf("postgres://%s:%s@%s:%s/%s?sslmode=%s",
 		p.User, p.Password, p.Host, p.Port, p.DBName, p.SSLMode)
+}
+
+// EmailConfig is used only by the API. Without a key, emails are written to the
+// log in development, and wait in the outbox anywhere else.
+type EmailConfig struct {
+	ResendKey    string `env:"RESEND_API_KEY"`
+	From         string `env:"EMAIL_FROM"    env-default:"Inlet <no-reply@localhost>"`
+	SupportEmail string `env:"SUPPORT_EMAIL"`
+	// PublicURL is where people open the site, for links in emails.
+	PublicURL string `env:"PUBLIC_URL" env-default:"http://localhost:3000"`
 }
 
 type LogConfig struct {

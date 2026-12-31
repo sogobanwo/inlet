@@ -13,7 +13,7 @@ async function handle(request: Request, { params }: Context) {
   }
   const { path } = await params;
   if (!isPlainPath(path)) return fail("Not found", 404);
-  return forward(request, `/v1/${path.join("/")}${new URL(request.url).search}`, session.token);
+  return forward(request, `/v1/${path.join("/")}${new URL(request.url).search}`, { token: session.token });
 }
 
 export { handle as GET, handle as POST, handle as DELETE };
