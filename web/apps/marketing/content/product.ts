@@ -19,7 +19,7 @@ export const stages: Stage[] = [
     id: "detect",
     n: "01",
     title: "Detect",
-    body: "Inlet watches the chain and ingests each block atomically. Incoming transfers are detected in real time with no half-states and no double counting. If a block cannot be fully processed, none of it is.",
+    body: "Inlet watches the chain and ingests each block atomically. Incoming transfers are detected in real time with no half-states and no double counting. If a block cannot be fully processed, none of it is. XLM and Circle's USDC and EURC work from the start. Any other token waits for approval, so a fake USDC is never announced as a payment.",
     artifact: {
       title: "detected transfer",
       rows: [

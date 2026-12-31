@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 };
 
 const quickstart = [
-  { n: "1", title: "Get the SDK (in sdk/)", code: "git clone https://github.com/sogobanwo/inlet" },
+  { n: "1", title: "Get inlet-stellar, the SDK (in sdk/)", code: "git clone https://github.com/sogobanwo/inlet" },
   { n: "2", title: "Initialize the client", code: "const inlet = new InletClient({ apiKey, baseUrl });" },
   { n: "3", title: "Create a wallet and route", code: "await inlet.depositRoutes.create(wallet.id)" },
 ];
@@ -31,7 +31,7 @@ const apiSurface = [
   {
     name: "transfers",
     methods: "GET /v1/transfers",
-    body: "Detected and confirmed transfers with exact base-unit amounts.",
+    body: "XLM, USDC and EURC deposits with exact base-unit amounts, the token's issuer, and whether it is verified.",
   },
   {
     name: "proofs",

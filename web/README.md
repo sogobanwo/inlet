@@ -7,7 +7,7 @@ workspace monorepo holding three Next.js apps and one shared brand package.
 
 ```
 apps/
-  marketing/    Public marketing site (inlet.dev): landing, product, developers,
+  marketing/    Public marketing site (inlet.thecodedcoder.xyz): landing, product, developers,
                 security, pricing, company, blog, legal
   dashboard/    Customer dashboard: wallets, deposit routes, transfers, proofs,
                 webhooks, API keys, settings

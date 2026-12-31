@@ -69,7 +69,7 @@ export const codeSection = {
 };
 
 export const stats = [
-  { value: "testnet", label: "live today; not audited, so no real funds yet" },
+  { value: "testnet", label: "XLM, USDC and EURC; not audited, so no real funds yet" },
   { value: "atomic", label: "per-block ingestion, no half-states" },
   { value: "≥1", label: "at-least-once signed webhook delivery" },
   { value: "0", label: "runtime dependencies in the SDK" },
