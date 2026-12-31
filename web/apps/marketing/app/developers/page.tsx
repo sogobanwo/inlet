@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 };
 
 const quickstart = [
-  { n: "1", title: "Get inlet-stellar, the SDK (in sdk/)", code: "git clone https://github.com/sogobanwo/inlet" },
+  { n: "1", title: "Install the SDK", code: "npm install inlet-stellar" },
   { n: "2", title: "Initialize the client", code: "const inlet = new InletClient({ apiKey, baseUrl });" },
   { n: "3", title: "Create a wallet and route", code: "await inlet.depositRoutes.create(wallet.id)" },
 ];

@@ -128,7 +128,11 @@ and [the transaction that published its batch](https://stellar.expert/explorer/t
 
 ## Use it in an app
 
-The SDK is in [`sdk/`](sdk).
+The SDK is [`inlet-stellar`](https://www.npmjs.com/package/inlet-stellar) on npm. Its code is in [`sdk/`](sdk).
+
+```sh
+npm install inlet-stellar
+```
 
 ```ts
 import { InletClient } from "inlet-stellar";
