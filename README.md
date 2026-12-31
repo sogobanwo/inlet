@@ -7,6 +7,7 @@ each one to the right customer, and publishes proof of both to a Soroban smart
 contract. Customers get a receipt link and check it against Stellar themselves,
 with no account.
 
+**[Try the live demo](https://inlet.thecodedcoder.xyz)** (choose *Explore the demo*, no account needed) ·
 [Watch the demo (1.5 min)](docs/media/demo.mp4) ·
 [Watch the pitch (1.7 min)](docs/media/pitch.mp4) ·
 [See the live contract](https://stellar.expert/explorer/testnet/contract/CCOPCYEWRC5HSS5E5LMBKV2WP26KCL7FFXLAQUCUISOARQCDDJ5KPEDA) ·
