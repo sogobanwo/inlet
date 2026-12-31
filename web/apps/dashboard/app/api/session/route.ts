@@ -1,4 +1,4 @@
-import { apiUrl, demoEnabled, endSession, startSession } from "@/lib/session";
+import { apiUrl, demoEnabled, endSession, startDemo, startSession } from "@/lib/session";
 
 const fail = (error: string, status: number) => Response.json({ error }, { status });
 
@@ -7,7 +7,7 @@ export async function POST(request: Request) {
 
   if (body?.demo === true) {
     if (!demoEnabled()) return fail("The demo is not available here.", 404);
-    await startSession("demo");
+    await startDemo();
     return Response.json({ ok: true });
   }
 
@@ -23,7 +23,7 @@ export async function POST(request: Request) {
   if (check.status === 401) return fail("Inlet doesn't recognize that key. It may have been revoked.", 401);
   if (!check.ok) return fail("The Inlet API had a problem. Try again in a moment.", 502);
 
-  await startSession({ apiKey });
+  await startSession(apiKey);
   return Response.json({ ok: true });
 }
 

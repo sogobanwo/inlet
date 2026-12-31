@@ -114,6 +114,9 @@ type ApiKey struct {
 	Environment string
 	Active      bool
 	CreatedAt   time.Time
+	Name        sql.NullString
+	Hint        sql.NullString
+	CreatedBy   uuid.NullUUID
 }
 
 type Asset struct {
@@ -124,6 +127,34 @@ type Asset struct {
 	Decimals         int32
 	Active           bool
 	CreatedAt        time.Time
+}
+
+type BusinessInvite struct {
+	ID        uuid.UUID
+	UserID    uuid.UUID
+	Email     string
+	Role      string
+	TokenHash string
+	ExpiresAt time.Time
+	CreatedAt time.Time
+}
+
+type BusinessMember struct {
+	ID           uuid.UUID
+	UserID       uuid.UUID
+	Email        string
+	DisplayName  string
+	PasswordHash string
+	Role         string
+	LastLoginAt  sql.NullTime
+	CreatedAt    time.Time
+}
+
+type BusinessSession struct {
+	TokenHash string
+	MemberID  uuid.UUID
+	ExpiresAt time.Time
+	CreatedAt time.Time
 }
 
 type Chain struct {

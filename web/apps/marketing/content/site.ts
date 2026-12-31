@@ -8,9 +8,11 @@ export const navLinks = [
   { label: "Company", href: "/company" },
 ];
 
-// Other apps serve /signin, /dashboard, /receipt, /shop and /docs on the same address.
+// Other apps serve /signin, /signup, /dashboard, /receipt, /shop and /docs on the same address.
 export const cta = {
-  primary: { label: "Try the live demo", href: "/signin" },
+  primary: { label: "Create an account", href: "/signup" },
+  demo: { label: "Try the live demo", href: "/signin" },
+  signIn: { label: "Sign in", href: "/signin" },
   secondary: { label: "For developers", href: "/developers" },
   shop: { label: "Buy from the demo shop", href: "/shop" },
 };
@@ -21,6 +23,7 @@ export const footerCols = [
     links: [
       { label: "How it works", href: "/product" },
       { label: "Security & proofs", href: "/security" },
+      { label: "Create an account", href: "/signup" },
       { label: "Live demo", href: "/signin" },
       { label: "Demo shop", href: "/shop" },
       { label: "Blog", href: "/blog" },

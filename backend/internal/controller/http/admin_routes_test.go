@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/jes-labs/inlet/internal/usecase"
@@ -153,6 +154,10 @@ func (f *fakeAdminMutationTx) HaltChain(ctx context.Context, meta usecase.AdminM
 		return f.haltChainFn(ctx, meta, chainID, reason)
 	}
 	return nil
+}
+
+func (f *fakeAdminMutationTx) CreateOwnerLink(context.Context, usecase.AdminMutationMeta, string, string, time.Time) (string, error) {
+	return "owner@example.com", nil
 }
 
 func (f *fakeAdminMutationTx) CreateCustomer(context.Context, usecase.AdminMutationMeta, string, string) (string, error) {

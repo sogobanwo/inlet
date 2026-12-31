@@ -3,6 +3,9 @@ title: Authentication
 description: How Inlet API keys work, how they are stored, and how to keep them safe.
 ---
 
+Create a key under **API keys** in the [dashboard](https://inlet.thecodedcoder.xyz/dashboard/keys).
+You need to be an owner or a developer in your business.
+
 Every request to the Inlet API authenticates with an API key, sent as a bearer
 token in the `Authorization` header.
 
@@ -52,5 +55,5 @@ usable credential, because a hash cannot be replayed as a key.
 
 ## Revoking a key
 
-Revoke a key from the dashboard. Revocation takes effect immediately, and any
+Revoke a key under **API keys** in the dashboard. Revocation takes effect immediately, and any
 request made with a revoked key returns `401`.

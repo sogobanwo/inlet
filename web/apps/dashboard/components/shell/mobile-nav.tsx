@@ -3,11 +3,13 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { InletWordmark } from "@inlet/brand";
-import { isActive, navItems } from "./nav-items";
+import { useEnv } from "@/components/providers/env-provider";
+import { isActive, navItemsFor } from "./nav-items";
 import { cn } from "@/lib/utils";
 
 export function MobileNav({ open, onClose }: { open: boolean; onClose: () => void }) {
   const pathname = usePathname();
+  const { me } = useEnv();
   if (!open) return null;
 
   return (
@@ -23,8 +25,9 @@ export function MobileNav({ open, onClose }: { open: boolean; onClose: () => voi
           ✕
         </button>
       </div>
+      {me && <p className="mb-3 px-3 text-sm text-muted">{me.business_name}</p>}
       <nav className="flex flex-col gap-1">
-        {navItems.map((item) => (
+        {navItemsFor(me).map((item) => (
           <Link
             key={item.id}
             href={item.href}

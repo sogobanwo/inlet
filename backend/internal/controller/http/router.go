@@ -57,6 +57,11 @@ func NewRouter(l *slog.Logger, h *Handlers, admin *AdminHandlers, validateSessio
 		v1.DELETE("/webhook-endpoints/:id", h.deactivateWebhookEndpoint)
 	}
 
+	// Business accounts: sign-up, sign-in, team and keys
+	if h.Business != nil {
+		newBusinessHandlers(h.Business).register(r)
+	}
+
 	// Admin Surface (FR-ADM-1): Public login + Session Protected Endpoints
 	adminGroup := r.Group("/admin")
 	{
@@ -106,6 +111,7 @@ func NewRouter(l *slog.Logger, h *Handlers, admin *AdminHandlers, validateSessio
 			adminAuth.POST("/customers", opsOnly, admin.createCustomer)
 			adminAuth.GET("/customers/:id", allRoles, admin.getCustomer)
 			adminAuth.GET("/customers/:id/api-keys", allRoles, admin.listAPIKeys)
+			adminAuth.POST("/customers/:id/owner-link", opsOnly, admin.createOwnerLink)
 			adminAuth.POST("/customers/:id/kyc-status", opsOnly, admin.setCustomerKYCStatus)
 		}
 	}

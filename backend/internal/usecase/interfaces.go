@@ -42,6 +42,9 @@ type AdminSessionStore interface {
 // own transaction had already committed  structurally unable to be atomic
 // with the mutation it audited.
 type AdminMutationTx interface {
+	// CreateOwnerLink stores an invite for the owner of a customer's account and
+	// returns the email it is for.
+	CreateOwnerLink(ctx context.Context, meta AdminMutationMeta, customerID, tokenHash string, expiresAt time.Time) (email string, err error)
 	CreateMonitoredAccount(ctx context.Context, meta AdminMutationMeta, chainID, address string) (accountID string, err error)
 	DeactivateMonitoredAccount(ctx context.Context, meta AdminMutationMeta, accountID string) error
 	// CreateAPIKey mints a key (32 random bytes, inlet_sandbox_/inlet_live_

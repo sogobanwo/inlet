@@ -27,8 +27,11 @@ export function Hero() {
         </p>
         <div data-rise className="flex flex-wrap gap-3" style={{ animationDelay: "0.18s" }}>
           <ButtonLink href={cta.primary.href}>{cta.primary.label}</ButtonLink>
+          <ButtonLink href={cta.demo.href} variant="secondary">
+            {cta.demo.label}
+          </ButtonLink>
           <ButtonLink href={cta.shop.href} variant="secondary">
-            {cta.shop.label} →
+            {cta.shop.label}
           </ButtonLink>
         </div>
       </div>

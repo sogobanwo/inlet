@@ -8,8 +8,9 @@ contract. Customers get a receipt link and check it against Stellar themselves,
 with no account.
 
 **[Try the live demo](https://inlet.thecodedcoder.xyz)** (choose *Explore the demo*, no account needed) ·
+[Create a free account](https://inlet.thecodedcoder.xyz/signup) to get your own API key ·
 [Buy from the demo shop](https://inlet.thecodedcoder.xyz/shop) with test money ·
-[Watch the demo (1.3 min)](docs/media/demo.mp4) ·
+[Watch the demo (2.2 min)](docs/media/demo.mp4) ·
 [Watch the pitch (1.7 min)](docs/media/pitch.mp4) ·
 [See the live contract](https://stellar.expert/explorer/testnet/contract/CCOPCYEWRC5HSS5E5LMBKV2WP26KCL7FFXLAQUCUISOARQCDDJ5KPEDA) ·
 [Verify a deposit yourself](#verify-a-deposit-yourself) ·
@@ -176,14 +177,13 @@ await inlet.deposits.find(txHash);
 **The quickest way is the [live demo](https://inlet.thecodedcoder.xyz)**, which
 needs no setup. To run your own copy, you need Docker, Node 20+ and pnpm.
 
-**1. Start the backend** and create an API key:
+**1. Start the backend:**
 
 ```sh
 git clone https://github.com/sogobanwo/inlet.git
 cd inlet/backend
 cp .env.example .env
 docker compose up --build -d api ingester dispatcher
-./scripts/seed-sdk-test-key.sh          # prints RAW_KEY, your API key
 ```
 
 It uses ports 8080 and 5433. If one is taken, change `HTTP_PORT` or
@@ -198,13 +198,16 @@ docker compose exec postgres psql -U inlet -d inletdb -c \
   "INSERT INTO monitored_accounts (chain_id, address) SELECT id, 'G...' FROM chains WHERE name = 'stellar'"
 ```
 
-**3. Start the dashboard**, then sign in at <http://localhost:3000> with your key:
+**3. Start the dashboard**, then create an account at <http://localhost:3000/signup>:
 
 ```sh
 cd ../web && pnpm install
 cp apps/dashboard/.env.example apps/dashboard/.env.local
 pnpm --filter @inlet/dashboard dev
 ```
+
+To use the SDK, make a key on the **API keys** page. Invite colleagues on the **Team**
+page, as an owner, a developer or a viewer.
 
 **4. Make a deposit.** Create a wallet and a deposit route, then send testnet XLM
 from a second account to the address and memo shown. It appears on the Transfers
@@ -252,6 +255,8 @@ Known limits:
 - A receipt proves what Inlet recorded: this deposit, for this customer ID. It
   can't prove the company added the money to its own internal balance, and
   customers need to know their ID before paying for it to mean much.
+- Inlet doesn't send emails yet. Sign-up doesn't confirm that an email address is
+  yours, and invites and new-password links are copied and sent by hand.
 - The pitch video was recorded before proofs included the customer.
 - A proof names its asset by Inlet's internal ID, not its Stellar asset code.
 - XLM, and Circle's USDC and EURC, are trusted from the start. Staff approve any
@@ -273,7 +278,7 @@ on December 24, 2026 existed before.
 Built since then: the Soroban proof registry and the service that publishes to
 it, live payment detection from Stellar ledgers, the dashboard's real data and
 in-browser verification, the deposit finder, customer receipts, USDC and EURC
-support, the working staff console, the demo shop, and the published SDK. The
+support, business accounts with teams and API keys, the working staff console, the demo shop, and the published SDK. The
 [commit history](https://github.com/sogobanwo/inlet/commits/main) shows each step.
 
 ## License

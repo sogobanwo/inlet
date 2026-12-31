@@ -2,6 +2,49 @@
 
 export type TransferStatus = "pending" | "confirmed" | "failed" | "orphaned";
 export type Env = "sandbox" | "live";
+export type Role = "owner" | "developer" | "viewer";
+
+/** The signed-in person and the business they belong to. */
+export interface Me {
+  id: string;
+  email: string;
+  name: string;
+  role: Role;
+  business_name: string;
+}
+
+export interface TeamMember {
+  id: string;
+  email: string;
+  name: string;
+  role: Role;
+  last_login_at: string | null;
+  created_at: string;
+}
+
+export interface Invite {
+  id: string;
+  email: string;
+  role: Role;
+  expires_at: string;
+}
+
+export interface Team {
+  members: TeamMember[];
+  invites: Invite[];
+}
+
+export interface ApiKey {
+  id: string;
+  /** null for keys Inlet's staff made. */
+  name: string | null;
+  /** The key's last four characters. */
+  hint: string | null;
+  environment: "sandbox" | "production";
+  active: boolean;
+  created_by: string | null;
+  created_at: string;
+}
 
 export interface DepositRoute {
   id: string;

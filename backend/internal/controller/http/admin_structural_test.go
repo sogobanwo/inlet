@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/jes-labs/inlet/internal/usecase"
@@ -95,6 +96,11 @@ func (t *trackingAdminMutationTx) SetAssetApproval(ctx context.Context, meta use
 func (t *trackingAdminMutationTx) CreateCustomer(ctx context.Context, meta usecase.AdminMutationMeta, email, orgName string) (string, error) {
 	t.invoked = true
 	return t.fakeAdminMutationTx.CreateCustomer(ctx, meta, email, orgName)
+}
+
+func (t *trackingAdminMutationTx) CreateOwnerLink(ctx context.Context, meta usecase.AdminMutationMeta, customerID, tokenHash string, expiresAt time.Time) (string, error) {
+	t.invoked = true
+	return t.fakeAdminMutationTx.CreateOwnerLink(ctx, meta, customerID, tokenHash, expiresAt)
 }
 
 type trackingAdminMutationTxBeginner struct {

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { GetStarted } from "@/components/overview/get-started";
 import { TransferTable } from "@/components/transfers/transfer-table";
 import { Btn, PageHeader } from "@/components/ui/kit";
 import { QueryState } from "@/components/ui/query-state";
@@ -43,6 +44,7 @@ export function OverviewContent() {
 
   return (
     <>
+      <GetStarted />
       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 nav:grid-cols-4">
         {stats.map((s) => (
           <div key={s.label} className="rounded-xl border border-hair bg-surface px-[18px] py-4">

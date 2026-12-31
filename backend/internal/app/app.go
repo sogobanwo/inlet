@@ -31,7 +31,11 @@ func Run(cfg *config.Config, l *slog.Logger) error {
 
 	store := repo.NewPostgres(db)
 	finder := usecase.NewDepositFinder(stellar.New(cfg.Stellar.HorizonURLs), store, store, l)
-	handlers := &ctrl.Handlers{Store: store, Lists: store, Finder: finder}
+	business, err := usecase.NewBusinessService(store)
+	if err != nil {
+		return err
+	}
+	handlers := &ctrl.Handlers{Store: store, Lists: store, Finder: finder, Business: business}
 
 	adminSvc := usecase.NewAdminService(store, store, l) // store satisfies both AdminCredentialStore and AdminSessionStore
 	adminHandlers := &ctrl.AdminHandlers{Auth: adminSvc, Tx: store, Reader: store, Console: store}
@@ -39,10 +43,18 @@ func Run(cfg *config.Config, l *slog.Logger) error {
 
 	lookupAPIKey := func(ctx context.Context, keyHash string) (*ctrl.CustomerIdentity, error) {
 		userID, env, found, err := store.APIKeyLookup(ctx, keyHash)
-		if err != nil || !found {
+		if err != nil {
 			return nil, err
 		}
-		return &ctrl.CustomerIdentity{UserID: userID, Environment: env}, nil
+		if found {
+			return &ctrl.CustomerIdentity{UserID: userID, Environment: env}, nil
+		}
+		// The dashboard calls /v1 with the signed-in person's session instead.
+		who, err := store.BusinessSession(ctx, keyHash)
+		if err != nil || who == nil {
+			return nil, err
+		}
+		return &ctrl.CustomerIdentity{UserID: who.UserID, Environment: "sandbox", ReadOnly: !who.Role.CanWrite()}, nil
 	}
 
 	// Configure Gin release/debug mode based on environment setting if needed

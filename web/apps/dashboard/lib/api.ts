@@ -2,9 +2,12 @@
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
+  ApiKey,
   DepositRoute,
   FoundDeposit,
   ProofBatch,
+  Role,
+  Team,
   Transfer,
   TransferProof,
   TransferStatus,
@@ -22,8 +25,8 @@ export class ApiError extends Error {
   }
 }
 
-async function call<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`/api/inlet/${path}`, init);
+async function call<T>(path: string, init?: RequestInit, base = "inlet"): Promise<T> {
+  const res = await fetch(`/api/${base}/${path}`, init);
   if (res.status === 401) window.location.assign("/signin");
   if (!res.ok) {
     const body = (await res.json().catch(() => null)) as { error?: string } | null;
@@ -141,3 +144,36 @@ export const useCreateEndpoint = () =>
   );
 export const useDeactivateEndpoint = () =>
   useWrite("endpoints", (id: string) => call<void>(`webhook-endpoints/${id}`, { method: "DELETE" }));
+
+// The business's own account: only for people signed in with one, not for API keys.
+const business = <T>(path: string, method = "GET", body?: unknown) =>
+  call<T>(path, { method, body: body === undefined ? undefined : JSON.stringify(body) }, "business");
+
+export const useApiKeys = (enabled = true) =>
+  useQuery({
+    queryKey: ["api-keys"],
+    queryFn: async () => (await business<{ data: ApiKey[] }>("api-keys")).data,
+    enabled,
+  });
+export const useCreateApiKey = () =>
+  useWrite("api-keys", (name: string) => business<{ id: string; key: string }>("api-keys", "POST", { name }));
+export const useRevokeApiKey = () =>
+  useWrite("api-keys", (id: string) => business<void>(`api-keys/${id}`, "DELETE"));
+
+export const useTeam = () => useQuery({ queryKey: ["team"], queryFn: () => business<Team>("team") });
+export const useInvite = () =>
+  useWrite("team", (input: { email: string; role: Role }) =>
+    business<{ token: string; expires_at: string }>("invites", "POST", input),
+  );
+export const useCancelInvite = () =>
+  useWrite("team", (id: string) => business<void>(`invites/${id}`, "DELETE"));
+export const useSetRole = () =>
+  useWrite("team", ({ id, role }: { id: string; role: Role }) =>
+    business<void>(`members/${id}/role`, "POST", { role }),
+  );
+export const useRemoveMember = () =>
+  useWrite("team", (id: string) => business<void>(`members/${id}`, "DELETE"));
+export const useChangePassword = () =>
+  useMutation({
+    mutationFn: (input: { current: string; new: string }) => business<void>("password", "POST", input),
+  });

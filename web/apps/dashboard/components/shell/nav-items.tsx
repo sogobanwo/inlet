@@ -1,5 +1,9 @@
+import type { Me } from "@/lib/types";
+
 export interface NavItem {
   id: string;
+  /** Only for people signed in to a business, not the demo or an API key. */
+  account?: boolean;
   label: string;
   href: string;
   icon: React.ReactNode;
@@ -13,7 +17,7 @@ const stroke = {
   strokeLinejoin: "round" as const,
 };
 
-export const navItems: NavItem[] = [
+const items: NavItem[] = [
   {
     id: "overview",
     label: "Overview",
@@ -87,6 +91,33 @@ export const navItems: NavItem[] = [
     ),
   },
   {
+    id: "keys",
+    account: true,
+    label: "API keys",
+    href: "/dashboard/keys",
+    icon: (
+      <svg width="16" height="16" viewBox="0 0 24 24" {...stroke}>
+        <circle cx="7.5" cy="15.5" r="4.5" />
+        <path d="m10.7 12.3 9.3-9.3" />
+        <path d="m15.5 7.5 3 3" />
+      </svg>
+    ),
+  },
+  {
+    id: "team",
+    account: true,
+    label: "Team",
+    href: "/dashboard/team",
+    icon: (
+      <svg width="16" height="16" viewBox="0 0 24 24" {...stroke}>
+        <circle cx="9" cy="7" r="4" />
+        <path d="M2 21v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2" />
+        <path d="M16 3.1a4 4 0 0 1 0 7.8" />
+        <path d="M22 21v-2a4 4 0 0 0-3-3.9" />
+      </svg>
+    ),
+  },
+  {
     id: "settings",
     label: "Settings",
     href: "/dashboard/settings",
@@ -99,12 +130,14 @@ export const navItems: NavItem[] = [
   },
 ];
 
+export const navItemsFor = (me: Me | null) => items.filter((item) => me || !item.account);
+
 /** Overview is the parent of every other page, so it only matches exactly. */
 export function isActive(item: NavItem, pathname: string): boolean {
   return item.href === "/dashboard" ? pathname === item.href : pathname.startsWith(item.href);
 }
 
 export function pageTitle(pathname: string): string {
-  const item = navItems.find((n) => isActive(n, pathname));
+  const item = items.find((n) => isActive(n, pathname));
   return item?.label ?? "Inlet";
 }

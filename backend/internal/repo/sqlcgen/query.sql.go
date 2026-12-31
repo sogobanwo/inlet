@@ -355,6 +355,105 @@ func (q *Queries) BlockHeaderAtHeight(ctx context.Context, arg BlockHeaderAtHeig
 	return i, err
 }
 
+const businessInviteByToken = `-- name: BusinessInviteByToken :one
+SELECT i.email, i.role, COALESCE(u.org_name, u.email)::text AS business_name,
+       EXISTS (SELECT 1 FROM business_members m WHERE m.user_id = i.user_id AND m.email = i.email) AS is_member
+FROM business_invites i JOIN users u ON u.id = i.user_id
+WHERE i.token_hash = $1 AND i.expires_at > now()
+`
+
+type BusinessInviteByTokenRow struct {
+	Email        string
+	Role         string
+	BusinessName string
+	IsMember     bool
+}
+
+func (q *Queries) BusinessInviteByToken(ctx context.Context, tokenHash string) (BusinessInviteByTokenRow, error) {
+	row := q.db.QueryRowContext(ctx, businessInviteByToken, tokenHash)
+	var i BusinessInviteByTokenRow
+	err := row.Scan(
+		&i.Email,
+		&i.Role,
+		&i.BusinessName,
+		&i.IsMember,
+	)
+	return i, err
+}
+
+const businessMemberByEmail = `-- name: BusinessMemberByEmail :one
+SELECT id, user_id, password_hash FROM business_members WHERE email = $1
+`
+
+type BusinessMemberByEmailRow struct {
+	ID           uuid.UUID
+	UserID       uuid.UUID
+	PasswordHash string
+}
+
+func (q *Queries) BusinessMemberByEmail(ctx context.Context, email string) (BusinessMemberByEmailRow, error) {
+	row := q.db.QueryRowContext(ctx, businessMemberByEmail, email)
+	var i BusinessMemberByEmailRow
+	err := row.Scan(&i.ID, &i.UserID, &i.PasswordHash)
+	return i, err
+}
+
+const businessMemberByID = `-- name: BusinessMemberByID :one
+SELECT id, user_id, email, role, password_hash FROM business_members WHERE id = $1
+`
+
+type BusinessMemberByIDRow struct {
+	ID           uuid.UUID
+	UserID       uuid.UUID
+	Email        string
+	Role         string
+	PasswordHash string
+}
+
+func (q *Queries) BusinessMemberByID(ctx context.Context, id uuid.UUID) (BusinessMemberByIDRow, error) {
+	row := q.db.QueryRowContext(ctx, businessMemberByID, id)
+	var i BusinessMemberByIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Email,
+		&i.Role,
+		&i.PasswordHash,
+	)
+	return i, err
+}
+
+const businessSessionLookup = `-- name: BusinessSessionLookup :one
+SELECT m.id, m.user_id, m.email, m.display_name, m.role, COALESCE(u.org_name, u.email)::text AS business_name
+FROM business_sessions s
+JOIN business_members m ON m.id = s.member_id
+JOIN users u ON u.id = m.user_id
+WHERE s.token_hash = $1 AND s.expires_at > now()
+`
+
+type BusinessSessionLookupRow struct {
+	ID           uuid.UUID
+	UserID       uuid.UUID
+	Email        string
+	DisplayName  string
+	Role         string
+	BusinessName string
+}
+
+func (q *Queries) BusinessSessionLookup(ctx context.Context, tokenHash string) (BusinessSessionLookupRow, error) {
+	row := q.db.QueryRowContext(ctx, businessSessionLookup, tokenHash)
+	var i BusinessSessionLookupRow
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Email,
+		&i.DisplayName,
+		&i.Role,
+		&i.BusinessName,
+	)
+	return i, err
+}
+
 const candidatesForMerkleBatch = `-- name: CandidatesForMerkleBatch :many
 SELECT t.id, t.chain_id, c.name AS chain_name, t.tx_hash, t.event_index, t.from_address, t.to_address,
        t.amount_raw, t.asset_id, t.status, t.confirmations
@@ -581,6 +680,29 @@ func (q *Queries) CloseMerkleBatch(ctx context.Context, arg CloseMerkleBatchPara
 		&i.AnchorContract,
 	)
 	return i, err
+}
+
+const countActiveAPIKeys = `-- name: CountActiveAPIKeys :one
+SELECT count(*) FROM api_keys WHERE user_id = $1 AND active
+`
+
+func (q *Queries) CountActiveAPIKeys(ctx context.Context, userID uuid.UUID) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countActiveAPIKeys, userID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countBusinessTeam = `-- name: CountBusinessTeam :one
+SELECT ((SELECT count(*) FROM business_members m WHERE m.user_id = $1)
+      + (SELECT count(*) FROM business_invites i WHERE i.user_id = $1 AND i.expires_at > now()))::bigint AS total
+`
+
+func (q *Queries) CountBusinessTeam(ctx context.Context, userID uuid.UUID) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countBusinessTeam, userID)
+	var total int64
+	err := row.Scan(&total)
+	return total, err
 }
 
 const createAdminSession = `-- name: CreateAdminSession :one
@@ -840,6 +962,87 @@ DELETE FROM admin_sessions WHERE token_hash = $1
 
 func (q *Queries) DeleteAdminSession(ctx context.Context, tokenHash string) error {
 	_, err := q.db.ExecContext(ctx, deleteAdminSession, tokenHash)
+	return err
+}
+
+const deleteBusinessInvite = `-- name: DeleteBusinessInvite :execrows
+DELETE FROM business_invites WHERE id = $1 AND user_id = $2
+`
+
+type DeleteBusinessInviteParams struct {
+	ID     uuid.UUID
+	UserID uuid.UUID
+}
+
+func (q *Queries) DeleteBusinessInvite(ctx context.Context, arg DeleteBusinessInviteParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteBusinessInvite, arg.ID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const deleteBusinessInviteFor = `-- name: DeleteBusinessInviteFor :exec
+DELETE FROM business_invites WHERE user_id = $1 AND email = $2
+`
+
+type DeleteBusinessInviteForParams struct {
+	UserID uuid.UUID
+	Email  string
+}
+
+func (q *Queries) DeleteBusinessInviteFor(ctx context.Context, arg DeleteBusinessInviteForParams) error {
+	_, err := q.db.ExecContext(ctx, deleteBusinessInviteFor, arg.UserID, arg.Email)
+	return err
+}
+
+const deleteBusinessMember = `-- name: DeleteBusinessMember :one
+DELETE FROM business_members WHERE id = $1 AND user_id = $2 RETURNING email
+`
+
+type DeleteBusinessMemberParams struct {
+	ID     uuid.UUID
+	UserID uuid.UUID
+}
+
+// Signs them out too: their sessions go with the row.
+func (q *Queries) DeleteBusinessMember(ctx context.Context, arg DeleteBusinessMemberParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, deleteBusinessMember, arg.ID, arg.UserID)
+	var email string
+	err := row.Scan(&email)
+	return email, err
+}
+
+const deleteBusinessMemberSessions = `-- name: DeleteBusinessMemberSessions :exec
+DELETE FROM business_sessions WHERE member_id = $1 AND token_hash <> $2::text
+`
+
+type DeleteBusinessMemberSessionsParams struct {
+	MemberID uuid.UUID
+	Keep     string
+}
+
+// keep is the token hash to leave signed in, or empty for none.
+func (q *Queries) DeleteBusinessMemberSessions(ctx context.Context, arg DeleteBusinessMemberSessionsParams) error {
+	_, err := q.db.ExecContext(ctx, deleteBusinessMemberSessions, arg.MemberID, arg.Keep)
+	return err
+}
+
+const deleteBusinessSession = `-- name: DeleteBusinessSession :exec
+DELETE FROM business_sessions WHERE token_hash = $1
+`
+
+func (q *Queries) DeleteBusinessSession(ctx context.Context, tokenHash string) error {
+	_, err := q.db.ExecContext(ctx, deleteBusinessSession, tokenHash)
+	return err
+}
+
+const deleteExpiredBusinessSessions = `-- name: DeleteExpiredBusinessSessions :exec
+DELETE FROM business_sessions WHERE expires_at <= now()
+`
+
+func (q *Queries) DeleteExpiredBusinessSessions(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, deleteExpiredBusinessSessions)
 	return err
 }
 
@@ -1593,6 +1796,73 @@ func (q *Queries) InsertBatchWebhookEvent(ctx context.Context, arg InsertBatchWe
 	return id, err
 }
 
+const insertBusinessAPIKey = `-- name: InsertBusinessAPIKey :one
+INSERT INTO api_keys (user_id, key_hash, environment, name, hint, created_by)
+VALUES ($1, $2, 'sandbox', $3, $4, $5) RETURNING id
+`
+
+type InsertBusinessAPIKeyParams struct {
+	UserID    uuid.UUID
+	KeyHash   string
+	Name      sql.NullString
+	Hint      sql.NullString
+	CreatedBy uuid.NullUUID
+}
+
+func (q *Queries) InsertBusinessAPIKey(ctx context.Context, arg InsertBusinessAPIKeyParams) (uuid.UUID, error) {
+	row := q.db.QueryRowContext(ctx, insertBusinessAPIKey,
+		arg.UserID,
+		arg.KeyHash,
+		arg.Name,
+		arg.Hint,
+		arg.CreatedBy,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const insertBusinessMember = `-- name: InsertBusinessMember :one
+INSERT INTO business_members (user_id, email, display_name, password_hash, role)
+VALUES ($1, $2, $3, $4, $5) RETURNING id
+`
+
+type InsertBusinessMemberParams struct {
+	UserID       uuid.UUID
+	Email        string
+	DisplayName  string
+	PasswordHash string
+	Role         string
+}
+
+func (q *Queries) InsertBusinessMember(ctx context.Context, arg InsertBusinessMemberParams) (uuid.UUID, error) {
+	row := q.db.QueryRowContext(ctx, insertBusinessMember,
+		arg.UserID,
+		arg.Email,
+		arg.DisplayName,
+		arg.PasswordHash,
+		arg.Role,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const insertBusinessSession = `-- name: InsertBusinessSession :exec
+INSERT INTO business_sessions (token_hash, member_id, expires_at) VALUES ($1, $2, $3)
+`
+
+type InsertBusinessSessionParams struct {
+	TokenHash string
+	MemberID  uuid.UUID
+	ExpiresAt time.Time
+}
+
+func (q *Queries) InsertBusinessSession(ctx context.Context, arg InsertBusinessSessionParams) error {
+	_, err := q.db.ExecContext(ctx, insertBusinessSession, arg.TokenHash, arg.MemberID, arg.ExpiresAt)
+	return err
+}
+
 const insertMemoRoute = `-- name: InsertMemoRoute :one
 INSERT INTO deposit_routes (monitored_account_id, chain_id, wallet_id, memo_type, memo)
 VALUES ($1, $2, $3, 'id', $4)
@@ -1793,6 +2063,137 @@ func (q *Queries) InsertWholeAccountRoute(ctx context.Context, arg InsertWholeAc
 	var i InsertWholeAccountRouteRow
 	err := row.Scan(&i.ID, &i.MemoType, &i.Memo)
 	return i, err
+}
+
+const listBusinessAPIKeys = `-- name: ListBusinessAPIKeys :many
+SELECT k.id, k.name, k.hint, k.environment, k.active, k.created_at, m.display_name AS created_by
+FROM api_keys k LEFT JOIN business_members m ON m.id = k.created_by
+WHERE k.user_id = $1 ORDER BY k.active DESC, k.created_at DESC LIMIT 200
+`
+
+type ListBusinessAPIKeysRow struct {
+	ID          uuid.UUID
+	Name        sql.NullString
+	Hint        sql.NullString
+	Environment string
+	Active      bool
+	CreatedAt   time.Time
+	CreatedBy   sql.NullString
+}
+
+func (q *Queries) ListBusinessAPIKeys(ctx context.Context, userID uuid.UUID) ([]ListBusinessAPIKeysRow, error) {
+	rows, err := q.db.QueryContext(ctx, listBusinessAPIKeys, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListBusinessAPIKeysRow
+	for rows.Next() {
+		var i ListBusinessAPIKeysRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Hint,
+			&i.Environment,
+			&i.Active,
+			&i.CreatedAt,
+			&i.CreatedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listBusinessInvites = `-- name: ListBusinessInvites :many
+SELECT id, email, role, expires_at FROM business_invites
+WHERE user_id = $1 AND expires_at > now() ORDER BY created_at DESC
+`
+
+type ListBusinessInvitesRow struct {
+	ID        uuid.UUID
+	Email     string
+	Role      string
+	ExpiresAt time.Time
+}
+
+func (q *Queries) ListBusinessInvites(ctx context.Context, userID uuid.UUID) ([]ListBusinessInvitesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listBusinessInvites, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListBusinessInvitesRow
+	for rows.Next() {
+		var i ListBusinessInvitesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Email,
+			&i.Role,
+			&i.ExpiresAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listBusinessMembers = `-- name: ListBusinessMembers :many
+SELECT id, email, display_name, role, last_login_at, created_at
+FROM business_members WHERE user_id = $1 ORDER BY created_at, id
+`
+
+type ListBusinessMembersRow struct {
+	ID          uuid.UUID
+	Email       string
+	DisplayName string
+	Role        string
+	LastLoginAt sql.NullTime
+	CreatedAt   time.Time
+}
+
+func (q *Queries) ListBusinessMembers(ctx context.Context, userID uuid.UUID) ([]ListBusinessMembersRow, error) {
+	rows, err := q.db.QueryContext(ctx, listBusinessMembers, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListBusinessMembersRow
+	for rows.Next() {
+		var i ListBusinessMembersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Email,
+			&i.DisplayName,
+			&i.Role,
+			&i.LastLoginAt,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listChainHealth = `-- name: ListChainHealth :many
@@ -2436,6 +2837,17 @@ func (q *Queries) LockAccountForRouteCreation(ctx context.Context, dollar_1 stri
 	return err
 }
 
+const lockBusiness = `-- name: LockBusiness :one
+SELECT id FROM users WHERE id = $1 FOR UPDATE
+`
+
+// Serializes changes to one business's team and keys.
+func (q *Queries) LockBusiness(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRowContext(ctx, lockBusiness, id)
+	err := row.Scan(&id)
+	return id, err
+}
+
 const markPermanentlyExcludedFailed = `-- name: MarkPermanentlyExcludedFailed :execrows
 UPDATE transactions
 SET status = 'failed'
@@ -2769,6 +3181,23 @@ func (q *Queries) ResolveRoute(ctx context.Context, arg ResolveRouteParams) (uui
 	return id, err
 }
 
+const revokeBusinessAPIKey = `-- name: RevokeBusinessAPIKey :execrows
+UPDATE api_keys SET active = false WHERE id = $1 AND user_id = $2 AND active
+`
+
+type RevokeBusinessAPIKeyParams struct {
+	ID     uuid.UUID
+	UserID uuid.UUID
+}
+
+func (q *Queries) RevokeBusinessAPIKey(ctx context.Context, arg RevokeBusinessAPIKeyParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, revokeBusinessAPIKey, arg.ID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const rewindCursor = `-- name: RewindCursor :execrows
 UPDATE chain_sync_status
 SET last_processed_height = $2,
@@ -2825,6 +3254,38 @@ type SetAssetActiveParams struct {
 func (q *Queries) SetAssetActive(ctx context.Context, arg SetAssetActiveParams) error {
 	_, err := q.db.ExecContext(ctx, setAssetActive, arg.ID, arg.Active)
 	return err
+}
+
+const setBusinessPassword = `-- name: SetBusinessPassword :exec
+UPDATE business_members SET password_hash = $2 WHERE id = $1
+`
+
+type SetBusinessPasswordParams struct {
+	ID           uuid.UUID
+	PasswordHash string
+}
+
+func (q *Queries) SetBusinessPassword(ctx context.Context, arg SetBusinessPasswordParams) error {
+	_, err := q.db.ExecContext(ctx, setBusinessPassword, arg.ID, arg.PasswordHash)
+	return err
+}
+
+const setBusinessRole = `-- name: SetBusinessRole :execrows
+UPDATE business_members SET role = $3 WHERE id = $1 AND user_id = $2
+`
+
+type SetBusinessRoleParams struct {
+	ID     uuid.UUID
+	UserID uuid.UUID
+	Role   string
+}
+
+func (q *Queries) SetBusinessRole(ctx context.Context, arg SetBusinessRoleParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setBusinessRole, arg.ID, arg.UserID, arg.Role)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const setChainSyncStatus = `-- name: SetChainSyncStatus :exec
@@ -3276,12 +3737,39 @@ func (q *Queries) StaffRoutesForTransfer(ctx context.Context, arg StaffRoutesFor
 	return items, nil
 }
 
+const takeBusinessInvite = `-- name: TakeBusinessInvite :one
+DELETE FROM business_invites WHERE token_hash = $1 AND expires_at > now()
+RETURNING user_id, email, role
+`
+
+type TakeBusinessInviteRow struct {
+	UserID uuid.UUID
+	Email  string
+	Role   string
+}
+
+func (q *Queries) TakeBusinessInvite(ctx context.Context, tokenHash string) (TakeBusinessInviteRow, error) {
+	row := q.db.QueryRowContext(ctx, takeBusinessInvite, tokenHash)
+	var i TakeBusinessInviteRow
+	err := row.Scan(&i.UserID, &i.Email, &i.Role)
+	return i, err
+}
+
 const touchAdminLastLogin = `-- name: TouchAdminLastLogin :exec
 UPDATE admin_users SET last_login_at = now() WHERE id = $1
 `
 
 func (q *Queries) TouchAdminLastLogin(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.ExecContext(ctx, touchAdminLastLogin, id)
+	return err
+}
+
+const touchBusinessLogin = `-- name: TouchBusinessLogin :exec
+UPDATE business_members SET last_login_at = now() WHERE id = $1
+`
+
+func (q *Queries) TouchBusinessLogin(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.ExecContext(ctx, touchBusinessLogin, id)
 	return err
 }
 
@@ -3426,6 +3914,32 @@ func (q *Queries) UnannouncedTransfersForAsset(ctx context.Context, assetID uuid
 		return nil, err
 	}
 	return items, nil
+}
+
+const upsertBusinessInvite = `-- name: UpsertBusinessInvite :exec
+INSERT INTO business_invites (user_id, email, role, token_hash, expires_at)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (user_id, email) DO UPDATE
+SET role = EXCLUDED.role, token_hash = EXCLUDED.token_hash, expires_at = EXCLUDED.expires_at, created_at = now()
+`
+
+type UpsertBusinessInviteParams struct {
+	UserID    uuid.UUID
+	Email     string
+	Role      string
+	TokenHash string
+	ExpiresAt time.Time
+}
+
+func (q *Queries) UpsertBusinessInvite(ctx context.Context, arg UpsertBusinessInviteParams) error {
+	_, err := q.db.ExecContext(ctx, upsertBusinessInvite,
+		arg.UserID,
+		arg.Email,
+		arg.Role,
+		arg.TokenHash,
+		arg.ExpiresAt,
+	)
+	return err
 }
 
 const writeOffReconciliationCase = `-- name: WriteOffReconciliationCase :exec

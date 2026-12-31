@@ -26,7 +26,7 @@ export function MobileSheet({ open, onClose }: MobileSheetProps) {
         </button>
       </div>
       <nav className="flex flex-col">
-        {navLinks.map((item) => (
+        {[...navLinks, cta.signIn].map((item) => (
           <SiteLink
             key={item.href}
             href={item.href}

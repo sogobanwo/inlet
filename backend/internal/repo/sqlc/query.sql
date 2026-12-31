@@ -775,3 +775,99 @@ INSERT INTO users (email, org_name) VALUES ($1, $2) RETURNING id;
 
 -- name: StaffListAPIKeys :many
 SELECT id, environment, active, created_at FROM api_keys WHERE user_id = $1 ORDER BY active DESC, created_at DESC;
+
+-- name: InsertBusinessMember :one
+INSERT INTO business_members (user_id, email, display_name, password_hash, role)
+VALUES ($1, $2, $3, $4, $5) RETURNING id;
+
+-- name: BusinessMemberByEmail :one
+SELECT id, user_id, password_hash FROM business_members WHERE email = $1;
+
+-- name: BusinessMemberByID :one
+SELECT id, user_id, email, role, password_hash FROM business_members WHERE id = $1;
+
+-- name: SetBusinessPassword :exec
+UPDATE business_members SET password_hash = $2 WHERE id = $1;
+
+-- name: SetBusinessRole :execrows
+UPDATE business_members SET role = $3 WHERE id = $1 AND user_id = $2;
+
+-- name: DeleteBusinessMember :one
+-- Signs them out too: their sessions go with the row.
+DELETE FROM business_members WHERE id = $1 AND user_id = $2 RETURNING email;
+
+-- name: TouchBusinessLogin :exec
+UPDATE business_members SET last_login_at = now() WHERE id = $1;
+
+-- name: InsertBusinessSession :exec
+INSERT INTO business_sessions (token_hash, member_id, expires_at) VALUES ($1, $2, $3);
+
+-- name: BusinessSessionLookup :one
+SELECT m.id, m.user_id, m.email, m.display_name, m.role, COALESCE(u.org_name, u.email)::text AS business_name
+FROM business_sessions s
+JOIN business_members m ON m.id = s.member_id
+JOIN users u ON u.id = m.user_id
+WHERE s.token_hash = $1 AND s.expires_at > now();
+
+-- name: DeleteBusinessSession :exec
+DELETE FROM business_sessions WHERE token_hash = $1;
+
+-- name: DeleteExpiredBusinessSessions :exec
+DELETE FROM business_sessions WHERE expires_at <= now();
+
+-- name: DeleteBusinessMemberSessions :exec
+-- keep is the token hash to leave signed in, or empty for none.
+DELETE FROM business_sessions WHERE member_id = $1 AND token_hash <> sqlc.arg(keep)::text;
+
+-- name: LockBusiness :one
+-- Serializes changes to one business's team and keys.
+SELECT id FROM users WHERE id = $1 FOR UPDATE;
+
+-- name: ListBusinessMembers :many
+SELECT id, email, display_name, role, last_login_at, created_at
+FROM business_members WHERE user_id = $1 ORDER BY created_at, id;
+
+-- name: ListBusinessInvites :many
+SELECT id, email, role, expires_at FROM business_invites
+WHERE user_id = $1 AND expires_at > now() ORDER BY created_at DESC;
+
+-- name: CountBusinessTeam :one
+SELECT ((SELECT count(*) FROM business_members m WHERE m.user_id = $1)
+      + (SELECT count(*) FROM business_invites i WHERE i.user_id = $1 AND i.expires_at > now()))::bigint AS total;
+
+-- name: UpsertBusinessInvite :exec
+INSERT INTO business_invites (user_id, email, role, token_hash, expires_at)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (user_id, email) DO UPDATE
+SET role = EXCLUDED.role, token_hash = EXCLUDED.token_hash, expires_at = EXCLUDED.expires_at, created_at = now();
+
+-- name: BusinessInviteByToken :one
+SELECT i.email, i.role, COALESCE(u.org_name, u.email)::text AS business_name,
+       EXISTS (SELECT 1 FROM business_members m WHERE m.user_id = i.user_id AND m.email = i.email) AS is_member
+FROM business_invites i JOIN users u ON u.id = i.user_id
+WHERE i.token_hash = $1 AND i.expires_at > now();
+
+-- name: TakeBusinessInvite :one
+DELETE FROM business_invites WHERE token_hash = $1 AND expires_at > now()
+RETURNING user_id, email, role;
+
+-- name: DeleteBusinessInvite :execrows
+DELETE FROM business_invites WHERE id = $1 AND user_id = $2;
+
+-- name: DeleteBusinessInviteFor :exec
+DELETE FROM business_invites WHERE user_id = $1 AND email = $2;
+
+-- name: ListBusinessAPIKeys :many
+SELECT k.id, k.name, k.hint, k.environment, k.active, k.created_at, m.display_name AS created_by
+FROM api_keys k LEFT JOIN business_members m ON m.id = k.created_by
+WHERE k.user_id = $1 ORDER BY k.active DESC, k.created_at DESC LIMIT 200;
+
+-- name: CountActiveAPIKeys :one
+SELECT count(*) FROM api_keys WHERE user_id = $1 AND active;
+
+-- name: InsertBusinessAPIKey :one
+INSERT INTO api_keys (user_id, key_hash, environment, name, hint, created_by)
+VALUES ($1, $2, 'sandbox', $3, $4, $5) RETURNING id;
+
+-- name: RevokeBusinessAPIKey :execrows
+UPDATE api_keys SET active = false WHERE id = $1 AND user_id = $2 AND active;

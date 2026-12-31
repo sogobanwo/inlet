@@ -64,8 +64,8 @@ export default function CompanyPage() {
             </p>
             <div className="flex flex-wrap gap-3">
               <ButtonLink href={`${repoUrl}/issues`}>Open an issue on GitHub ↗</ButtonLink>
-              <ButtonLink href={cta.primary.href} variant="secondary">
-                {cta.primary.label}
+              <ButtonLink href={cta.demo.href} variant="secondary">
+                {cta.demo.label}
               </ButtonLink>
             </div>
           </Reveal>

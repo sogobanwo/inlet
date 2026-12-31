@@ -55,6 +55,12 @@ export function Navbar() {
             </button>
             <ThemeToggle />
             <SiteLink
+              href={cta.signIn.href}
+              className="hidden whitespace-nowrap rounded-lg px-3 py-2 text-[0.9375rem] text-muted transition-colors hover:text-ink nav:block"
+            >
+              {cta.signIn.label}
+            </SiteLink>
+            <SiteLink
               href={cta.primary.href}
               className="hidden whitespace-nowrap rounded-[9px] bg-primary min-[390px]:block px-4 py-[9px] text-[0.9375rem] font-medium text-primary-ink transition-[filter] hover:brightness-[1.08]"
             >

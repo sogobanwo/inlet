@@ -19,7 +19,7 @@ import {
 import { middleTruncate } from "@/lib/format";
 
 export function RoutesContent() {
-  const { demo } = useEnv();
+  const { readOnly } = useEnv();
   const toast = useToast();
   const wallets = useWallets();
   const routes = useRoutes();
@@ -55,7 +55,7 @@ export function RoutesContent() {
       header: "Action",
       align: "right",
       cell: (r) =>
-        r.active && !demo ? (
+        r.active && !readOnly ? (
           <button
             type="button"
             onClick={() => {
@@ -76,7 +76,7 @@ export function RoutesContent() {
     setCreating(true);
   };
   const button =
-    demo || !wallets.data?.length ? undefined : <Btn onClick={open}>Create route</Btn>;
+    readOnly || !wallets.data?.length ? undefined : <Btn onClick={open}>Create route</Btn>;
 
   return (
     <>

@@ -6,14 +6,14 @@ import { usePathname } from "next/navigation";
 import { InletWordmark, InletIcon } from "@inlet/brand";
 import { useTheme } from "next-themes";
 import { useEnv } from "@/components/providers/env-provider";
-import { isActive, navItems } from "./nav-items";
+import { isActive, navItemsFor } from "./nav-items";
 import { SignOutButton } from "./sign-out-button";
 import { cn } from "@/lib/utils";
 
 export function Sidebar() {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
-  const { env } = useEnv();
+  const { env, me } = useEnv();
   const { theme, setTheme } = useTheme();
 
   return (
@@ -53,7 +53,7 @@ export function Sidebar() {
             »
           </button>
         )}
-        {navItems.map((item) => {
+        {navItemsFor(me).map((item) => {
           const active = isActive(item, pathname);
           return (
             <Link
@@ -75,6 +75,12 @@ export function Sidebar() {
       </nav>
 
       <div className="flex flex-col gap-2.5 border-t border-hair pt-2.5">
+        {me && !collapsed && (
+          <div className="px-2.5 text-[0.8125rem] leading-snug">
+            <div className="truncate font-semibold text-ink" title={me.business_name}>{me.business_name}</div>
+            <div className="truncate text-muted" title={me.email}>{me.name}</div>
+          </div>
+        )}
         <div
           title={env === "sandbox" ? "Sandbox" : "Live"}
           className={cn(

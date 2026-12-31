@@ -10,12 +10,12 @@ import { TransferTable } from "./transfer-table";
 
 /** Recovers a deposit that never appeared, from its transaction hash. */
 export function FindDeposit() {
-  const { demo } = useEnv();
+  const { readOnly } = useEnv();
   const find = useFindDeposit();
   const [open, setOpen] = useState(false);
   const [hash, setHash] = useState("");
 
-  if (demo) return null;
+  if (readOnly) return null;
 
   const close = () => setOpen(false);
   const start = () => {

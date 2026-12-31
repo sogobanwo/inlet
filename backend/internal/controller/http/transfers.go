@@ -32,6 +32,8 @@ type Handlers struct {
 	Store  Store
 	Lists  ListStore
 	Finder DepositFinder
+	// Business may be nil in tests, which leaves /business out.
+	Business Business
 }
 
 var healthOK = gin.H{"status": "ok"}

@@ -11,7 +11,7 @@ import { QueryState } from "@/components/ui/query-state";
 import { SecretOnce } from "@/components/ui/secret-once";
 import { StatusPill } from "@/components/ui/status-pill";
 import { type Column, Mono, Table } from "@/components/ui/table";
-import { useApiKeys, useCreateCustomer, useCreateKey, useCustomers, useRevokeKey, useSetKyc } from "@/lib/api";
+import { useApiKeys, useCreateCustomer, useCreateKey, useCreateOwnerLink, useCustomers, useRevokeKey, useSetKyc } from "@/lib/api";
 import { formatDate, middleTruncate } from "@/lib/format";
 import type { ApiKey, Customer, KycStatus } from "@/lib/types";
 
@@ -41,7 +41,7 @@ export function CustomersScreen() {
     <>
       <PageHeader
         title="Customers"
-        sub="Companies that use Inlet. Each one needs an API key to connect."
+        sub="Businesses that use Inlet. They can sign up themselves, or you can add one."
         action={canOperate && <Btn onClick={() => setAdding(true)}>Add customer</Btn>}
       />
       <QueryState query={customers} empty={{ title: "No customers yet", body: "Add one, then give them an API key." }}>
@@ -96,6 +96,7 @@ function CustomerDrawer({ customer, onClose }: { customer: Customer; onClose: ()
       <KvRow k="customer id"><Mono>{customer.id}</Mono></KvRow>
       <KvRow k="identity check"><StatusPill status={customer.kyc_status} /></KvRow>
       {canOperate && <IdentityCheck key={customer.kyc_status} customer={customer} />}
+      {canOperate && <OwnerLink customer={customer} />}
       <Keys customer={customer} />
     </Drawer>
   );
@@ -129,6 +130,35 @@ function IdentityCheck({ customer }: { customer: Customer }) {
       <Btn type="submit" variant="secondary" className="disabled:opacity-50" disabled={setKyc.isPending || status === customer.kyc_status}>Save</Btn>
       {setKyc.error && <p role="alert" className="w-full text-[0.8125rem] text-err">{setKyc.error.message}</p>}
     </form>
+  );
+}
+
+/** Opens the account for its owner the first time, or lets them back in. */
+function OwnerLink({ customer }: { customer: Customer }) {
+  const create = useCreateOwnerLink();
+  return (
+    <>
+      <h3 className="mt-7 mb-2 font-semibold text-ink">Owner&apos;s sign-in</h3>
+      {create.data ? (
+        <SecretOnce
+          label="Shown once"
+          headline={`Send this link to ${create.data.email}`}
+          body="It works once, for 7 days, and makes whoever opens it an owner. Send it in a private way."
+          secret={`${window.location.origin}/join#${create.data.token}`}
+          maskPrefixLength={0}
+          confirmLabel="I've copied it"
+          onDismiss={create.reset}
+        />
+      ) : (
+        <>
+          <p className="mb-3 text-[0.8125rem] text-muted">
+            Make a link for the owner to choose a password. Use it for an account you added, or for an owner who is locked out.
+          </p>
+          <Btn variant="secondary" disabled={create.isPending} onClick={() => create.mutate(customer.id)}>Make owner link</Btn>
+          {create.error && <p role="alert" className="mt-3 text-[0.8125rem] text-err">{create.error.message}</p>}
+        </>
+      )}
+    </>
   );
 }
 

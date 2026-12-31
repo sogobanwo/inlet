@@ -40,7 +40,7 @@ const columns: Column<Wallet>[] = [
 ];
 
 export function WalletsContent() {
-  const { demo } = useEnv();
+  const { readOnly } = useEnv();
   const wallets = useWallets();
   const create = useCreateWallet();
   const [creating, setCreating] = useState(false);
@@ -51,7 +51,7 @@ export function WalletsContent() {
     setLabel("");
     setCreating(true);
   };
-  const button = demo ? undefined : <Btn onClick={open}>Create wallet</Btn>;
+  const button = readOnly ? undefined : <Btn onClick={open}>Create wallet</Btn>;
 
   return (
     <>

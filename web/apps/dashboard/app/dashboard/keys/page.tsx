@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation";
+import { KeysContent } from "@/components/keys/keys-content";
+import { getSession } from "@/lib/session";
 
-// Keys are issued by staff through the admin API; customers cannot list them.
-export default function KeysPage() {
-  redirect("/dashboard/settings");
+export default async function KeysPage() {
+  if ((await getSession())?.kind !== "member") redirect("/dashboard/settings");
+  return <KeysContent />;
 }

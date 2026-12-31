@@ -208,3 +208,43 @@ func (h *AdminHandlers) createCustomer(c *gin.Context) {
 	}
 	respond(c, http.StatusCreated, gin.H{"id": id})
 }
+
+// createOwnerLink gives staff a one-time link to send to a customer's owner. It
+// opens their dashboard for the first time, or lets them back in.
+func (h *AdminHandlers) createOwnerLink(c *gin.Context) {
+	identity, ok := AdminIdentityFromContext(c.Request.Context())
+	if !ok {
+		respond(c, http.StatusUnauthorized, errorResponse{Error: "missing admin identity"})
+		return
+	}
+	token, hash, expiresAt, err := usecase.NewInviteToken()
+	if err != nil {
+		respond(c, http.StatusInternalServerError, errorResponse{Error: "could not make a link"})
+		return
+	}
+	tx, err := h.Tx.BeginAdminMutationTx(c.Request.Context())
+	if err != nil {
+		respond(c, http.StatusInternalServerError, errorResponse{Error: "could not start mutation"})
+		return
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	meta := usecase.AdminMutationMeta{AdminUserID: identity.AdminUserID, IPAddress: c.Request.RemoteAddr}
+	email, err := tx.CreateOwnerLink(c.Request.Context(), meta, c.Param("id"), hash, expiresAt)
+	if err == nil {
+		err = tx.Commit()
+	}
+	switch {
+	case errors.Is(err, usecase.ErrCustomerNotFound):
+		respond(c, http.StatusNotFound, errorResponse{Error: "customer not found"})
+	case errors.Is(err, usecase.ErrDuplicateEmail):
+		respond(c, http.StatusConflict, errorResponse{Error: "this email belongs to a person in another business"})
+	case errors.Is(err, usecase.ErrTeamFull):
+		respond(c, http.StatusConflict, errorResponse{Error: "this business's team is full"})
+	case err != nil:
+		_ = c.Error(err)
+		respond(c, http.StatusInternalServerError, errorResponse{Error: "could not make a link"})
+	default:
+		respond(c, http.StatusCreated, gin.H{"token": token, "email": email, "expires_at": expiresAt})
+	}
+}

@@ -46,7 +46,7 @@ const eventColumns: Column<WebhookEvent>[] = [
 ];
 
 export function WebhooksContent() {
-  const { demo } = useEnv();
+  const { readOnly } = useEnv();
   const toast = useToast();
   const endpoints = useWebhookEndpoints();
   const events = useWebhookEvents();
@@ -68,7 +68,7 @@ export function WebhooksContent() {
       header: "Action",
       align: "right",
       cell: (e) =>
-        e.active && !demo ? (
+        e.active && !readOnly ? (
           <button
             type="button"
             onClick={() => {
@@ -88,7 +88,7 @@ export function WebhooksContent() {
     setUrl("");
     setCreating(true);
   };
-  const button = demo ? undefined : <Btn onClick={open}>Add endpoint</Btn>;
+  const button = readOnly ? undefined : <Btn onClick={open}>Add endpoint</Btn>;
 
   return (
     <>

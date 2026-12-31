@@ -13,6 +13,8 @@ import (
 type CustomerIdentity struct {
 	UserID      string
 	Environment string
+	// ReadOnly is set for people whose role only lets them look.
+	ReadOnly bool
 }
 
 type customerCtxKey string
@@ -54,6 +56,12 @@ func APIKeyAuthMiddleware(lookup KeyLookup) gin.HandlerFunc {
 		}
 		if identity == nil {
 			respond(c, http.StatusUnauthorized, errorResponse{Error: "invalid api key"})
+			c.Abort()
+			return
+		}
+
+		if identity.ReadOnly && c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead {
+			respond(c, http.StatusForbidden, errorResponse{Error: "Your role can look but not make changes. Ask an owner of your business."})
 			c.Abort()
 			return
 		}
