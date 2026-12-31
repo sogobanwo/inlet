@@ -19,14 +19,8 @@ type Config struct {
 	Log       LogConfig
 	RateLimit RateLimitConfig
 	Stellar   StellarConfig
-	EVM       EVMConfig
 	// in Config:
 	Exporter ExporterConfig
-}
-
-type EVMConfig struct {
-	EthereumURLs []string `env:"ETH_RPC_URLS"     env-default:"http://localhost:8545"`
-	PolygonURLs  []string `env:"POLYGON_RPC_URLS" env-default:"http://localhost:8545"`
 }
 
 type AppConfig struct {

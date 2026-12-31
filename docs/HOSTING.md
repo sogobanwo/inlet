@@ -1,6 +1,6 @@
 # Publishing proofs and hosting
 
-Both build on the [quick start](../README.md#run-it-locally).
+Both build on the [quick start](../README.md#how-to-run).
 
 ## Publish proofs to your own registry
 
@@ -54,11 +54,12 @@ on the server itself, and the database only inside Docker.
 
 ## Staff console
 
-Create the first account from the command line. It prints a password once:
+Create the first account from the command line. It prints a password once.
+The login and port are the `POSTGRES_*` values in `backend/.env`:
 
 ```sh
 cd backend
-DATABASE_URL='postgres://USER:PASSWORD@HOST:5432/inletdb?sslmode=disable' \
+DATABASE_URL='postgres://USER:PASSWORD@HOST:PORT/inletdb?sslmode=disable' \
   go run ./cmd/admin-bootstrap -email you@example.com
 ```
 

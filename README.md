@@ -9,10 +9,11 @@ with no account.
 
 **[Try the live demo](https://inlet.thecodedcoder.xyz)** (choose *Explore the demo*, no account needed) ·
 [Buy from the demo shop](https://inlet.thecodedcoder.xyz/shop) with test money ·
-[Watch the demo (1.5 min)](docs/media/demo.mp4) ·
+[Watch the demo (1.3 min)](docs/media/demo.mp4) ·
 [Watch the pitch (1.7 min)](docs/media/pitch.mp4) ·
 [See the live contract](https://stellar.expert/explorer/testnet/contract/CCOPCYEWRC5HSS5E5LMBKV2WP26KCL7FFXLAQUCUISOARQCDDJ5KPEDA) ·
-[Verify a deposit yourself](#verify-a-deposit-yourself)
+[Verify a deposit yourself](#verify-a-deposit-yourself) ·
+[How to run](#how-to-run)
 
 | Ada's receipt is verified | The same deposit, claimed by someone else, is rejected |
 | --- | --- |
@@ -27,6 +28,13 @@ memo, a short tag on the payment, says who each deposit is for.
   it, and someone has to trace it by hand.
 - **Get it right and you still have to trust the company.** The record of your
   deposit sits in a private database you can't check.
+
+## Who it's for
+
+- **Exchanges, wallets, payment companies and shops** that take deposits from
+  many customers at one Stellar address.
+- **Their customers**, who get a receipt they can check without trusting anyone.
+- **Developers**, who add it with a small TypeScript SDK and a signed webhook.
 
 ## What Inlet does
 
@@ -86,6 +94,16 @@ flowchart LR
   inside it. If the memo names someone else, the deposit goes to review.
 - **Proofs can't be forged from tree internals.** The contract takes the whole
   deposit, never a bare hash.
+
+## On Stellar testnet
+
+| What | Where to check it |
+| --- | --- |
+| Proof registry contract | [`CCOPCYEWRC5HSS5E5LMBKV2WP26KCL7FFXLAQUCUISOARQCDDJ5KPEDA`](https://stellar.expert/explorer/testnet/contract/CCOPCYEWRC5HSS5E5LMBKV2WP26KCL7FFXLAQUCUISOARQCDDJ5KPEDA) |
+| A shop customer paid 8 USDC | [`26c542b35a7d12caf38ba21b98031aa6418571497cdb848382c2ff2a0ac9786b`](https://stellar.expert/explorer/testnet/tx/26c542b35a7d12caf38ba21b98031aa6418571497cdb848382c2ff2a0ac9786b) |
+| Inlet published the proof of that payment | [`86a17e2322931ecb64aa6ce02c28efc303fe4b912f5e947bc17011abe582a2ef`](https://stellar.expert/explorer/testnet/tx/86a17e2322931ecb64aa6ce02c28efc303fe4b912f5e947bc17011abe582a2ef) |
+
+The demo video shows this payment being made, credited and verified.
 
 ## Verify a deposit yourself
 
@@ -152,21 +170,27 @@ const proof = await inlet.transfers.proof(items[0].id);
 await inlet.deposits.find(txHash);
 ```
 
-## Run it locally
+## How to run
 
-You need Docker, Node 20+ and pnpm.
+**The quickest way is the [live demo](https://inlet.thecodedcoder.xyz)**, which
+needs no setup. To run your own copy, you need Docker, Node 20+ and pnpm.
 
 **1. Start the backend** and create an API key:
 
 ```sh
-cd backend
+git clone https://github.com/sogobanwo/inlet.git
+cd inlet/backend
 cp .env.example .env
 docker compose up --build -d api ingester dispatcher
 ./scripts/seed-sdk-test-key.sh          # prints RAW_KEY, your API key
 ```
 
-**2. Choose a testnet address to watch.** Any funded testnet account works. Only
-its public address is needed:
+It uses ports 8080 and 5433. If one is taken, change `HTTP_PORT` or
+`POSTGRES_PORT` in `.env`.
+
+**2. Choose a testnet address to watch.** Create one and fund it with
+[Friendbot](https://lab.stellar.org/account/fund?$=network$id=testnet), or use any
+funded testnet account. Inlet only needs its public address, in place of `G...`:
 
 ```sh
 docker compose exec postgres psql -U inlet -d inletdb -c \
@@ -182,9 +206,22 @@ pnpm --filter @inlet/dashboard dev
 ```
 
 **4. Make a deposit.** Create a wallet and a deposit route, then send testnet XLM
-to the address and memo shown. It appears on the Transfers page by itself.
+from a second account to the address and memo shown. It appears on the Transfers
+page by itself, usually within 15 seconds.
 
-To publish proofs to your own contract, or host the demo on a server, see
+### Environment variables
+
+The example files work as they are for the steps above. None of them contain
+secrets.
+
+| File | What you might change |
+| --- | --- |
+| `backend/.env` | `HTTP_PORT`, `POSTGRES_PORT`, the `POSTGRES_*` login, `STELLAR_HORIZON_URLS` |
+| `web/apps/dashboard/.env.local` | `INLET_API_URL` if you changed `HTTP_PORT`, `NEXT_PUBLIC_PROOF_REGISTRY` for your own contract |
+| `backend/.env.anchorer` | Only for publishing proofs: `ANCHOR_SECRET_KEY` (a testnet account that pays fees; keep it private) and `ANCHOR_CONTRACT_ID` |
+| `web/apps/store/.env.local` | Only for the demo shop: `INLET_API_KEY`, `INLET_API_URL`, `SHOP_PUBLIC_URL` |
+
+These steps don't publish proofs, because that needs your own contract. To set that up, or host the demo on a server, see
 [Publishing proofs and hosting](docs/HOSTING.md).
 
 ## Tests
@@ -204,6 +241,11 @@ memos and keeping customers' data separate.
 Inlet runs on Stellar **testnet**. It has not been audited, and is not ready for
 real funds.
 
+Nothing in the live demo is mocked: its payments, webhooks and proofs are real, and
+use test money.
+
+EURC is supported, but hasn't been tested with a real payment yet. XLM and USDC have.
+
 Known limits:
 
 - Payments and path payments are detected. Soroban token transfers, account
@@ -211,7 +253,7 @@ Known limits:
 - A receipt proves what Inlet recorded: this deposit, for this customer ID. It
   can't prove the company added the money to its own internal balance, and
   customers need to know their ID before paying for it to mean much.
-- The videos were recorded before proofs included the customer.
+- The pitch video was recorded before proofs included the customer.
 - A proof names its asset by Inlet's internal ID, not its Stellar asset code.
 - XLM, and Circle's USDC and EURC, are trusted from the start. Staff approve any
   other token before customers hear about deposits in it.
@@ -231,7 +273,8 @@ on December 24, 2026 existed before.
 
 Built since then: the Soroban proof registry and the service that publishes to
 it, live payment detection from Stellar ledgers, the dashboard's real data and
-in-browser verification, the deposit finder, and customer receipts. The
+in-browser verification, the deposit finder, customer receipts, USDC and EURC
+support, the working staff console, the demo shop, and the published SDK. The
 [commit history](https://github.com/sogobanwo/inlet/commits/main) shows each step.
 
 ## License

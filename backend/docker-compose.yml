@@ -45,53 +45,6 @@ services:
     networks:
       - inlet-network
 
-  evm-ingester-ethereum:
-    build:
-      context: .
-      dockerfile: Dockerfile
-      args:
-        SERVICE: evm-ingester
-    env_file: [.env]
-    environment:
-      POSTGRES_HOST: postgres
-      POSTGRES_PORT: "5432"
-      POSTGRES_USER: svc_ingester
-      POSTGRES_PASSWORD: ingester_secret_change_me
-      CHAIN_NAME: ethereum
-    depends_on:
-      postgres:
-        condition: service_healthy
-      migrate:
-        condition: service_completed_successfully
-    restart: unless-stopped
-    networks:
-      - inlet-network
-
-  evm-ingester-polygon:
-    build:
-      context: .
-      dockerfile: Dockerfile
-      args:
-        SERVICE: evm-ingester
-    env_file: [.env]
-    environment:
-      POSTGRES_HOST: postgres
-      POSTGRES_PORT: "5432"
-      POSTGRES_USER: svc_ingester
-      POSTGRES_PASSWORD: ingester_secret_change_me
-      CHAIN_NAME: polygon
-    depends_on:
-      postgres:
-        condition: service_healthy
-      migrate:
-        condition: service_completed_successfully
-    restart: unless-stopped
-    networks:
-      - inlet-network
-
-  # Holds the platform's only signing key. Put ANCHOR_SECRET_KEY and
-  # ANCHOR_CONTRACT_ID in .env.anchorer, never in .env, which every service
-  # reads. Start with: docker compose --profile anchor up
   anchorer:
     profiles: [anchor]
     build:
