@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { InletWordmark } from "@inlet/brand";
 import { SiteLink } from "@/components/ui/primitives";
 import { navLinks, cta } from "@/content/site";
@@ -28,14 +27,14 @@ export function MobileSheet({ open, onClose }: MobileSheetProps) {
       </div>
       <nav className="flex flex-col">
         {navLinks.map((item) => (
-          <Link
+          <SiteLink
             key={item.href}
             href={item.href}
             onClick={onClose}
             className="border-b border-hair py-4 font-display text-[1.75rem] text-ink"
           >
             {item.label}
-          </Link>
+          </SiteLink>
         ))}
       </nav>
       <SiteLink

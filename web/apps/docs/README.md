@@ -1,7 +1,7 @@
 # @inlet/docs
 
 Inlet developer documentation, built with [Fumadocs](https://fumadocs.dev) on
-Next.js 16. Served at `docs.inlet.dev`.
+Next.js 16. Served at `/docs` on the main address.
 
 ## Structure
 

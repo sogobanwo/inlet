@@ -15,6 +15,9 @@ ENV STORE_URL=$STORE_URL
 # Where the staff console runs, served at /staff.
 ARG CONSOLE_URL=
 ENV CONSOLE_URL=$CONSOLE_URL
+# Where the docs run, served at /docs.
+ARG DOCS_URL=
+ENV DOCS_URL=$DOCS_URL
 # Where the API runs. Only its customer endpoints are served, at /v1.
 ARG PUBLIC_API_URL=
 ENV PUBLIC_API_URL=$PUBLIC_API_URL

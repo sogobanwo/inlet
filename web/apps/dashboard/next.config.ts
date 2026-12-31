@@ -11,6 +11,9 @@ const storeUrl = process.env.STORE_URL?.replace(/\/+$/, "");
 // Where the staff console (apps/console) runs. Also read when building.
 const consoleUrl = process.env.CONSOLE_URL?.replace(/\/+$/, "");
 
+// Where the docs (apps/docs) run. Also read when building.
+const docsUrl = process.env.DOCS_URL?.replace(/\/+$/, "");
+
 // Where the API runs. When set, SDK users can reach its customer endpoints at /v1.
 const apiUrl = process.env.PUBLIC_API_URL?.replace(/\/+$/, "");
 
@@ -33,6 +36,12 @@ const nextConfig: NextConfig = {
       beforeFiles: [
         ...(storeUrl ? [{ source: "/shop/:path*", destination: `${storeUrl}/shop/:path*` }] : []),
         ...(consoleUrl ? [{ source: "/staff/:path*", destination: `${consoleUrl}/staff/:path*` }] : []),
+        ...(docsUrl
+          ? ["/docs/:path*", "/docs.md", "/docs-search", "/docs-assets/:path*"].map((source) => ({
+              source,
+              destination: `${docsUrl}${source}`,
+            }))
+          : []),
         ...(apiUrl ? [{ source: "/v1/:path*", destination: `${apiUrl}/v1/:path*` }] : []),
       ],
       afterFiles: [],

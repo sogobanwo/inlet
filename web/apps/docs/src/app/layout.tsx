@@ -3,7 +3,7 @@ import { fontVariables } from "@inlet/brand/fonts";
 import { RootProvider } from "fumadocs-ui/provider/next";
 import "./globals.css";
 
-const SITE_URL = "https://docs.inlet.dev";
+const SITE_URL = "https://inlet.thecodedcoder.xyz";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -23,7 +23,7 @@ export default function RootLayout({
   return (
     <html lang="en" className={fontVariables} suppressHydrationWarning>
       <body className="flex min-h-screen flex-col">
-        <RootProvider>{children}</RootProvider>
+        <RootProvider search={{ options: { api: "/docs-search" } }}>{children}</RootProvider>
       </body>
     </html>
   );

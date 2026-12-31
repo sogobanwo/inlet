@@ -1,7 +1,7 @@
 import type { MetadataRoute } from "next";
 import { source } from "@/lib/source";
 
-const SITE_URL = "https://docs.inlet.dev";
+const SITE_URL = "https://inlet.thecodedcoder.xyz";
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const now = new Date();
@@ -14,7 +14,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   }));
 
   return [
-    { url: SITE_URL, lastModified: now, changeFrequency: "weekly", priority: 1 },
+    { url: `${SITE_URL}/docs`, lastModified: now, changeFrequency: "weekly", priority: 1 },
     ...docs,
   ];
 }

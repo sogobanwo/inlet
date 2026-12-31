@@ -69,7 +69,7 @@ const buttonStyles: Record<ButtonVariant, string> = {
 };
 
 /** Paths the dashboard app serves on the same address. */
-const OTHER_APP_PATHS = /^\/(signin|dashboard|receipt|shop)\b/;
+const OTHER_APP_PATHS = /^\/(signin|dashboard|receipt|shop|docs)\b/;
 
 /** Other sites and the dashboard need a full page load, so they get a plain link. */
 export function SiteLink({ href, ...props }: React.ComponentProps<"a"> & { href: string }) {

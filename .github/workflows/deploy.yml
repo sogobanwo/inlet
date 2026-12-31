@@ -1,0 +1,47 @@
+# Deploys main to the demo server once every check on that commit has passed.
+# Setup: "Deploy on every push" in docs/HOSTING.md.
+name: Deploy
+on:
+  workflow_run:
+    workflows: [Backend, Web, SDK, Contracts]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  actions: read
+
+concurrency: deploy
+
+jobs:
+  deploy:
+    # Never for pull requests, which can come from anyone.
+    if: >-
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      COMMIT: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - name: Check that all four workflows passed
+        id: checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$COMMIT&event=push&status=success&per_page=100" \
+            --jq '[.workflow_runs[].name | select(IN("Backend", "Web", "SDK", "Contracts"))] | unique | length')
+          echo "$passed of 4 passed"
+          [ "$passed" = 4 ] && echo "ready=true" >> "$GITHUB_OUTPUT" || true
+      - name: Deploy
+        if: steps.checks.outputs.ready == 'true'
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          umask 077
+          printf '%s\n' "$DEPLOY_SSH_KEY" > key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > known_hosts
+          ssh -i key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=known_hosts \
+            -o ServerAliveInterval=30 "$DEPLOY_HOST" "$COMMIT"

@@ -35,13 +35,13 @@ export function Navbar() {
           </Link>
           <nav className="hidden items-center gap-1 nav:flex">
             {navLinks.map((item) => (
-              <Link
+              <SiteLink
                 key={item.href}
                 href={item.href}
                 className="rounded-lg px-3.5 py-2 text-[0.9375rem] text-muted transition-colors hover:bg-[var(--hover)] hover:text-ink"
               >
                 {item.label}
-              </Link>
+              </SiteLink>
             ))}
           </nav>
           <div className="flex items-center gap-2.5">

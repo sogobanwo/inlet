@@ -1,6 +1,6 @@
 import type { MetadataRoute } from "next";
 
-const SITE_URL = "https://docs.inlet.dev";
+const SITE_URL = "https://inlet.thecodedcoder.xyz";
 
 export default function robots(): MetadataRoute.Robots {
   return {

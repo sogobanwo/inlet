@@ -23,11 +23,12 @@ services:
         MARKETING_URL: http://marketing:3000
         STORE_URL: http://store:3000
         CONSOLE_URL: http://console:3000
+        DOCS_URL: http://docs:3000
         PUBLIC_API_URL: http://api:8080
     environment:
       INLET_API_URL: http://api:8080
       INLET_DEMO_API_KEY: ${INLET_DEMO_API_KEY:-}
-    depends_on: [api, marketing, store, console]
+    depends_on: [api, marketing, store, console, docs]
     restart: unless-stopped
     networks: [inlet-network]
 
@@ -63,6 +64,14 @@ services:
     environment:
       INLET_API_URL: http://api:8080
     depends_on: [api]
+    restart: unless-stopped
+    networks: [inlet-network]
+
+  # The documentation at /docs.
+  docs:
+    build:
+      context: ../web
+      dockerfile: apps/docs/Dockerfile
     restart: unless-stopped
     networks: [inlet-network]
 

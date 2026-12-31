@@ -44,11 +44,11 @@ INLET_DEMO_API_KEY=            # a sandbox key; visitors get read-only access
 ```sh
 cd backend
 docker compose -f docker-compose.yml -f docker-compose.demo.yml --profile anchor \
-  up --build -d api ingester poller dispatcher anchorer marketing store console dashboard caddy
+  up --build -d api ingester poller dispatcher anchorer marketing store console docs dashboard caddy
 ```
 
 The landing page is at `/`, sign-in at `/signin`, the dashboard at `/dashboard`,
-the demo shop at `/shop` and the staff console at `/staff`. The customer API is at
+the demo shop at `/shop`, the docs at `/docs` and the staff console at `/staff`. The customer API is at
 `/v1`, for the SDK. Only these are public, over HTTPS. The rest of the API listens
 on the server itself, and the database only inside Docker.
 
@@ -94,3 +94,29 @@ Setting `INLET_DEMO_API_KEY`
 adds a read-only demo sign-in for visitors. All dashboard visitors reach the API
 from one address, so raise the API's `RATE_LIMIT_PER_MIN` (default 100) on a
 shared deployment: each open page makes roughly 20 requests a minute.
+
+## Deploy on every push
+
+`.github/workflows/deploy.yml` deploys `main` once the Backend, Web, SDK and
+Contracts checks have all passed. It signs in to the server with a key that can
+only run `scripts/deploy.sh`. The script builds first, so a failed build changes
+nothing, and it goes back to the previous version if the new one doesn't answer.
+It does not undo database migrations.
+
+On the server, with this repository cloned to `~/inlet`:
+
+```sh
+install -m 755 ~/inlet/scripts/deploy.sh ~/deploy.sh
+ssh-keygen -t ed25519 -N '' -f deploy_key
+echo "command=\"$HOME/deploy.sh\",restrict $(cat deploy_key.pub)" >> ~/.ssh/authorized_keys
+```
+
+Then add these repository secrets on GitHub and delete `deploy_key`:
+
+| Secret | Value |
+| --- | --- |
+| `DEPLOY_HOST` | `user@server-address` |
+| `DEPLOY_SSH_KEY` | the contents of `deploy_key` |
+| `DEPLOY_KNOWN_HOSTS` | the output of `ssh-keyscan -t ed25519 server-address`, after checking it |
+
+To deploy again by hand, run `~/deploy.sh` on the server.

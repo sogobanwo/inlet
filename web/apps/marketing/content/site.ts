@@ -3,11 +3,12 @@ export const repoUrl = "https://github.com/sogobanwo/inlet";
 export const navLinks = [
   { label: "Product", href: "/product" },
   { label: "Developers", href: "/developers" },
+  { label: "Docs", href: "/docs" },
   { label: "Security", href: "/security" },
   { label: "Company", href: "/company" },
 ];
 
-// Other apps serve /signin, /dashboard, /receipt and /shop on the same address.
+// Other apps serve /signin, /dashboard, /receipt, /shop and /docs on the same address.
 export const cta = {
   primary: { label: "Try the live demo", href: "/signin" },
   secondary: { label: "For developers", href: "/developers" },
@@ -29,6 +30,7 @@ export const footerCols = [
     title: "Developers",
     links: [
       { label: "Quickstart", href: "/developers" },
+      { label: "Docs", href: "/docs" },
       { label: "API surface", href: "/developers#api" },
       { label: "Webhooks", href: "/developers#webhooks" },
       { label: "GitHub", href: repoUrl },
