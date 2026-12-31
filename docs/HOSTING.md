@@ -1,6 +1,6 @@
 # Publishing proofs and hosting
 
-Both build on the [quick start](../README.md#how-to-run).
+Both build on the [quick start](../README.md#run-it-locally).
 
 ## Publish proofs to your own registry
 
