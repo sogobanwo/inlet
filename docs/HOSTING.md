@@ -81,6 +81,9 @@ send, and copy `backend/.env.api.example` to `backend/.env.api`:
 | `EMAIL_FROM` | an address at the verified domain |
 | `SUPPORT_EMAIL` | where replies go |
 
+Links in emails use `https://DEMO_DOMAIN`. If people reach the site at another
+address, set `PUBLIC_URL` to it in `.env`.
+
 Emails wait in the database and are retried until they expire. Resend's free plan
 sends 100 a day. After that, people can't sign up or sign in on a new device until
 midnight UTC, so move to a paid plan before you get close.

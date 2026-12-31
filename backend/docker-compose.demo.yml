@@ -13,7 +13,7 @@ services:
       # Many visitors reach the API from the dashboard's address.
       RATE_LIMIT_PER_MIN: "5000"
       # For links in emails.
-      PUBLIC_URL: https://${DEMO_DOMAIN}
+      PUBLIC_URL: ${PUBLIC_URL:-https://${DEMO_DOMAIN}}
 
   dashboard:
     build:
